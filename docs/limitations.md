@@ -88,6 +88,11 @@
 
 ## Security and exposure
 
+- On 2026-11-22, the console and edge lockfiles each report seven moderate findings through the
+  development-only ESLint/TypeScript `minimatch` dependency chain. Production-only npm audits report
+  zero vulnerabilities, and the configured high-severity audit gates pass. These tooling updates are
+  deferred from the bounded v1 demo finish; recheck by 2026-12-06 or before the next release,
+  whichever comes first. Next.js itself is pinned to 16.4.6 to clear the security-blocked build.
 - The compose stack seeds two demo organisations with fixed, public development passwords on every
   `up`, including with the production overlay. Remove or rotate them before exposing a host.
 - In-process login rate limiting is per API process; a distributed limiter is required before

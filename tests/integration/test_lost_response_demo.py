@@ -96,6 +96,8 @@ def test_demo_proves_the_journey_despite_another_tenants_delivery_backlog(
     assert _undelivered(factory, backlog_tenant) == BACKLOG
     try:
         proof = run(get_settings())  # raises if any assertion of the journey fails
+        # Catch unscoped materialization even if random recipient ordering lets the demo pass.
+        assert _undelivered(factory, backlog_tenant) == BACKLOG
     finally:
         # Leave no recipients behind for tests that materialize without a tenant scope.
         while materialize_deliveries(factory, organisation_id=backlog_tenant):

@@ -88,7 +88,7 @@ are needed). It exits non-zero unless every check holds, and prints one JSON lin
 
 `stableReplay` means both capture keys returned the same operation and, once the operation was
 final, both replayed the same stored response bytes. Each run creates its own tenant, so it can
-be repeated on the same database. Last verified on 2026-11-21 (macOS, Python 3.12.12, uv 0.12.19,
+be repeated on the same database. Last verified on 2026-11-22 (macOS, Python 3.12.12, uv 0.12.19,
 PostgreSQL 17.6 from Compose). The provider is a local simulator, not a real payment gateway.
 
 ## What is implemented
