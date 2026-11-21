@@ -63,6 +63,34 @@ provider effect, one capture, one balanced journal, one event, one acknowledged 
 identical response bytes for both capture keys. Details: [architecture](docs/architecture.md),
 [ADR-002](docs/adr/002-status-only-recovery.md).
 
+### Run the demo
+
+From a clean checkout, with Docker, Python 3.12 and uv:
+
+```bash
+cp .env.example .env
+uv sync --frozen
+docker compose up -d --wait postgres redpanda
+make migrate && make seed
+make demo
+```
+
+`make demo` calls the provider simulator and the webhook receiver in-process (no HTTP services
+are needed). It exits non-zero unless every check holds, and prints one JSON line that includes:
+
+```text
+"operationStatus":"SUCCEEDED"   "paymentStatus":"captured"
+"mutationAttempts":1            "lookupAttempts":1        "providerEffects":1
+"captures":1  "journals":1  "ledgerBalanced":true  "events":1
+"deliveries":1  "deliveredDeliveries":1  "receiverRows":1
+"idempotencyRecords":2          "stableReplay":true
+```
+
+`stableReplay` means both capture keys returned the same operation and, once the operation was
+final, both replayed the same stored response bytes. Each run creates its own tenant, so it can
+be repeated on the same database. Last verified on 2026-11-21 (macOS, Python 3.12.12, uv 0.12.19,
+PostgreSQL 17.6 from Compose). The provider is a local simulator, not a real payment gateway.
+
 ## What is implemented
 
 | Area | Capability |

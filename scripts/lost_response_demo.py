@@ -26,13 +26,18 @@ from relaypay.mock_provider.service import (
     configure_fault,
     lookup_effect,
 )
-from relaypay.payments.models import Capture, Customer
+from relaypay.payments.models import Capture, Customer, PaymentIntent
 from relaypay.payments.service import (
+    HTTPResult,
     create_payment_intent,
     initiate_authorization,
     initiate_capture,
 )
-from relaypay.provider_operations.models import IdempotencyRecord, ProviderOperation
+from relaypay.provider_operations.models import (
+    IdempotencyRecord,
+    ProviderAttempt,
+    ProviderOperation,
+)
 from relaypay.provider_operations.recovery import run_recovery_batch
 from relaypay.provider_operations.service import ProviderTransport, dispatch_operation
 from relaypay.provider_operations.service_types import ProviderObservation
@@ -214,20 +219,29 @@ def run(settings: Settings) -> dict[str, object]:
             provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
             transport=transport,
         )
+        with relay() as session, session.begin():
+            auth_status = session.scalar(
+                select(ProviderOperation.status).where(ProviderOperation.public_id == auth_id)
+            )
+        if auth_status != "SUCCEEDED":
+            # The demo account must have no chaos profile or leftover fault directive.
+            raise RuntimeError(f"demo authorization did not succeed: {auth_status}")
         capture_keys = (f"capture-a-{uuid.uuid4().hex}", f"capture-b-{uuid.uuid4().hex}")
-        capture_ids: list[str] = []
-        for key in capture_keys:
-            result = initiate_capture(
+        capture_fingerprint = _fingerprint(
+            payment_id, "/payment_intents/{payment_intent_id}/capture"
+        )
+
+        def capture(key: str) -> HTTPResult:
+            return initiate_capture(
                 relay,
                 organisation_id=organisation_id,
                 payment_public_id=payment_id,
                 idempotency_key=key,
-                fingerprint=_fingerprint(
-                    payment_id, "/payment_intents/{payment_intent_id}/capture"
-                ),
+                fingerprint=capture_fingerprint,
                 key_pepper=settings.IDEMPOTENCY_KEY_PEPPER.get_secret_value(),
             )
-            capture_ids.append(json.loads(result.body)["operationId"])
+
+        capture_ids = [json.loads(capture(key).body)["operationId"] for key in capture_keys]
         with relay() as session, session.begin():
             operation = session.scalar(
                 select(ProviderOperation).where(ProviderOperation.public_id == capture_ids[0])
@@ -257,7 +271,7 @@ def run(settings: Settings) -> dict[str, object]:
             transport=transport,
             organisation_id=organisation_id,
         )
-        materialize_deliveries(relay)
+        materialize_deliveries(relay, organisation_id=organisation_id)
         claim = claim_delivery(relay, organisation_id=organisation_id)
         assert claim is not None
         deliver_claim(
@@ -270,11 +284,28 @@ def run(settings: Settings) -> dict[str, object]:
                 receiver_url,
             ),
         )
+        # Both capture keys replay the stored terminal response, byte for byte.
+        replays = [capture(key) for key in capture_keys]
         with relay() as session, session.begin():
             operation = session.scalar(
                 select(ProviderOperation).where(ProviderOperation.public_id == capture_ids[0])
             )
             assert operation is not None
+            stored_responses = set(
+                session.scalars(
+                    select(IdempotencyRecord.response_bytes).where(
+                        IdempotencyRecord.provider_operation_id == operation.id
+                    )
+                )
+            )
+            attempts: dict[str, int] = {
+                kind: count
+                for kind, count in session.execute(
+                    select(ProviderAttempt.attempt_kind, func.count())
+                    .where(ProviderAttempt.provider_operation_id == operation.id)
+                    .group_by(ProviderAttempt.attempt_kind)
+                )
+            }
             event = session.scalar(
                 select(MerchantEvent).where(MerchantEvent.provider_operation_id == operation.id)
             )
@@ -295,14 +326,27 @@ def run(settings: Settings) -> dict[str, object]:
             )
             proof: dict[str, object] = {
                 "scenario": "capture_lost_response",
-                "stableReplay": len(set(capture_ids)) == 1,
+                "stableReplay": len(set(capture_ids)) == 1
+                and all(replay.replayed and replay.status_code == 200 for replay in replays)
+                and {replay.body for replay in replays} == stored_responses
+                and len(stored_responses) == 1,
+                "operationStatus": operation.status,
+                "paymentStatus": session.scalar(
+                    select(PaymentIntent.status).where(PaymentIntent.public_id == payment_id)
+                ),
+                "mutationAttempts": attempts.get("MUTATION", 0),
+                "lookupAttempts": attempts.get("LOOKUP", 0),
                 "providerEffects": 0,
                 "captures": session.scalar(
                     select(func.count())
                     .select_from(Capture)
                     .where(Capture.provider_operation_id == operation.id)
                 ),
-                "journals": 1,
+                "journals": session.scalar(
+                    select(func.count())
+                    .select_from(Journal)
+                    .where(Journal.provider_operation_id == operation.id)
+                ),
                 "ledgerBalanced": debit == credit,
                 "events": session.scalar(
                     select(func.count())
@@ -318,6 +362,14 @@ def run(settings: Settings) -> dict[str, object]:
                     select(func.count())
                     .select_from(WebhookDelivery)
                     .where(WebhookDelivery.organisation_id == organisation_id)
+                ),
+                "deliveredDeliveries": session.scalar(
+                    select(func.count())
+                    .select_from(WebhookDelivery)
+                    .where(
+                        WebhookDelivery.organisation_id == organisation_id,
+                        WebhookDelivery.status == "DELIVERED",
+                    )
                 ),
                 "idempotencyRecords": session.scalar(
                     select(func.count())
@@ -342,18 +394,28 @@ def run(settings: Settings) -> dict[str, object]:
                 .where(ReceivedEvent.event_id == event.public_id)
             )
         expected = {
+            "operationStatus": "SUCCEEDED",
+            "paymentStatus": "captured",
+            # The mutation was sent once; recovery used a status lookup, not a resend.
+            "mutationAttempts": 1,
             "providerEffects": 1,
             "captures": 1,
             "journals": 1,
             "events": 1,
             "recipients": 1,
             "deliveries": 1,
+            "deliveredDeliveries": 1,
             "idempotencyRecords": 2,
             "receiverRows": 1,
         }
         if any(proof.get(key) != value for key, value in expected.items()):
             raise RuntimeError(f"lost-response proof failed: {proof}")
-        if not proof["stableReplay"] or not proof["ledgerBalanced"]:
+        if (
+            not proof["stableReplay"]
+            or not proof["ledgerBalanced"]
+            or not isinstance(proof["lookupAttempts"], int)
+            or proof["lookupAttempts"] < 1
+        ):
             raise RuntimeError(f"lost-response invariants failed: {proof}")
         return proof
     finally:
