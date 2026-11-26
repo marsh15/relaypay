@@ -156,6 +156,8 @@ from relaypay.subscriptions.service import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from apps.api.routes.seller_reconciliation import PREVIEW_ROUTE, build_preview_response
+
 
 class ScenarioCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -793,6 +795,15 @@ def build_admin_router(
                 "secret": issued.plaintext,
                 "status": version.status,
             }
+
+    @router.post(PREVIEW_ROUTE, include_in_schema=False)
+    async def post_reconciliation_preview(
+        request: Request,
+        principal: PrincipalDep,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> JSONResponse:
+        await run_in_threadpool(require_csrf, principal, csrf_token)
+        return await build_preview_response(request)
 
     @router.post("/admin/v1/environments/{environment_id}/statement-imports")
     async def post_statement_import(

@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { Money } from "@/components/evidence/shared";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Journal postings" };
@@ -37,8 +38,8 @@ export default async function JournalPostings({
 }) {
   const { journalId } = await params;
   const session = await getSession();
-  if (!session) redirect(`/login?next=/ledger/${encodeURIComponent(journalId)}`);
   const query = await searchParams;
+  if (!session) redirect(consoleLoginPath(`/ledger/${encodeURIComponent(journalId)}`, query.environment));
   const environmentsResponse = await backendFetch("/api/admin/v1/environments");
   const environments = environmentsResponse.ok
     ? ((await environmentsResponse.json()) as Environment[])

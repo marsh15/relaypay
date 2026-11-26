@@ -5,7 +5,11 @@ export function IdempotencySection({ evidence }: { evidence: Evidence }) {
   const captureRecords = evidence.idempotency.filter(
     (item) => item.fingerprintSummary.route_template === "/payment_intents/{payment_intent_id}/capture",
   );
-  const digests = new Set(captureRecords.map((item) => item.responseSha256));
+  const terminalDigests = captureRecords.flatMap((item) =>
+    item.isTerminal && item.responseSha256 ? [item.responseSha256] : [],
+  );
+  const comparable = captureRecords.length >= 2 && terminalDigests.length === captureRecords.length;
+  const identical = comparable && new Set(terminalDigests).size === 1;
   return (
     <EvidenceSection
       id="idempotency"
@@ -13,11 +17,13 @@ export function IdempotencySection({ evidence }: { evidence: Evidence }) {
       intro="Redacted key hints and route-aware fingerprints bound to canonical terminal bytes."
     >
       <div className="invariant-banner">
-        <span aria-hidden="true">✓</span>
+        {identical ? <span aria-hidden="true">✓</span> : null}
         <strong>
-          Capture terminal response digests are {digests.size === 1 ? "byte-identical" : "different"}.
+          {comparable
+            ? `Capture terminal response digests are ${identical ? "byte-identical" : "different"}.`
+            : "Digest comparison requires two or more terminal capture keys."}
         </strong>
-        <code>{[...digests][0] ?? "Pending terminal evidence"}</code>
+        {identical ? <code>{terminalDigests[0]}</code> : null}
       </div>
       <div className="table-scroll" tabIndex={0} aria-label="Scrollable idempotency evidence table">
         <table>

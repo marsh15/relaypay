@@ -23,6 +23,7 @@ from relaypay.ids import new_public_id
 from relaypay.ledger.models import Journal, Posting
 from relaypay.payments.models import Capture, Customer, PaymentIntent
 from relaypay.payments.service import (
+    HTTPResult,
     create_payment_intent,
     initiate_authorization,
     initiate_capture,
@@ -271,18 +272,23 @@ def _execute_lost_capture(
         provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
         transport=provider_transport,
     )
-    capture_operation_ids: list[str] = []
-    for suffix in ("a", "b"):
-        capture = initiate_capture(
+    capture_keys = tuple(f"scenario-capture-{suffix}-{uuid.uuid4().hex}" for suffix in ("a", "b"))
+    capture_fingerprint = _command_fingerprint(payment_id, "capture")
+
+    def capture(key: str) -> HTTPResult:
+        return initiate_capture(
             factory,
             organisation_id=organisation_id,
             environment_id=environment_id,
             payment_public_id=payment_id,
-            idempotency_key=f"scenario-capture-{suffix}-{uuid.uuid4().hex}",
-            fingerprint=_command_fingerprint(payment_id, "capture"),
+            idempotency_key=key,
+            fingerprint=capture_fingerprint,
             key_pepper=settings.IDEMPOTENCY_KEY_PEPPER.get_secret_value(),
         )
-        capture_operation_ids.append(str(json.loads(capture.body)["operationId"]))
+
+    capture_operation_ids = [
+        str(json.loads(capture(key).body)["operationId"]) for key in capture_keys
+    ]
     with factory() as session, session.begin():
         operation = session.scalar(
             select(ProviderOperation).where(
@@ -353,6 +359,7 @@ def _execute_lost_capture(
             encryption_key=settings.WEBHOOK_SECRET_ENCRYPTION_KEY.get_secret_value(),
             transport=webhook_transport,
         )
+    replays = [capture(key) for key in capture_keys]
     with factory() as session, session.begin():
         operation = session.scalar(
             select(ProviderOperation).where(
@@ -415,7 +422,13 @@ def _execute_lost_capture(
                 .select_from(IdempotencyRecord)
                 .where(IdempotencyRecord.provider_operation_id == operation.id)
             ),
-            "stableReplay": len(set(capture_operation_ids)) == 1,
+            "stableReplay": len(set(capture_operation_ids)) == 1
+            and all(
+                replay.replayed
+                and replay.status_code == operation.terminal_http_status == 200
+                and replay.body == operation.terminal_response_bytes
+                for replay in replays
+            ),
             "eventSha256": event.event_sha256.hex(),
             "responseSha256": operation.terminal_response_sha256.hex()
             if operation.terminal_response_sha256
@@ -434,7 +447,9 @@ def _execute_lost_capture(
             "attachedKeys",
         )
     )
-    if observed_counts != expected_counts or not assertions["ledgerBalanced"]:
+    if observed_counts != expected_counts or not (
+        assertions["ledgerBalanced"] and assertions["stableReplay"]
+    ):
         raise RuntimeError("lost-response scenario invariants did not hold")
     steps = [
         {"key": "setup", "label": "Setup", "status": "COMPLETE"},

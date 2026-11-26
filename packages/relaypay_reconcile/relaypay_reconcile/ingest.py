@@ -59,27 +59,32 @@ def load_side(
 ) -> LoadCounts:
     """Stream one CSV file into a table. Any malformed row stops the load with its line number."""
     with path.open(newline="", encoding="utf-8-sig") as handle:
-        return _load_rows(handle, conn, path, side, mapping, insert_sql)
+        return load_rows(handle, conn, str(path), side, mapping, insert_sql)
 
 
-def _load_rows(
+def load_rows(
     handle: TextIO,
     conn: sqlite3.Connection,
-    path: Path,
+    source: str,
     side: SideMapping,
     mapping: Mapping,
     insert_sql: str,
+    *,
+    max_rows: int | None = None,
 ) -> LoadCounts:
+    """Load an opened CSV, optionally bounding rows including those skipped by type."""
     reader = csv.reader(handle, strict=True)
     batch: list[_Row] = []
     rows = skipped = 0
     try:
         header = [name.strip() for name in next(reader, [])]
         if not header:
-            raise ReconcileInputError(f"{path}: the file is empty")
-        columns = _resolve_columns(header, side, path)
+            raise ReconcileInputError(f"{source}: the file is empty")
+        columns = _resolve_columns(header, side, source)
         for cells in reader:
-            where = f"{path}:{reader.line_num}"
+            if max_rows is not None and rows + skipped >= max_rows:
+                raise ReconcileInputError(f"{source}: exceeds the {max_rows:,}-row limit")
+            where = f"{source}:{reader.line_num}"
             if len(cells) != len(header):
                 raise ReconcileInputError(
                     f"{where}: expected {len(header)} fields, found {len(cells)}"
@@ -94,40 +99,40 @@ def _load_rows(
                 conn.executemany(insert_sql, batch)
                 batch.clear()
     except (csv.Error, UnicodeDecodeError) as error:
-        raise ReconcileInputError(f"{path}:{reader.line_num}: {error}") from error
+        raise ReconcileInputError(f"{source}:{reader.line_num}: {error}") from error
     conn.executemany(insert_sql, batch)
     return LoadCounts(rows=rows, skipped=skipped)
 
 
-def _resolve_columns(header: list[str], side: SideMapping, path: Path) -> _Columns:
+def _resolve_columns(header: list[str], side: SideMapping, source: str) -> _Columns:
     # One pass over the header. Counting each name with list.count would be quadratic in width.
     duplicates = sorted(name for name, count in Counter(header).items() if count > 1)
     if duplicates:
-        raise ReconcileInputError(f"{path}: duplicate header columns: {', '.join(duplicates)}")
+        raise ReconcileInputError(f"{source}: duplicate header columns: {', '.join(duplicates)}")
     kind: tuple[int, KindRule] | None = None
     if side.kind is not None:
-        kind = (_index(header, side.kind.column, path), side.kind)
+        kind = (_index(header, side.kind.column, source), side.kind)
     return _Columns(
-        ref=_index(header, side.ref, path),
-        amount=_index(header, side.amount, path),
-        fee=_optional_index(header, side.fee, path),
-        tax=_optional_index(header, side.tax, path),
-        date=_optional_index(header, side.date, path),
-        status=_optional_index(header, side.status, path),
+        ref=_index(header, side.ref, source),
+        amount=_index(header, side.amount, source),
+        fee=_optional_index(header, side.fee, source),
+        tax=_optional_index(header, side.tax, source),
+        date=_optional_index(header, side.date, source),
+        status=_optional_index(header, side.status, source),
         kind=kind,
     )
 
 
-def _index(header: list[str], column: str, path: Path) -> int:
+def _index(header: list[str], column: str, source: str) -> int:
     if column not in header:
         raise ReconcileInputError(
-            f"{path}: no column named {column!r}; the columns are: {', '.join(header)}"
+            f"{source}: no column named {column!r}; the columns are: {', '.join(header)}"
         )
     return header.index(column)
 
 
-def _optional_index(header: list[str], column: str | None, path: Path) -> int | None:
-    return None if column is None else _index(header, column, path)
+def _optional_index(header: list[str], column: str | None, source: str) -> int | None:
+    return None if column is None else _index(header, column, source)
 
 
 def _parse_row(

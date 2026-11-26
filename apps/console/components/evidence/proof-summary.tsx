@@ -14,9 +14,8 @@ export function ProofSummary({ evidence }: { evidence: Evidence }) {
   return (
     <section className="proof-summary" aria-labelledby="proof-summary-title">
       <div className="proof-summary-lead">
-        <p className="section-kicker">Proof summary</p>
         <h2 id="proof-summary-title">
-          {capture?.status === "SUCCEEDED" ? "Verified: one provider capture effect" : "Payment evidence"}
+          {capture?.status === "SUCCEEDED" ? "Capture finalized" : "Payment summary"}
         </h2>
         <div className="proof-summary-state">
           <StateBadge state={evidence.paymentIntent.status} />
@@ -29,8 +28,8 @@ export function ProofSummary({ evidence }: { evidence: Evidence }) {
           <span>capture</span>
         </li>
         <li>
-          <strong>{evidence.ledger.journals.length}</strong>
-          <span>balanced journal</span>
+          <strong>{evidence.ledger.journals.filter((item) => item.type === "CAPTURE").length}</strong>
+          <span>capture journal</span>
         </li>
         <li>
           <strong>{captureEvents.length}</strong>
@@ -38,7 +37,7 @@ export function ProofSummary({ evidence }: { evidence: Evidence }) {
         </li>
         <li>
           <strong>{delivered}</strong>
-          <span>delivered webhook</span>
+          <span>delivered capture webhook</span>
         </li>
         <li>
           <strong>{captureKeys}</strong>

@@ -4,7 +4,8 @@ import { readBoundedBody } from "@/lib/bounded-body";
 
 const backendUrl = process.env.INTERNAL_API_BASE_URL ?? "http://localhost:8000";
 // Matches the API's body cap; a statement upload is 1 MiB plus multipart overhead.
-const maxRequestBytes = 2 * 1024 * 1024;
+const defaultMaxRequestBytes = 2 * 1024 * 1024;
+const reconcileMaxRequestBytes = (5 * 1024 + 64) * 1024;
 const refusalHeaders = {
   "cache-control": "no-store",
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
@@ -25,6 +26,10 @@ const forwardedResponseHeaders = [
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
+  const maxRequestBytes =
+    request.method === "POST" && request.nextUrl.pathname === "/backend/api/admin/v1/reconcile/preview"
+      ? reconcileMaxRequestBytes
+      : defaultMaxRequestBytes;
   const headers = new Headers();
   for (const name of forwardedRequestHeaders) {
     const value = request.headers.get(name);

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
+import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 import { RiskActions } from "./actions";
 
@@ -60,8 +61,8 @@ export default async function RiskReviewPage({
   searchParams: Promise<{ environment?: string }>;
 }) {
   const session = await getSession();
-  if (!session) redirect("/login?next=/risk");
   const [{ reviewId }, query] = await Promise.all([params, searchParams]);
+  if (!session) redirect(consoleLoginPath(`/risk/${encodeURIComponent(reviewId)}`, query.environment));
   if (!query.environment) notFound();
   const response = await backendFetch(
     `/api/admin/v1/environments/${query.environment}/risk-reviews/${reviewId}`,

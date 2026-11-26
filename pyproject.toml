@@ -21,6 +21,7 @@ dependencies = [
   "prometheus-client==0.25.0",
   "psycopg[binary,pool]>=3.2.0,<4",
   "pydantic-settings>=2.10.0,<3",
+  "relaypay-reconcile",
   "sqlalchemy==2.0.51",
 ]
 
@@ -32,7 +33,6 @@ dev = [
   "pytest>=9.0.3,<10",
   "pytest-cov>=6.2.0,<7",
   "pytest-xdist>=3.8.0,<4",
-  "relaypay-reconcile",
   "ruff>=0.12.0,<0.13",
 ]
 

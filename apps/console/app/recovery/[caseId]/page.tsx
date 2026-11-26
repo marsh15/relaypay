@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 import { RecoveryActions } from "./recovery-actions";
 
@@ -36,8 +37,8 @@ export default async function RecoveryCasePage({
   searchParams: Promise<{ environment?: string }>;
 }) {
   const session = await getSession();
-  if (!session) redirect("/login?next=/recovery");
   const [{ caseId }, query] = await Promise.all([params, searchParams]);
+  if (!session) redirect(consoleLoginPath(`/recovery/${encodeURIComponent(caseId)}`, query.environment));
   if (!query.environment) notFound();
   const response = await backendFetch(
     `/api/admin/v1/environments/${query.environment}/recovery-cases/${caseId}`,

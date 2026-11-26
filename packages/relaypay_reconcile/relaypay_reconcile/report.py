@@ -49,6 +49,11 @@ ORDER BY exception, kind, ref, side
 """
 
 
+def findings_cursor(conn: sqlite3.Connection, *, limit: int = -1) -> sqlite3.Cursor:
+    """Read findings in the same order in the preview and in every report."""
+    return conn.execute(_FINDINGS_QUERY + "LIMIT ?", (limit,))
+
+
 @dataclass(frozen=True, slots=True)
 class RunSummary:
     """Row counts, finding counts for all nine kinds, and the checks this mapping cannot run."""
@@ -209,13 +214,13 @@ class _OutputDirectory:
 def _write_csv(conn: sqlite3.Connection, handle: TextIO) -> None:
     writer = csv.writer(handle, lineterminator="\n")
     writer.writerow(_COLUMNS)
-    writer.writerows(conn.execute(_FINDINGS_QUERY))
+    writer.writerows(findings_cursor(conn))
 
 
 def _write_json(conn: sqlite3.Connection, handle: TextIO, summary: RunSummary) -> None:
     handle.write(f'{{\n"summary": {json.dumps(_summary_document(summary), sort_keys=True)},\n')
     handle.write('"findings": [')
-    for index, row in enumerate(conn.execute(_FINDINGS_QUERY)):
+    for index, row in enumerate(findings_cursor(conn)):
         separator = "" if index == 0 else ","
         record = json.dumps(dict(zip(_COLUMNS, row, strict=True)), sort_keys=True)
         handle.write(f"{separator}\n{record}")
@@ -248,7 +253,7 @@ def _write_markdown(conn: sqlite3.Connection, handle: TextIO, summary: RunSummar
         handle.write("".join(f"- {note}\n" for note in summary.coverage))
     handle.write("\n## Findings\n\nMoney is in paise; 100 paise is one rupee.\n\n")
     handle.write("| " + " | ".join(_COLUMNS) + " |\n|" + "---|" * len(_COLUMNS) + "\n")
-    for row in conn.execute(_FINDINGS_QUERY):
+    for row in findings_cursor(conn):
         handle.write("| " + " | ".join(_cell(value) for value in row) + " |\n")
 
 

@@ -15,6 +15,9 @@ export function ConsoleShell({ session, children }: { session: Session; children
             <Link className="nav-link" href="/settlement">
               Settlement
             </Link>
+            <Link className="nav-link" href="/reconcile">
+              Reconcile
+            </Link>
             <Link className="nav-link" href="/payments">
               Payments
             </Link>

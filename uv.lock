@@ -1536,6 +1536,7 @@ dependencies = [
     { name = "prometheus-client" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
+    { name = "relaypay-reconcile" },
     { name = "sqlalchemy" },
 ]
 
@@ -1547,7 +1548,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
-    { name = "relaypay-reconcile" },
     { name = "ruff" },
 ]
 
@@ -1569,6 +1569,7 @@ requires-dist = [
     { name = "prometheus-client", specifier = "==0.25.0" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2.0,<4" },
     { name = "pydantic-settings", specifier = ">=2.10.0,<3" },
+    { name = "relaypay-reconcile", editable = "packages/relaypay_reconcile" },
     { name = "sqlalchemy", specifier = "==2.0.51" },
 ]
 
@@ -1580,7 +1581,6 @@ dev = [
     { name = "pytest", specifier = ">=9.0.3,<10" },
     { name = "pytest-cov", specifier = ">=6.2.0,<7" },
     { name = "pytest-xdist", specifier = ">=3.8.0,<4" },
-    { name = "relaypay-reconcile", editable = "packages/relaypay_reconcile" },
     { name = "ruff", specifier = ">=0.12.0,<0.13" },
 ]
 

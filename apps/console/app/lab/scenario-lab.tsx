@@ -10,7 +10,8 @@ const expectedAssertions = [
   ["journals", "One balanced journal", 1],
   ["events", "One immutable event", 1],
   ["deliveries", "One acknowledged webhook", 1],
-  ["attachedKeys", "Two keys share terminal bytes", 2],
+  ["attachedKeys", "Two capture keys attached", 2],
+  ["stableReplay", "Both keys replayed identical terminal bytes", true],
 ] as const;
 
 async function pollScenario(initial: ScenarioResult): Promise<ScenarioResult> {

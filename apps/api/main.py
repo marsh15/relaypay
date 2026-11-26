@@ -44,6 +44,7 @@ from apps.api.routes.inbound import build_inbound_router
 from apps.api.routes.inbound_psp import build_inbound_psp_router
 from apps.api.routes.payments import build_payments_router
 from apps.api.routes.payments_v2 import build_payments_v2_router
+from apps.api.routes.seller_reconciliation import MAX_PREVIEW_BODY_BYTES, PREVIEW_PATH
 
 logger = logging.getLogger("relaypay.api")
 
@@ -131,6 +132,7 @@ def create_app(
     # check reads the body. security_headers below wraps this, so its headers cover the 413 too.
     install_request_body_limit(
         app,
+        buffered_routes={PREVIEW_PATH: MAX_PREVIEW_BODY_BYTES},
         streaming_routes={
             r"/api/admin/v1/environments/[^/]+/statement-imports/stream": MAX_STREAMED_BYTES
         },
@@ -223,7 +225,12 @@ def create_app(
                 separators=(",", ":"),
             )
         )
-        if request.url.path not in {"/health/live", "/health/ready", "/metrics"}:
+        if request.url.path.rstrip("/") not in {
+            "/health/live",
+            "/health/ready",
+            "/metrics",
+            PREVIEW_PATH,
+        }:
             principal = getattr(request.state, "principal", None)
             try:
                 record_request(

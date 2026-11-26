@@ -14,10 +14,11 @@ test("administrator proves and inspects one lost capture response", async ({ pag
   const assertions = page.getByLabel("Verified invariants");
   await expect(assertions.getByText("One provider capture effect")).toBeVisible();
   await expect(assertions.getByText("One acknowledged webhook")).toBeVisible();
+  await expect(assertions.getByText("Both keys replayed identical terminal bytes")).toBeVisible();
   await expect(assertions.locator(".assertion-mismatch")).toHaveCount(0);
 
   await page.getByRole("link", { name: "Inspect payment evidence" }).click();
-  await expect(page.getByRole("heading", { name: "Verified: one provider capture effect" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Capture finalized" })).toBeVisible();
   await expect(page.getByText("Capture terminal response digests are byte-identical.")).toBeVisible();
   await expect(page.getByText("Debits equal credits")).toBeVisible();
   await expect(page.locator(".state-badge", { hasText: "DELIVERED" }).first()).toBeVisible();
@@ -69,7 +70,15 @@ test("administrator inspects terminal-safe subscription recovery accessibly", as
   await expect(page.getByRole("heading", { name: "Subscription recovery" })).toBeVisible();
   const caseLink = page.getByRole("table").getByRole("link").first();
   const caseId = await caseLink.textContent();
-  await caseLink.click();
+  const caseHref = await caseLink.getAttribute("href");
+  expect(caseHref).toMatch(/^\/recovery\/[^?]+\?environment=env_[a-f0-9]{32}$/);
+  await page.context().clearCookies();
+  await page.goto(caseHref!);
+  await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("next") === caseHref);
+  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === caseHref);
   await expect(page.getByRole("heading", { name: caseId ?? "" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Scheduled actions" })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 900 });

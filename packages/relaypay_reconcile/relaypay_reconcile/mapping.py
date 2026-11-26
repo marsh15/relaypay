@@ -21,6 +21,9 @@ MAX_DAY_WINDOW = 1_000_000_000
 # A mapping is a small JSON object. Larger files are refused before they are parsed. CSV inputs
 # have no such limit; they stream.
 MAX_MAPPING_BYTES = 256 * 1024
+_MAPPING_SOURCE_CONFLICT = (
+    'pass either --format or --mapping; a mapping can name a base with its "format" key'
+)
 _SIDE_KEYS = frozenset({"ref", "amount", "unit", "fee", "tax", "date", "status", "kind"})
 _KIND_KEYS = frozenset({"column", "payment", "refund", "ignore"})
 _TOP_KEYS = frozenset(
@@ -132,11 +135,29 @@ def load_mapping(
     The overrides are validated with the same rules as the file, so an out-of-range value is an
     input error (exit 2) and never reaches SQLite.
     """
-    if path is not None and format_name is not None:
-        raise ReconcileInputError(
-            'pass either --format or --mapping; a mapping can name a base with its "format" key'
-        )
-    document = _read_document(path) if path is not None else {}
+    if path is None:
+        return mapping_from_bytes(None, format_name, timing_window_days, tolerance_paise)
+    if format_name is not None:
+        raise ReconcileInputError(_MAPPING_SOURCE_CONFLICT)
+    with path.open("rb") as handle:
+        data = handle.read(MAX_MAPPING_BYTES + 1)
+    return mapping_from_bytes(
+        data, format_name, timing_window_days, tolerance_paise, source=str(path)
+    )
+
+
+def mapping_from_bytes(
+    data: bytes | None,
+    format_name: str | None,
+    timing_window_days: tuple[int, int] | None = None,
+    tolerance_paise: int | None = None,
+    *,
+    source: str = "mapping",
+) -> Mapping:
+    """Apply a preset or a mapping document already in memory."""
+    if data is not None and format_name is not None:
+        raise ReconcileInputError(_MAPPING_SOURCE_CONFLICT)
+    document = _read_document(data, source) if data is not None else {}
     unknown = sorted(set(document) - _TOP_KEYS)
     if unknown:
         raise ReconcileInputError(f"mapping has unknown keys: {', '.join(unknown)}")
@@ -174,28 +195,25 @@ def load_mapping(
     )
 
 
-def _read_document(path: Path) -> dict[str, Any]:
-    # Read at most one byte past the limit, so an oversized file is detected without loading it.
-    with path.open("rb") as handle:
-        data = handle.read(MAX_MAPPING_BYTES + 1)
+def _read_document(data: bytes, source: str) -> dict[str, Any]:
     if len(data) > MAX_MAPPING_BYTES:
         raise ReconcileInputError(
-            f"{path}: larger than {MAX_MAPPING_BYTES} bytes; a mapping is a small JSON object, "
+            f"{source}: larger than {MAX_MAPPING_BYTES} bytes; a mapping is a small JSON object, "
             "so check that this is the mapping file and not a data export"
         )
     try:
         document = json.loads(data.decode("utf-8"))
     except RecursionError as error:
         raise ReconcileInputError(
-            f"{path}: nested too deeply to be a mapping; a mapping needs two levels of objects"
+            f"{source}: nested too deeply to be a mapping; a mapping needs two levels of objects"
         ) from error
     except ValueError as error:
         # UnicodeDecodeError, JSONDecodeError, and an integer over Python's digit limit.
         raise ReconcileInputError(
-            f"{path}: not valid JSON (the file must be UTF-8): {error}"
+            f"{source}: not valid JSON (the file must be UTF-8): {error}"
         ) from error
     if not isinstance(document, dict):
-        raise ReconcileInputError(f"{path}: the mapping must be a JSON object")
+        raise ReconcileInputError(f"{source}: the mapping must be a JSON object")
     return document
 
 

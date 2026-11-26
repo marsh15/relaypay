@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Agent run trace" };
@@ -18,8 +19,8 @@ type RunTrace = {
 
 export default async function AgentRunTrace({ params, searchParams }: { params: Promise<{ runId: string }>; searchParams: Promise<{ environment?: string }> }) {
   const session = await getSession();
-  if (!session) redirect("/login?next=/agents");
   const [{ runId }, query] = await Promise.all([params, searchParams]);
+  if (!session) redirect(consoleLoginPath(`/agents/${encodeURIComponent(runId)}`, query.environment));
   if (!query.environment) notFound();
   const response = await backendFetch(`/api/admin/v1/environments/${query.environment}/workflow-runs/${runId}`);
   if (!response.ok) notFound();

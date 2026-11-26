@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Settlement answer" };
@@ -42,8 +43,8 @@ export default async function SettlementQuestionPage({
   searchParams: Promise<{ environment?: string }>;
 }) {
   const session = await getSession();
-  if (!session) redirect("/login?next=/settlement");
   const [{ questionId }, query] = await Promise.all([params, searchParams]);
+  if (!session) redirect(consoleLoginPath(`/settlement/${encodeURIComponent(questionId)}`, query.environment));
   if (!query.environment) notFound();
   const response = await backendFetch(
     `/api/admin/v1/environments/${query.environment}/settlement-questions/${questionId}`,

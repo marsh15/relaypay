@@ -1,40 +1,18 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { safeConsoleDestination } from "@/lib/console-redirect";
 import { getSession } from "@/lib/server-api";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-function safeNext(value: string | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/lab";
-  if (
-    value === "/lab" ||
-    value === "/operations" ||
-    value === "/recovery" ||
-    value === "/disputes" ||
-    value === "/agents" ||
-    value === "/settlement" ||
-    value === "/risk" ||
-    value === "/payments" ||
-    value === "/ledger" ||
-    value.startsWith("/payments/") ||
-    value.startsWith("/ledger/") ||
-    value.startsWith("/recovery/") ||
-    value.startsWith("/disputes/") ||
-    value.startsWith("/agents/") ||
-    value.startsWith("/settlement/") ||
-    value.startsWith("/risk/")
-  ) return value;
-  return "/lab";
-}
-
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string | string[] }>;
 }) {
-  if (await getSession()) redirect("/lab");
-  const destination = safeNext((await searchParams).next);
+  const destination = safeConsoleDestination((await searchParams).next);
+  if (await getSession()) redirect(destination);
   return (
     <main id="main-content" className="login-shell">
       <section className="login-intro" aria-labelledby="product-name">

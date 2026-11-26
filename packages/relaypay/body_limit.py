@@ -60,12 +60,14 @@ class BodyLimitMiddleware:
         app: ASGIApp,
         *,
         max_bytes: int = DEFAULT_MAX_BODY_BYTES,
+        buffered_routes: Mapping[str, int] | None = None,
         streaming_routes: Mapping[str, int] | None = None,
     ) -> None:
         if max_bytes < 0:
             raise ValueError("max_bytes must not be negative")
         self.app = app
         self.max_bytes = max_bytes
+        self._buffered = [(re.compile(path), cap) for path, cap in (buffered_routes or {}).items()]
         # Routes that read their body as a stream and enforce their own cap (path regex -> cap).
         # The middleware refuses a declared length over that cap but does not buffer the body,
         # because buffering is exactly what these routes exist to avoid.
@@ -78,7 +80,7 @@ class BodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
         declared = _declared_length(scope)
-        streaming_cap = self._streaming_cap(scope)
+        streaming_cap = self._route_cap(scope, self._streaming)
         if streaming_cap is not None:
             if declared is not None and declared > streaming_cap:
                 await _send_error(
@@ -87,16 +89,18 @@ class BodyLimitMiddleware:
                 return
             await self.app(scope, receive, send)
             return
-        if declared is not None and declared > self.max_bytes:
+        buffered_cap = self._route_cap(scope, self._buffered)
+        max_bytes = self.max_bytes if buffered_cap is None else buffered_cap
+        if declared is not None and declared > max_bytes:
             await _send_error(
-                scope, send, 413, REQUEST_BODY_TOO_LARGE, _TOO_LARGE_MESSAGE, self.max_bytes
+                scope, send, 413, REQUEST_BODY_TOO_LARGE, _TOO_LARGE_MESSAGE, max_bytes
             )
             return
         try:
-            blocks = await _read_bounded(receive, self.max_bytes)
+            blocks = await _read_bounded(receive, max_bytes)
         except _Overflow:
             await _send_error(
-                scope, send, 413, REQUEST_BODY_TOO_LARGE, _TOO_LARGE_MESSAGE, self.max_bytes
+                scope, send, 413, REQUEST_BODY_TOO_LARGE, _TOO_LARGE_MESSAGE, max_bytes
             )
             return
         except _Disconnected:
@@ -104,11 +108,12 @@ class BodyLimitMiddleware:
             return
         await self.app(scope, _replay(blocks, receive), send)
 
-    def _streaming_cap(self, scope: Scope) -> int | None:
+    @staticmethod
+    def _route_cap(scope: Scope, routes: list[tuple[re.Pattern[str], int]]) -> int | None:
         if scope.get("method") != "POST":
             return None
         path = str(scope.get("path", ""))
-        for pattern, cap in self._streaming:
+        for pattern, cap in routes:
             if pattern.fullmatch(path):
                 return cap
         return None
@@ -118,6 +123,7 @@ def install_request_body_limit(
     app: FastAPI,
     *,
     max_bytes: int = DEFAULT_MAX_BODY_BYTES,
+    buffered_routes: Mapping[str, int] | None = None,
     streaming_routes: Mapping[str, int] | None = None,
 ) -> None:
     """Wrap ``app`` in the body cap.
@@ -125,7 +131,12 @@ def install_request_body_limit(
     Starlette runs the most recently added middleware first. Call this after
     ``install_edge_origin_boundary`` so the cap runs before the origin signature reads the body.
     """
-    app.add_middleware(BodyLimitMiddleware, max_bytes=max_bytes, streaming_routes=streaming_routes)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_bytes=max_bytes,
+        buffered_routes=buffered_routes,
+        streaming_routes=streaming_routes,
+    )
 
 
 def _declared_length(scope: Scope) -> int | None:

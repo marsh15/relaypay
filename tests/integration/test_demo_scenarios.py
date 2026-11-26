@@ -2,12 +2,15 @@ import hashlib
 import json
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from relaypay.config import Settings
 from relaypay.database import build_engine, build_session_factory
+from relaypay.demo_scenarios import service as scenarios
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
@@ -22,6 +25,7 @@ from relaypay.mock_provider.service import (
     configure_fault,
     lookup_effect,
 )
+from relaypay.payments.service import HTTPResult, initiate_capture
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.provider_operations.recovery import claim_specific_operation
 from relaypay.provider_operations.service import ProviderTransport
@@ -336,3 +340,34 @@ def test_admin_runs_lost_response_scenario_and_reads_durable_proof(
     )
     assert replay.status_code == 202
     assert replay.json()["status"] == "PENDING"
+
+
+def test_lost_response_scenario_requires_both_terminal_replays_to_match(
+    scenario_client: tuple[TestClient, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, email, password = scenario_client
+    login = client.post("/api/session/login", json={"email": email, "password": password})
+    assert login.status_code == 200
+    terminal_keys: list[str] = []
+
+    def capture_with_mismatched_replay(
+        factory: sessionmaker[Session], *, idempotency_key: str, **kwargs: Any
+    ) -> HTTPResult:
+        result = initiate_capture(factory, idempotency_key=idempotency_key, **kwargs)
+        if not result.replayed:
+            return result
+        terminal_keys.append(idempotency_key)
+        if len(terminal_keys) == 2:
+            return replace(result, body=result.body + b" ")
+        return result
+
+    monkeypatch.setattr(scenarios, "initiate_capture", capture_with_mismatched_replay)
+    response = client.post(
+        "/api/demo/scenarios",
+        headers={"X-CSRF-Token": login.json()["csrfToken"]},
+        json={"scenarioType": "LOST_CAPTURE_RESPONSE"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert len(set(terminal_keys)) == 2
+    assert response.json()["status"] == "NEEDS_INSPECTION"
