@@ -384,15 +384,18 @@ def test_owner_cannot_write_the_stored_balances_outside_the_trigger(
 
 def test_backfill_equals_the_ledger_and_refuses_a_wrong_total(
     factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Upgrade a scratch schema, write money through the services, rebuild the cache with the
     0035 backfill and compare; then corrupt one row and run the migration's own check."""
-    from scripts.verify_m2_upgrade import _create_schema
+    from scripts.verify_m2_upgrade import _create_schema, _schema_url
 
     migration = _migration_0035()
     base_url = _migrator_url()
     schema = f"balance_backfill_{uuid.uuid4().hex}"
     _create_schema(base_url, schema)
+    # Alembic's env.py gives this variable precedence over the Config URL.
+    monkeypatch.setenv("RELAYPAY_MIGRATION_DATABASE_URL", _schema_url(base_url, schema))
     with _logging_preserved():
         _backfill_round_trip(migration, base_url, schema)
 

@@ -307,7 +307,7 @@ jobs:
             provider bank commerce receiver dispute-network recovery-network merchant-site api console poller \
             otel-collector prometheus grafana
 
-      - name: One primary browser journey
+      - name: Console browser journeys and accessibility checks
         working-directory: apps/console
         run: npm run test:e2e
 
