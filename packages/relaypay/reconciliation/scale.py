@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import IO, Any
 
+from psycopg import DataError as CopyDataError
 from sqlalchemy import func, insert, select, text
 from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session, sessionmaker
@@ -297,18 +298,18 @@ def _import_streamed(
     driver_connection = session.connection().connection.driver_connection
     if driver_connection is None:
         raise RuntimeError("streamed import needs a live driver connection")
-    with (
-        driver_connection.cursor() as cursor,
-        cursor.copy(
-            f"COPY _stmt_stage ({', '.join(columns)}) FROM STDIN WITH (FORMAT csv)"
-        ) as copy,
-    ):
-        try:
+    try:
+        with (
+            driver_connection.cursor() as cursor,
+            cursor.copy(
+                f"COPY _stmt_stage ({', '.join(columns)}) FROM STDIN WITH (FORMAT csv)"
+            ) as copy,
+        ):
             while block := body.read(_COPY_BLOCK_BYTES):
                 copy.write(block)
-        except Exception as error:
-            # psycopg raises its own error types for malformed CSV; do not echo row content.
-            raise _invalid("Statement CSV is malformed") from error
+    except CopyDataError as error:
+        # PostgreSQL can reject the input when COPY exits. Do not echo row content.
+        raise _invalid("Statement CSV is malformed") from error
 
     total = int(session.scalar(text("SELECT count(*) FROM _stmt_stage")) or 0)
     if total == 0:

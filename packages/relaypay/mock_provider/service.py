@@ -309,7 +309,7 @@ def _statement_item(effect: ProviderEffect, terms: FeeScheduleTerms | None) -> d
     item: dict[str, object] = {
         "amount": effect.amount,
         "currency": effect.currency,
-        "occurredAt": (effect.completed_at or effect.created_at).isoformat(),
+        "occurredAt": effect.created_at.isoformat(),
         "operationKind": effect.operation_kind,
         "providerItemId": str(effect.id),
         "stableKey": effect.stable_key,
@@ -438,6 +438,7 @@ def export_statement(
     period_start: datetime,
     period_end: datetime,
 ) -> StatementExportResult:
+    """Snapshot effects initiated in the period, with their outcome at export time."""
     if period_end <= period_start:
         raise RelayPayError(
             code="INVALID_STATEMENT_PERIOD",
@@ -511,7 +512,7 @@ def export_statement(
                     amount=value["amount"],
                     currency=value["currency"],
                     provider_status=value["status"],
-                    occurred_at=effect.completed_at or effect.created_at,
+                    occurred_at=effect.created_at,
                     fee_amount=value.get("feeAmount"),
                     tax_amount=value.get("taxAmount"),
                 )

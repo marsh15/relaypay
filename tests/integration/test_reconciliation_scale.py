@@ -19,6 +19,19 @@ from fastapi.testclient import TestClient
 from relaypay.config import Settings
 from relaypay.errors import RelayPayError
 from relaypay.identity.models import User
+from relaypay.mock_provider.models import (
+    ProviderAccount,
+    ProviderEffect,
+    ProviderStatementItem,
+    ProviderWebhookOutbox,
+)
+from relaypay.mock_provider.service import (
+    EffectCommand,
+    apply_effect,
+    configure_fault,
+    export_statement,
+    lookup_effect,
+)
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.reconciliation.models import (
     MismatchEvidenceVersion,
@@ -32,16 +45,17 @@ from relaypay.reconciliation.scale import (
     complete_chunked_reconciliation,
     import_streamed_statement,
 )
+from relaypay.reconciliation.schedule import json_statement_to_csv
 from relaypay.reconciliation.service import (
     claim_reconciliation_run,
     import_statement,
     process_reconciliation_claim,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import World, build_world, paid_payment
 
@@ -458,6 +472,87 @@ def test_duplicate_item_ids_and_out_of_period_items_are_rejected(
     _assert_nothing_stored(factory, world)
 
 
+def test_both_import_formats_accept_an_authorization_completed_after_midnight(
+    factory: sessionmaker[Session],
+) -> None:
+    world = build_world(factory, label="recon-cross-midnight")
+    midnight = datetime(2026, 1, 2, tzinfo=UTC)
+    created_at = midnight - timedelta(seconds=1)
+    secret = "cross-midnight-provider-signing-secret"
+    account = f"acct_midnight_{uuid.uuid4().hex}"
+    stable_key = f"authorize:pay_{uuid.uuid4().hex}"
+    with provider_factory("statement-midnight-test") as provider:
+        with provider() as session, session.begin():
+            session.add(
+                ProviderAccount(
+                    public_id=account,
+                    name="Cross-midnight statement test",
+                    signing_secret_digest=hashlib.sha256(secret.encode()).digest(),
+                )
+            )
+        configure_fault(
+            provider, account_public_id=account, stable_key=stable_key, fault_type="UPI_COLLECT"
+        )
+        pending = apply_effect(
+            provider,
+            command=EffectCommand(account, stable_key, "AUTHORIZE", "ref_upi", 5000, "INR"),
+            signing_secret=secret,
+        )
+        effect = json.loads(pending.body)
+        assert effect["outcome"] == "PENDING"
+        effect_id = uuid.UUID(effect["effectId"])
+        with provider() as session, session.begin():
+            session.execute(
+                update(ProviderEffect)
+                .where(ProviderEffect.id == effect_id)
+                .values(created_at=created_at, resolve_at=midnight + timedelta(seconds=2))
+            )
+        completed = lookup_effect(
+            provider,
+            account_public_id=account,
+            stable_key=stable_key,
+            signing_secret=secret,
+            webhooks=True,
+        )
+        assert json.loads(completed.body)["outcome"] == "SUCCEEDED"
+        exported = export_statement(
+            provider,
+            account_public_id=account,
+            source_reference=f"midnight-{uuid.uuid4().hex}",
+            period_start=midnight - timedelta(hours=2),
+            period_end=midnight,
+        )
+        with provider() as session, session.begin():
+            stored = session.get(ProviderEffect, effect_id)
+            webhook = session.scalar(
+                select(ProviderWebhookOutbox.payload_bytes).where(
+                    ProviderWebhookOutbox.provider_effect_id == effect_id
+                )
+            )
+            assert stored is not None and stored.completed_at is not None and webhook is not None
+            assert datetime.fromisoformat(json.loads(webhook)["occurredAt"]) == stored.completed_at
+            assert stored.completed_at >= midnight
+            statement_at = session.scalar(
+                select(ProviderStatementItem.occurred_at).where(
+                    ProviderStatementItem.stable_key == stable_key
+                )
+            )
+
+    when = midnight - timedelta(hours=1)
+    json_run = _import_v1(factory, world, exported.body, when=when)
+    _, csv_run, _ = _import_v2(factory, world, json_statement_to_csv(exported.body), when=when)
+    with factory() as session, session.begin():
+        imported = session.scalars(
+            select(StatementItem.occurred_at).where(
+                StatementItem.statement_import_id.in_(
+                    [json_run.statement_import_id, csv_run.statement_import_id]
+                )
+            )
+        ).all()
+    assert imported == [created_at, created_at]
+    assert statement_at == created_at
+
+
 def test_repeating_an_import_replays_and_changed_bytes_conflict(
     factory: sessionmaker[Session],
 ) -> None:
@@ -531,6 +626,9 @@ def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
         headers = {"X-CSRF-Token": login.json()["csrfToken"], "Content-Type": "text/csv"}
 
         missing = client.post(path, params=params, content=raw)
+        malformed = client.post(
+            path, params=params, headers=headers, content=_csv_bytes([]) + b"incomplete-row\n"
+        )
         first = client.post(path, params=params, headers=headers, content=raw)
         replay = client.post(path, params=params, headers=headers, content=raw)
         changed = client.post(
@@ -538,6 +636,8 @@ def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
         )
 
     assert missing.status_code == 403 and missing.json()["error"]["code"] == "CSRF_INVALID"
+    assert malformed.status_code == 422 and malformed.json()["error"]["code"] == "INVALID_STATEMENT"
+    assert "incomplete-row" not in malformed.text
     assert first.status_code == 201, first.text
     assert first.json()["algorithmVersion"] == 2 and first.json()["runStatus"] == "PENDING"
     assert replay.status_code == 200 and replay.json() == first.json()
