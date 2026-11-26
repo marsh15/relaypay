@@ -38,8 +38,8 @@ uv run relaypay-reconcile --settlement examples/reconcile/settlement.csv \
 The sample deliberately returns exit code **1** with one finding in each of nine exception
 classes. Clean inputs return 0; malformed inputs return 2.
 
-[Latest measured evidence and recovery recording](docs/evidence/2026-10-31.md) cover the
-implemented completion pass, its verification results and the remaining v2 boundaries.
+See the [release test evidence](docs/test-evidence.md) for current verification and the
+[October 31 evidence](docs/evidence/2026-10-31.md) for the recovery recording and historical measurements.
 
 ## The problem it demonstrates
 
@@ -88,8 +88,8 @@ are needed). It exits non-zero unless every check holds, and prints one JSON lin
 
 `stableReplay` means both capture keys returned the same operation and, once the operation was
 final, both replayed the same stored response bytes. Each run creates its own tenant, so it can
-be repeated on the same database. Last verified on 2026-11-22 (macOS, Python 3.12.12, uv 0.12.19,
-PostgreSQL 17.6 from Compose). The provider is a local simulator, not a real payment gateway.
+be repeated on the same database. Verified on 2026-11-26 with macOS, Python 3.12.12, uv 0.12.19,
+and PostgreSQL 17.11. The provider is a local simulator.
 
 ## What is implemented
 
@@ -99,14 +99,14 @@ PostgreSQL 17.6 from Compose). The provider is a local simulator, not a real pay
 | Ledger | Double-entry INR journals, DB-enforced balance and immutability, derived merchant balances (pending, available, receivable) |
 | Events | Immutable merchant events, endpoint versions, leased HMAC-signed delivery, bounded retry, dead letter, operator replay |
 | Settlement and payouts | Idempotent settlement runs, reserved payouts, numbered bank attempts with lookup-only recovery |
-| Reconciliation | Immutable statement imports (CSV/JSON), leased versioned runs, matches, mismatch workflow |
+| Reconciliation | Immutable provider statement imports, resumable matching, mismatch workflow, and an in-memory seller CSV preview in the console |
 | Connectors | Versioned connector config with encrypted credentials, health verification, authenticated inbound webhooks, synthetic commerce sync |
 | Identity | Organisations with TEST and LIVE_LIKE environments, memberships and roles, scoped and rotatable API keys, session + CSRF admin access |
 | Disputes | Draft versions with citations, digest-bound frozen packages, maker-checker approval, send-before-network submission |
 | Subscription recovery | Bounded recovery cases, consent-aware actions, opt-out suppression |
 | Settlement questions and risk review | Fixed tenant-scoped queries with citations; deterministic risk scoring over synthetic site snapshots, escalation, disposition |
 | Analytics and evaluations | Portfolio aggregates computed in PostgreSQL; a versioned deterministic evaluation suite run in CI |
-| Console | Next.js operator UI: Scenario Lab, payment evidence, operations, settlement, risk, recovery, disputes, agent runs |
+| Console | Next.js operator UI: Scenario Lab, payment evidence, ledger, operations, settlement, seller reconciliation, risk, recovery, disputes, agent runs |
 | Edge (optional) | Cloudflare Worker source with local/CI proof only; not deployed by this repository |
 
 ## Architecture
@@ -172,6 +172,11 @@ admin@juniper.test   / RelayPay-Juniper-2026!
 
 Choose **Run lost-response scenario**, then **Inspect payment evidence**.
 
+Choose **Reconcile** to compare two synthetic seller CSVs in memory. The preview accepts up to
+5 MiB of files combined and 50,000 rows per CSV. It shows complete finding counts and the first
+100 rows. The [offline CLI](packages/relaypay_reconcile/README.md) produces full reports for
+larger exports. Try the CSVs and mapping in [examples/reconcile](examples/reconcile/).
+
 The seed step prints each organisation's TEST API key once, in the `migrate` service log:
 
 ```bash
@@ -223,7 +228,7 @@ development URLs hard-coded in each `alembic.ini` unless you export the matching
 | Command | Purpose |
 | --- | --- |
 | `make lint`, `make format-check`, `make typecheck` | ruff, ruff format, strict mypy over `packages apps scripts` |
-| `make unit`, `make test` | pytest: unit only, or the full suite |
+| `make unit`, `make test`, `make handwritten` | Unit tests, default test suite, and the separate core decision specification tests |
 | `make api-contract`, `make sdk-drift`, `make sdk-example` | OpenAPI regeneration and compatibility check; SDK regeneration check; offline webhook-verification example |
 | `make evaluations` | Deterministic evaluation suite (dispute, recovery, settlement, risk, adversarial fixtures) |
 | `make demo` | Lost-response proof, run in-process against the seeded database |
@@ -288,9 +293,9 @@ disposable-sandbox layout, not a regulated production architecture.
   found" received after a grace period, which proves the request never arrived. The operation
   then fails instead of waiting for a human ([ADR-011](docs/adr/011-signed-not-found-is-proof-of-absence.md)).
 - **Immutability by trigger.** Ledger, events, statements, and other evidence tables reject
-  `UPDATE` and `DELETE` through database triggers. Tables added in migrations 0012 to 0017
-  (agent runtime, disputes, recovery, settlement intelligence, risk review) are append-only by
-  application convention only. See [database](docs/database.md#immutability).
+  `UPDATE` and `DELETE` through database triggers. Migration 0018 extends row or column
+  immutability to 24 evidence tables added in migrations 0012 to 0017.
+  See [database](docs/database.md#immutability).
 - **No row-level security.** Tenant isolation comes from organisation and environment predicates
   in queries plus composite foreign keys. Foreign IDs return `404`.
 - **Separate databases for each counterparty.** The provider, bank, and commerce simulators own

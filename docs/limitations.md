@@ -83,16 +83,13 @@
 - PSP webhook ordering (`psp/ordering.py::decide`) decides per operation from its current state and
   the event ids already applied. Polling remains the guarantee; a webhook is evidence, never a
   second money path. Adapters are not routed into the inbox, so only the simulator's pushes arrive.
-- Provider webhook chaos (drop, duplicate, delay) is not in the chaos harness, and the harness does
-  not replay webhooks.
+- The chaos harness covers duplicated and out-of-order signed PSP events through its webhook
+  storm. Transport drop and delay are covered separately by the provider webhook integration tests.
 
 ## Security and exposure
 
-- On 2026-11-22, the console and edge lockfiles each report seven moderate findings through the
-  development-only ESLint/TypeScript `minimatch` dependency chain. Production-only npm audits report
-  zero vulnerabilities, and the configured high-severity audit gates pass. These tooling updates are
-  deferred from the bounded v1 demo finish; recheck by 2026-12-06 or before the next release,
-  whichever comes first. Next.js itself is pinned to 16.4.6 to clear the security-blocked build.
+- The console and edge lockfiles use TypeScript ESLint 8.74.0 with minimatch 11.0.9. The
+  2026-11-26 lockfile audits reported zero known vulnerabilities in both workspaces.
 - The compose stack seeds two demo organisations with fixed, public development passwords on every
   `up`, including with the production overlay. Remove or rotate them before exposing a host.
 - In-process login rate limiting is per API process; a distributed limiter is required before
@@ -105,9 +102,11 @@
   limiter must not take the payment API down, and it counts only requests that authenticated. The
   limit is on API keys only: session (admin) routes use the older per-process login limiter. The
   optional edge Worker adds its own per-key-prefix per-minute window when it fronts the API.
-- Request body caps are per service: 2 MiB for the API, receiver, and console proxy, 20 MiB for the
-  dispute network, and 1 MiB at the edge. Each bounds the bytes one request can make its service
-  read. They are not a rate limit, a concurrency limit, or an availability guarantee. The provider,
+- Request body caps are per service: 2 MiB by default for the API, receiver, and console proxy,
+  20 MiB for the dispute network, and 1 MiB at the edge. The console reconciliation preview
+  allows 5 MiB of files plus 64 KiB of multipart overhead. The streamed provider statement route
+  has its own 512 MiB cap. Each limit bounds the bytes one request can make its service read.
+  The provider,
   bank, commerce, recovery-network, and merchant-site services have no cap in this checkout.
 - A native COPY-only dummy-context build verified representative nested `.dockerignore`
   exclusions and template retention. It did not inspect real credentials or establish the contents

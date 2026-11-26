@@ -3,8 +3,9 @@
 The release gate is encoded in [CI](../.github/workflows/ci.yml) and runs from empty PostgreSQL
 databases. It installs locked dependencies, applies all five Alembic histories, seeds both tenants,
 runs backend lint/type/tests, builds and audits the console, starts the complete service graph, and
-runs the Playwright console journeys (lost-response, operations views, disputes, recovery,
-risk, settlement), each with an axe accessibility scan.
+runs the Playwright console journeys for lost-response recovery, operations, disputes,
+subscription recovery, payments, ledger, seller reconciliation, risk, and settlement. The
+journeys include axe accessibility checks.
 
 Later sections are dated records of past release runs. They are not updated when the gate
 changes; the gate itself is `.github/workflows/ci.yml`.
@@ -31,7 +32,26 @@ tenant/session/scope/CSRF/redaction/rate-limit boundaries, and the durable scena
 
 The browser test covers safe login redirect, deterministic scenario execution, all proof
 assertions, payment evidence, capture-key byte identity, balanced ledger, acknowledged delivery,
-and automated WCAG rule scanning. Manual 320px and 200% zoom checks are part of the release review.
+and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
+seller reconciliation sample at desktop and 320px widths.
+
+## November 26, 2026 local verification
+
+The local completion pass used a fresh PostgreSQL 17.11 instance and RelayPay's synthetic role
+bootstrap on macOS. All five migration chains applied and passed `alembic check`. All 17 upgrade
+proofs passed in CI order, including the reconciliation and ledger balance upgrades and
+downgrades covered by M18.
+
+- The 115 core decision specification tests and all 10 proof tests passed. The proof suite
+  included the two-million-order seller reconciliation workload and the 500-way payout races.
+- All nine Playwright journeys passed against the production Next.js build and local RelayPay
+  services. This covered the lost-response assertions, a scoped detail link through sign-in,
+  and the seller upload using the checked-in synthetic CSVs and mapping.
+- The lost-response CLI observed one provider effect, capture, balanced journal, event, delivered
+  webhook, and receiver row. Both capture keys replayed the same terminal response bytes.
+- Ruff, strict mypy, OpenAPI and SDK drift checks, console lint and build, edge checks, Compose
+  configuration validation, and the deterministic evaluation suite passed. The Python, console,
+  and edge lockfile audits reported zero known vulnerabilities.
 
 ## v0.1.0 release-candidate evidence
 

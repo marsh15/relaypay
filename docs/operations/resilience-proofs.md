@@ -38,7 +38,7 @@ failing seed.
 
 | Requirement | Proof (test files) | Mechanism exercised |
 | --- | --- | --- |
-| Generated operation sequences keep money consistent | `tests/integration/test_stateful_payments.py` | Hypothesis state machine over create, authorize, capture, refund, replay, key reuse, recovery and pending resolution, with lost, declined and pending provider outcomes; journals balance, refunds ≤ captured, and one provider mutation per stable key after every step. These are assertions inside the test; the chaos harness and `test_invariants_spec.py` evaluate the 15-invariant checker separately |
+| Generated operation sequences keep money consistent | `tests/integration/test_stateful_payments.py` | Hypothesis state machine over create, authorize, capture, refund, replay, key reuse, recovery and pending resolution, with lost, declined and pending provider outcomes; journals balance, refunds ≤ captured, and one provider mutation per stable key after every step. The chaos harness and `test_invariants_spec.py` evaluate the 16-invariant checker separately |
 | Refunds never exceed captured, sequentially or concurrently | `tests/integration/test_property_refunds.py` | random partial-refund lists, 8 concurrent workers, exact `REFUND_AMOUNT_EXCEEDS_AVAILABLE` rejections |
 | No payout overdraft under contention | `tests/integration/test_payout_500_way.py` | 500 concurrent reservations against a balance that fits exactly 250 (with `compose.proof.yaml`) |
 | Refund cannot spend reserved payout funds (F1) | `tests/integration/test_f1_refund_vs_reserved_payout.py`, `tests/integration/test_payout_overdraft_guard.py` | closed in M16. Refunds draw only on AVAILABLE not reserved for payouts (`419ab3f`). Migration 0020's deferred trigger rejects any reservation or AVAILABLE debit that would overdraw at commit (`5cd01a4`) |
@@ -64,7 +64,8 @@ ordering decision applies, ignores or reviews each event by operation state. See
 
 ## Not yet proven
 
-- **Provider webhook chaos in the chaos harness.** Provider webhook drop, duplicate and delay are
-  not yet fed into the chaos harness, so the harness does not exercise them.
+- **Provider webhook transport faults in the chaos harness.** The harness sends its signed webhook
+  storm three times in shuffled order. The provider transport's drop and delay behavior is tested
+  by `test_provider_chaos_webhooks.py`.
 - **The full chaos sweep.** `make chaos-full` (200 seeds x 10,000 operations, real process kills and a
   Postgres restart) has not been recorded. A clean `make chaos` covers only its seeds and schedules.
