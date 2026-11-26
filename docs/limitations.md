@@ -167,8 +167,8 @@
 
 - The 16 money invariants are evaluated by `packages/relaypay/proof/invariants.py` on every chaos
   seed and by the specification tests. A clean run is evidence for the schedules and seeds it
-  covered (6 seeds x 1,000 operations on 2026-11-04: 0 violations), not a proof for all
-  interleavings. See [resilience proofs](operations/resilience-proofs.md).
+  covered. On 2026-11-26, 20 seeds of 1,000 operations each reported zero violations.
+  See [release test evidence](test-evidence.md) and [resilience proofs](operations/resilience-proofs.md).
 - The four core decision modules (invariant checker, payout locking strategies, fee calculator, PSP
   ordering) were written by Claude at the maintainer's request, not by the maintainer, against
   specification tests that predate them. See [PROVENANCE.md](../PROVENANCE.md). The maintainer has

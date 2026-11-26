@@ -42,8 +42,12 @@ bootstrap on macOS. All five migration chains applied and passed `alembic check`
 proofs passed in CI order, including the reconciliation and ledger balance upgrades and
 downgrades covered by M18.
 
-- The 115 core decision specification tests and all 10 proof tests passed. The proof suite
+- The backend release suite passed 873 tests with one Linux-only skip on macOS. The 115 core
+  decision specification tests and all 10 proof tests passed. The proof suite
   included the two-million-order seller reconciliation workload and the 500-way payout races.
+- `make chaos` evaluated all 16 money invariants across 20 seeds and 20,000 operations. It
+  recorded zero invariant violations and zero harness failures, with 782 injected crashes and
+  1,466 simulated faults.
 - All nine Playwright journeys passed against the production Next.js build and local RelayPay
   services. This covered the lost-response assertions, a scoped detail link through sign-in,
   and the seller upload using the checked-in synthetic CSVs and mapping.
