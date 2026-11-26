@@ -57,6 +57,9 @@ downgrades covered by M18.
   configuration validation, and the deterministic evaluation suite passed. The Python, console,
   and edge lockfile audits reported zero known vulnerabilities.
 
+The console and API Linux ARM64 images built successfully. On November 27 the built API reached
+its Compose PostgreSQL database and returned HTTP 401 for an unauthenticated reconciliation preview.
+
 ## v0.1.0 release-candidate evidence
 
 Measured at `2026-07-18T11:45:48Z` (`2026-07-18T17:15:48+05:30`) on tested implementation
