@@ -42,4 +42,21 @@ test("administrator compares synthetic settlement and order exports", async ({ p
   await page.setViewportSize({ width: 320, height: 900 });
   const mobileAccessibility = await new AxeBuilder({ page }).analyze();
   expect(mobileAccessibility.violations).toEqual([]);
+
+  const header = "reference,type,amount,fee,tax,date,status\n";
+  await page.getByLabel("Settlement format").selectOption("generic");
+  await page.getByLabel("Settlement CSV").setInputFiles({
+    name: "settlement.csv", mimeType: "text/csv",
+    buffer: Buffer.from(`${header}preview_1,payment,100.00,,,,captured\n`),
+  });
+  await page.getByLabel("Orders CSV").setInputFiles({
+    name: "orders.csv", mimeType: "text/csv",
+    buffer: Buffer.from(`${header}preview_1,payment,100.00,2.36,0.42,2026-10-01,captured\n`),
+  });
+  await page.getByRole("button", { name: "Compare files" }).click();
+  await expect(page.getByText("No discrepancies in the checks that ran.")).toBeVisible();
+  await page.getByText("Coverage notes and skipped checks").click();
+  for (const field of ["fee", "tax", "date"]) {
+    await expect(page.getByText(`skipped for 1 matched payment with missing ${field} values`)).toBeVisible();
+  }
 });

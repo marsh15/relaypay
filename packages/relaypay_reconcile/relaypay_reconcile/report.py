@@ -77,17 +77,31 @@ def summarize(
     counts = dict.fromkeys(ExceptionKind, 0)
     for name, total in conn.execute("SELECT exception, COUNT(*) FROM findings GROUP BY exception"):
         counts[ExceptionKind[name]] = total
-    return RunSummary(settlement, orders, counts, _coverage(mapping))
+    return RunSummary(settlement, orders, counts, _coverage(conn, mapping))
 
 
-def _coverage(mapping: Mapping) -> tuple[str, ...]:
+def _coverage(conn: sqlite3.Connection, mapping: Mapping) -> tuple[str, ...]:
     notes: list[str] = []
-    if mapping.settlement.fee is None or mapping.orders.fee is None:
-        notes.append("FEE_DIFFERENCE not evaluated: fee is not mapped on both sides")
-    if mapping.settlement.tax is None or mapping.orders.tax is None:
-        notes.append("GST_DIFFERENCE not evaluated: tax is not mapped on both sides")
-    if mapping.settlement.date is None or mapping.orders.date is None:
-        notes.append("TIMING not evaluated: date is not mapped on both sides")
+    missing_fees, missing_taxes, missing_dates = conn.execute(
+        """
+        SELECT COUNT(*) FILTER (WHERE o_fee IS NULL OR s_fee IS NULL),
+               COUNT(*) FILTER (WHERE o_tax IS NULL OR s_tax IS NULL),
+               COUNT(*) FILTER (WHERE o_day IS NULL OR s_day IS NULL)
+        FROM pairs WHERE kind = 'payment' AND o_failed = 0
+        """
+    ).fetchone()
+    for field, check, missing in (
+        ("fee", "FEE_DIFFERENCE", missing_fees),
+        ("tax", "GST_DIFFERENCE", missing_taxes),
+        ("date", "TIMING", missing_dates),
+    ):
+        if getattr(mapping.settlement, field) is None or getattr(mapping.orders, field) is None:
+            notes.append(f"{check} not evaluated: {field} is not mapped on both sides")
+        elif missing:
+            payments = "payment" if missing == 1 else "payments"
+            notes.append(
+                f"{check} skipped for {missing} matched {payments} with missing {field} values"
+            )
     if mapping.orders.status is None:
         notes.append("FAILED_BUT_DEBITED not evaluated: the orders have no status column")
     if mapping.settlement.status is None:

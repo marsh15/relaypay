@@ -30,6 +30,10 @@ const previewUrl = "/backend/api/admin/v1/reconcile/preview";
 
 function Results({ result }: { result: Preview }) {
   const categories = Object.entries(result.counts).filter(([, count]) => count > 0);
+  const rowCount = result.settlement.rows + result.orders.rows;
+  const zeroFindings = result.coverage.length
+    ? "No discrepancies in the checks that ran."
+    : "No discrepancies found.";
 
   return (
     <section className="resource-panel" aria-labelledby="reconcile-results-title">
@@ -47,7 +51,7 @@ function Results({ result }: { result: Preview }) {
         </ul>
         <p>
           {result.total === 0
-            ? "No discrepancies found."
+            ? rowCount === 0 ? "No rows to compare." : zeroFindings
             : `${result.total} ${result.total === 1 ? "finding" : "findings"}`}
         </p>
         {categories.length > 0 ? (
@@ -61,7 +65,7 @@ function Results({ result }: { result: Preview }) {
         ) : null}
         {result.coverage.length ? (
           <details>
-            <summary>Coverage notes</summary>
+            <summary>Coverage notes and skipped checks</summary>
             <ul>
               {result.coverage.map((note) => (
                 <li key={note}>{note}</li>

@@ -55,6 +55,26 @@ def test_clean_run_exits_zero_and_writes_all_three_reports(
     assert "findings: 0" in capsys.readouterr().out
 
 
+def test_blank_fields_in_matched_payments_are_reported_as_skipped(tmp_path: Path) -> None:
+    settlement, orders = _files(
+        tmp_path,
+        "pay_1,payment,1.00,,,,captured\npay_2,payment,2.00,0.10,0.02,2026-10-01,captured\n",
+        "pay_1,payment,1.00,0.10,0.02,2026-10-01,captured\n"
+        "pay_2,payment,2.00,,0.02,2026-10-01,captured\n",
+    )
+    out = tmp_path / "out"
+    assert (
+        main(["--settlement", str(settlement), "--orders", str(orders), "--out-dir", str(out)]) == 0
+    )
+    summary = json.loads((out / "findings.json").read_text())["summary"]
+    assert summary["total"] == 0
+    assert summary["not_evaluated"] == [
+        "FEE_DIFFERENCE skipped for 2 matched payments with missing fee values",
+        "GST_DIFFERENCE skipped for 1 matched payment with missing tax values",
+        "TIMING skipped for 1 matched payment with missing date values",
+    ]
+
+
 def test_json_report_is_one_valid_document_with_a_matching_total(tmp_path: Path) -> None:
     settlement, orders = _files(
         tmp_path,
