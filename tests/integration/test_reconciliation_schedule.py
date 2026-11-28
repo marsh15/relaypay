@@ -1,19 +1,35 @@
 """M18 T18.2: the daily automatic statement import."""
 
+import hashlib
+import io
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from relaypay.errors import RelayPayError
 from relaypay.identity.models import AuditRecord
+from relaypay.operations.service import list_operations_resource
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.reconciliation import schedule
-from relaypay.reconciliation.models import ReconciliationRun, StatementImport, StatementItem
+from relaypay.reconciliation.models import (
+    ReconciliationMismatch,
+    ReconciliationRun,
+    StatementImport,
+    StatementItem,
+)
+from relaypay.reconciliation.scale import import_streamed_statement_as_system
 from relaypay.reconciliation.schedule import (
     json_statement_to_csv,
     previous_utc_day,
     run_daily_statement_import,
+)
+from relaypay.reconciliation.service import (
+    acknowledge_mismatch,
+    claim_reconciliation_run,
+    list_mismatches,
+    process_reconciliation_claim,
 )
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -125,7 +141,7 @@ def test_daily_import_runs_once_per_day_and_audits_as_system(
             select(StatementImport).where(StatementImport.organisation_id == world.organisation_id)
         )
         assert statement_import is not None
-        assert statement_import.source_reference == f"auto:{day.isoformat()}"
+        assert statement_import.source_reference == f"auto-scoped:{day.isoformat()}"
         assert statement_import.streamed
         run = session.scalar(
             select(ReconciliationRun).where(
@@ -173,6 +189,112 @@ def test_an_environment_with_no_activity_yesterday_is_not_imported(
             )
         )
     assert imported == {active.organisation_id}
+
+
+def test_shared_provider_statement_is_partitioned_by_operation_owner(
+    factory: sessionmaker[Session],
+) -> None:
+    now = datetime.now(UTC)
+    _, start, _ = previous_utc_day(now)
+    when = start + timedelta(hours=8)
+    first = _world_with_yesterdays_payment(factory, "schedule-owner-1", when)
+    second = _world_with_yesterdays_payment(factory, "schedule-owner-2", when)
+    empty = _world_with_yesterdays_payment(factory, "schedule-no-provider-match", when)
+    owners = {
+        world.environment_id: json.loads(_statement_for(factory, world, when))["items"]
+        for world in (first, second)
+    }
+    unrelated = {**owners[first.environment_id][0], "stableKey": "unidentified-provider-item"}
+    unrelated["providerItemId"] = "unidentified-provider-item"
+    raw = json.dumps(
+        {"items": [*owners[first.environment_id], *owners[second.environment_id], unrelated]}
+    )
+
+    run_daily_statement_import(factory, fetch=lambda *_: raw.encode(), now=now)
+
+    with factory() as session, session.begin():
+        for world in (first, second, empty):
+            statement = session.scalar(
+                select(StatementImport).where(
+                    StatementImport.environment_id == world.environment_id
+                )
+            )
+            assert statement is not None
+            keys = set(
+                session.scalars(
+                    select(StatementItem.stable_key).where(
+                        StatementItem.statement_import_id == statement.id
+                    )
+                )
+            )
+            assert keys == {item["stableKey"] for item in owners.get(world.environment_id, [])}
+        empty_run_id = session.scalar(
+            select(ReconciliationRun.id).where(
+                ReconciliationRun.environment_id == empty.environment_id
+            )
+        )
+    assert empty_run_id is not None
+    claim = claim_reconciliation_run(factory, run_id=empty_run_id)
+    assert claim is not None and process_reconciliation_claim(factory, claim)
+    with factory() as session, session.begin():
+        assert list(
+            session.scalars(
+                select(ReconciliationMismatch.mismatch_type).where(
+                    ReconciliationMismatch.reconciliation_run_id == empty_run_id,
+                )
+            )
+        ) == ["MISSING_PROVIDER_TRANSACTION", "MISSING_PROVIDER_TRANSACTION"]
+
+
+def test_historical_account_wide_import_stays_out_of_tenant_reads(
+    factory: sessionmaker[Session],
+) -> None:
+    day, start, end = previous_utc_day(datetime.now(UTC))
+    when = start + timedelta(hours=9)
+    owner = _world_with_yesterdays_payment(factory, "legacy-statement-owner", when)
+    other = _world_with_yesterdays_payment(factory, "legacy-statement-other", when)
+    csv = json_statement_to_csv(_statement_for(factory, other, when))
+    with factory() as session, session.begin():
+        legacy = import_streamed_statement_as_system(
+            session,
+            organisation_id=owner.organisation_id,
+            environment_id=owner.environment_id,
+            provider="PAYMENT_PROVIDER",
+            source_reference=f"auto:{day.isoformat()}",
+            period_start=start,
+            period_end=end,
+            body=io.BytesIO(csv),
+            sha256=hashlib.sha256(csv).digest(),
+        )
+
+    claim = claim_reconciliation_run(factory, run_id=legacy.reconciliation_run.id)
+    assert claim is not None and process_reconciliation_claim(factory, claim)
+    with factory() as session, session.begin():
+        mismatch_id = session.scalar(
+            select(ReconciliationMismatch.public_id)
+            .where(
+                ReconciliationMismatch.reconciliation_run_id == claim.run_id,
+            )
+            .limit(1)
+        )
+        assert mismatch_id is not None
+        scope = {
+            "environment_public_id": owner.environment_public_id,
+            "principal": owner.admin_principal,
+        }
+        assert list_mismatches(session, **scope) == []
+        page = list_operations_resource(
+            session,
+            **scope,
+            resource="reconciliation",
+            limit=10,
+            after=None,
+            cursor_secret="test",
+        )
+        assert page.data == []
+        with pytest.raises(RelayPayError) as refused:
+            acknowledge_mismatch(session, **scope, mismatch_public_id=mismatch_id, note="Reviewed")
+        assert refused.value.http_status == 404
 
 
 def test_a_failing_environment_does_not_stop_the_others(

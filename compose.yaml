@@ -24,6 +24,7 @@ x-app-environment: &app-environment
   PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-provider-webhook-secret-change-me}
   PROVIDER_WEBHOOK_URL: ${PROVIDER_WEBHOOK_URL:-http://api:8000/api/inbound/v1/psp/SIMULATOR}
   PROVIDER_CONTROL_SECRET: ${PROVIDER_CONTROL_SECRET:-dev-provider-control-secret-change-me}
+  AUTO_STATEMENT_IMPORT_ENABLED: ${AUTO_STATEMENT_IMPORT_ENABLED:-false}
   BANK_BASE_URL: http://bank:8003
   BANK_ACCOUNT_ID: ${BANK_ACCOUNT_ID:-bank_relaypay_demo}
   BANK_SIGNING_SECRET: ${BANK_SIGNING_SECRET:-dev-bank-signing-secret-change-me}

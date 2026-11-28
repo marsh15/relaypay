@@ -43,11 +43,12 @@
   `feeAmount` and `taxAmount` only after `POST /control/fee-terms` sets terms for its account (off by
   default; refunds and voids carry none), so without that the daily import cannot produce
   `FEE_MISMATCH` or `TAX_MISMATCH`. The
-  optional daily import (`AUTO_STATEMENT_IMPORT_ENABLED`, off by default) imports the provider's
-  one shared account statement into every active environment, so with several tenants each sees
-  the others' items as `MISSING_INTERNAL_TRANSACTION`. Mismatch resolution records operator notes and may
-  link an existing compensating journal, but it never creates or changes payment, provider, or
-  ledger outcomes. No code path posts a `COMPENSATION` journal.
+  optional daily import (`AUTO_STATEMENT_IMPORT_ENABLED`, off by default) assigns each account-wide
+  statement row to its environment using RelayPay's operation keys. Unmatched and ambiguous keys
+  are excluded. Historical account-wide imports and their evidence are retained in storage, with
+  their mismatches excluded from tenant-facing reads and actions. Mismatch resolution records
+  notes and can link an existing compensating journal. Payment, provider, and ledger outcomes
+  stay unchanged. There is no path that posts a `COMPENSATION` journal.
 - Merchant settlement and payout administration are API-first. The synthetic bank is a
   deterministic test boundary, not a real transfer rail.
 - Connector and commerce integrations are deterministic synthetic boundaries. Commerce excludes

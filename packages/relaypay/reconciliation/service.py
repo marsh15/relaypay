@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy import and_, func, or_, select, text, true
 from sqlalchemy.orm import Session, sessionmaker
 
 from relaypay.errors import RelayPayError, not_found
@@ -28,6 +28,7 @@ from relaypay.reconciliation.models import (
     StatementImport,
     StatementItem,
 )
+from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 
 MAX_STATEMENT_BYTES = 1_048_576
 MAX_STATEMENT_ITEMS = 10_000
@@ -728,6 +729,7 @@ def _scoped_mismatch(
             ReconciliationMismatch.organisation_id == principal.organisation_id,
             Environment.public_id == environment_public_id,
             ReconciliationMismatch.public_id == mismatch_public_id,
+            text(VISIBLE_MISMATCH_SQL),
         )
     )
     if lock:
@@ -928,6 +930,7 @@ def list_mismatches(
         .where(
             ReconciliationMismatch.organisation_id == principal.organisation_id,
             Environment.public_id == environment_public_id,
+            text(VISIBLE_MISMATCH_SQL),
         )
         .order_by(ReconciliationMismatch.created_at, ReconciliationMismatch.id)
         .limit(limit)

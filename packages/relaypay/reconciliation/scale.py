@@ -312,7 +312,7 @@ def _import_streamed(
         raise _invalid("Statement CSV is malformed") from error
 
     total = int(session.scalar(text("SELECT count(*) FROM _stmt_stage")) or 0)
-    if total == 0:
+    if total == 0 and principal is not None:
         raise _invalid("Statement contains no items")
     if total > MAX_STREAMED_ITEMS:
         raise _invalid("Statement contains too many items")

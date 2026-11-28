@@ -13,6 +13,7 @@ from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
 from relaypay.pagination import CursorPosition, decode_cursor, encode_cursor
+from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 
 # Mirrors the CHECK constraint on payment_intents.status (payments/models.py).
 PAYMENT_STATUSES = frozenset(
@@ -41,6 +42,7 @@ class OperationsPage:
 class ResourceQuery:
     source: str
     fields: str
+    predicate: str = ""
 
 
 _RESOURCES: dict[str, ResourceQuery] = {
@@ -83,11 +85,13 @@ _RESOURCES: dict[str, ResourceQuery] = {
         "webhook_deliveries",
         'public_id AS "id", status, attempt_count AS "attemptCount", '
         "dead_lettered_at AS \"deadLetteredAt\", 'OUTBOUND_WEBHOOK' AS kind",
+        "AND status = 'DEAD_LETTER'",
     ),
     "reconciliation": ResourceQuery(
         "reconciliation_mismatches",
         'public_id AS "id", mismatch_type AS "type", workflow_status AS status, '
         'acknowledgement_note AS "acknowledgementNote", resolution_note AS "resolutionNote"',
+        f"AND {VISIBLE_MISMATCH_SQL}",
     ),
     "api-keys": ResourceQuery(
         "api_keys",
@@ -227,11 +231,10 @@ def list_operations_resource(
     if status is not None:
         status_clause = "AND status = :status"
         parameters["status"] = status
-    dead_letter_clause = "AND status = 'DEAD_LETTER'" if resource == "dead-letters" else ""
     statement = text(
         f'SELECT {definition.fields}, created_at AS "createdAt", id AS "cursorId" '  # noqa: S608
         f"FROM {definition.source} WHERE organisation_id = :organisation_id "
-        f"AND environment_id = :environment_id {dead_letter_clause} {status_clause} "
+        f"AND environment_id = :environment_id {definition.predicate} {status_clause} "
         f'{cursor_clause} ORDER BY created_at DESC, "cursorId" DESC LIMIT :limit'
     )
     rows = list(session.execute(statement, parameters).mappings())
