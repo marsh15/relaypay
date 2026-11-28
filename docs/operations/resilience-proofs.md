@@ -62,14 +62,19 @@ ordering decision applies, ignores or reviews each event by operation state. See
 | Provider chaos is seeded and replayable | `tests/unit/test_provider_chaos.py`, `tests/integration/test_provider_chaos_webhooks.py` | each decision is a pure function of seed, stable key and aspect; pending takes precedence over decline; one-shot directives win over the profile; the same seed replays the same outcomes |
 | Provider push delivers each event at least once, with drop, duplicate and delay | `tests/integration/test_provider_chaos_webhooks.py` | signed events RelayPay accepts; duplicates are sent twice with the same bytes; dropped events are kept but never sent; failed pushes back off and then dead-letter |
 
+## Full process-restart sweep
+
+The [November 28, 2026 GitHub Actions run](https://github.com/marsh15/relaypay/actions/runs/46121597771)
+passed on commit `82ec259`. Ten independent Compose stacks ran all 200 seeds at 10,000 operations
+per seed. Their artifacts recorded all 5,660 planned process faults as verified, evaluated every
+seed's invariants, and reported zero violations.
+
+`make chaos-full` runs the sweep locally. GitHub's manual `chaos_full` workflow distributes the
+seeds across ten shards. Each shard requires every planned fault to change the container start
+time, the affected service to recover, and every seed to reach invariant evaluation.
+
 ## Not yet proven
 
 - **Provider webhook transport faults in the chaos harness.** The harness sends its signed webhook
   storm three times in shuffled order. The provider transport's drop and delay behavior is tested
   by `test_provider_chaos_webhooks.py`.
-- **The full chaos sweep.** `make chaos-full` (200 seeds x 10,000 operations, real process kills and a
-  Postgres restart) has not been recorded. GitHub's manual `chaos_full` workflow covers the same
-  200 seeds in ten independent Compose stacks, with a separate artifact for each shard.
-  The full gate requires every planned fault to change the
-  container start time, the affected service to recover, and invariants to run on every seed.
-  A clean `make chaos` covers only its seeds and schedules.
