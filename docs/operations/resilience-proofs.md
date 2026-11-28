@@ -68,6 +68,8 @@ ordering decision applies, ignores or reviews each event by operation state. See
   storm three times in shuffled order. The provider transport's drop and delay behavior is tested
   by `test_provider_chaos_webhooks.py`.
 - **The full chaos sweep.** `make chaos-full` (200 seeds x 10,000 operations, real process kills and a
-  Postgres restart) has not been recorded. The full gate requires every planned fault to change the
+  Postgres restart) has not been recorded. GitHub's manual `chaos_full` workflow covers the same
+  200 seeds in ten independent Compose stacks, with a separate artifact for each shard.
+  The full gate requires every planned fault to change the
   container start time, the affected service to recover, and invariants to run on every seed.
   A clean `make chaos` covers only its seeds and schedules.
