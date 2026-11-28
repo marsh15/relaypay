@@ -43,6 +43,7 @@ from relaypay.subscriptions.service import (
     record_payment_attempt,
 )
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +59,22 @@ DEMO_ORGANISATIONS = (
 )
 
 
+def disable_demo_access(session: Session) -> None:
+    """Cut off former public demo logins and the keys issued by their organisations."""
+    for demo in DEMO_ORGANISATIONS:
+        user = session.scalar(select(User).where(User.email_normalized == demo.email))
+        if user is None:
+            continue
+        user.status = "DISABLED"
+        organisations = session.scalars(
+            select(Organisation)
+            .join(OrganisationMembership, OrganisationMembership.organisation_id == Organisation.id)
+            .where(OrganisationMembership.user_id == user.id, Organisation.name == demo.name)
+        )
+        for organisation in organisations:
+            organisation.status = "DISABLED"
+
+
 def seed() -> list[tuple[DemoOrganisation, str]]:
     settings = get_settings()
     engine = build_engine(
@@ -65,8 +82,11 @@ def seed() -> list[tuple[DemoOrganisation, str]]:
     )
     factory = build_session_factory(engine)
     issued_keys: list[tuple[DemoOrganisation, str]] = []
+    production = settings.APP_ENV == "production"
     with factory() as session, session.begin():
-        for demo in DEMO_ORGANISATIONS:
+        if production:
+            disable_demo_access(session)
+        for demo in () if production else DEMO_ORGANISATIONS:
             existing = session.scalar(
                 select(User).where(User.email_normalized == demo.email.casefold())
             )
@@ -150,7 +170,9 @@ def seed() -> list[tuple[DemoOrganisation, str]]:
                 ]
             )
             issued_keys.append((demo, issued.plaintext))
-        for organisation in session.scalars(select(Organisation).order_by(Organisation.id)):
+        for organisation in session.scalars(
+            select(Organisation).where(Organisation.status == "ACTIVE").order_by(Organisation.id)
+        ):
             existing_test_environment = session.scalar(
                 select(Environment).where(
                     Environment.organisation_id == organisation.id,
@@ -506,7 +528,10 @@ def _seed_risk_reviews() -> None:
     try:
         with factory() as session, session.begin():
             organisation = session.scalar(
-                _select(Organisation).order_by(Organisation.created_at).limit(1)
+                _select(Organisation)
+                .where(Organisation.status == "ACTIVE")
+                .order_by(Organisation.created_at)
+                .limit(1)
             )
             if organisation is None:
                 return
@@ -587,6 +612,9 @@ def _seed_risk_reviews() -> None:
 
 def main() -> None:
     issued = seed()
+    if get_settings().APP_ENV == "production":
+        print("Simulator accounts initialized. Public demo logins and tenants are disabled.")
+        return
     if not issued:
         print("Demo organisations already exist; no API key material was reissued.")
         return

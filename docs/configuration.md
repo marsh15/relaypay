@@ -113,7 +113,7 @@ have no default in `Settings`, but Compose supplies development values when unse
 | `CADDY_DOMAIN`, `CADDY_ACME_EMAIL` | Caddy | Required by the production overlay |
 | `INTERNAL_API_BASE_URL` | Console | Where server components and the `/backend/*` proxy reach the API (default `http://localhost:8000`; Compose sets `http://api:8000`) |
 | `SANDBOX_RESET_CONFIRM`, `ALLOW_SANDBOX_RESET` | `scripts/reset_sandbox.py` | Must be `RESET_SYNTHETIC_RELAYPAY`; production also needs `true` |
-| `RELAYPAY_BOOTSTRAP_ADMIN_EMAIL`, `_PASSWORD`, `_NAME` | `scripts/bootstrap_platform_admin.py` | Creates or promotes a `PLATFORM_ADMIN` user |
+| `RELAYPAY_BOOTSTRAP_ADMIN_EMAIL`, `_PASSWORD`, `_NAME` | `scripts/bootstrap_platform_admin.py` | Creates a `PLATFORM_ADMIN` or promotes an active user after verifying their current password |
 | `RELAYPAY_DEMO_EMAIL`, `RELAYPAY_DEMO_PASSWORD`, `RELAYPAY_API_BASE_URL` | `scripts/reconciliation_demo.py` | Console-login credentials for the demo |
 | `RELAYPAY_TEST_API_KEY`, `RELAYPAY_BASE_URL` | `examples/python` | See the [SDK guide](api/python-sdk.md) |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | `scripts/compare_live_providers.py` | Release-only comparison; inert without keys; never run in CI |

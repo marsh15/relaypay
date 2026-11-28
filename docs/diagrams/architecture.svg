@@ -2,7 +2,7 @@
 <title>RelayPay system architecture</title>
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker><marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e8590c"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#868e96"/></marker></defs>
 <rect width="1500" height="1030" fill="#ffffff"/>
-<text x="20" y="36.0" font-size="22" font-weight="700" fill="#1e1e1e" xml:space="preserve">RelayPay system architecture (v1.0.1, Docker Compose topology)</text>
+<text x="20" y="36.0" font-size="22" font-weight="700" fill="#1e1e1e" xml:space="preserve">RelayPay architecture · Docker Compose</text>
 <rect x="20" y="60" width="250" height="590" rx="10" fill="#f8f9fa" stroke="#adb5bd" stroke-width="1"/>
 <text x="34" y="85.0" font-size="15" font-weight="700" fill="#495057" xml:space="preserve">Clients</text>
 <rect x="40" y="100" width="210" height="78" rx="10" fill="#e7f5ff" stroke="#1971c2" stroke-width="2"/>
@@ -32,31 +32,31 @@
 <text x="332" y="283.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">(GET/POST, cookie + X-CSRF-Token)</text>
 <rect x="320" y="330" width="560" height="142" rx="10" fill="#e6fcf5" stroke="#099268" stroke-width="2"/>
 <text x="332" y="355.0" font-size="16" font-weight="700" fill="#1e1e1e" xml:space="preserve">RelayPay API (FastAPI) :8000</text>
-<text x="332" y="376.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/api/v1  merchant API: API-key scopes,</text>
-<text x="332" y="392.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">   route-aware idempotency, cursors</text>
-<text x="332" y="409.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/api/admin/v1, /api/session: session</text>
-<text x="332" y="425.9" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">   cookie + CSRF + membership roles</text>
-<text x="332" y="442.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/api/inbound/v1  HMAC-signed events</text>
-<text x="332" y="459.2" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/health/*, /metrics (opt-in)</text>
-<text x="612" y="376.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">Mutating commands:</text>
-<text x="612" y="392.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">1 commit SENT attempt (no HTTP yet)</text>
-<text x="612" y="409.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">2 HTTP to counterparty, after commit</text>
-<text x="612" y="425.9" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">3 lookup-only recovery if ambiguous</text>
-<text x="612" y="442.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">4 shared finalizer, one transaction:</text>
-<text x="612" y="459.2" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">   journal + event + every idem. key</text>
+<text x="332" y="376.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/api/v1 and /api/v2 merchant routes</text>
+<text x="332" y="392.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">   API-key scopes and idempotency</text>
+<text x="332" y="409.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/api/admin/v1 and /api/session</text>
+<text x="332" y="425.9" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">   session, CSRF, membership roles</text>
+<text x="332" y="442.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/api/inbound/v1 signed PSP + connectors</text>
+<text x="332" y="459.2" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">/health/* and optional /metrics</text>
+<text x="612" y="376.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">Payment provider mutations</text>
+<text x="612" y="392.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">1  Commit the SENT attempt</text>
+<text x="612" y="409.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">2  Send the provider command once</text>
+<text x="612" y="425.9" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">3  Verify lookup or PSP evidence</text>
+<text x="612" y="442.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">4  Finalize state, journal, event +</text>
+<text x="612" y="459.2" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">    terminal idempotency bytes</text>
 <rect x="320" y="492" width="400" height="144" rx="10" fill="#e6fcf5" stroke="#099268" stroke-width="2"/>
 <text x="332" y="517.0" font-size="16" font-weight="700" fill="#1e1e1e" xml:space="preserve">Poller (single scheduler)</text>
-<text x="332" y="538.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">1s: provider recovery, webhook materialize</text>
-<text x="332" y="554.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">  + deliver, reconciliation, payouts,</text>
-<text x="332" y="571.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">  subscription recovery</text>
-<text x="332" y="587.9" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">2s: inbound webhooks. 1h: settlement forecasts</text>
-<text x="332" y="604.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">Each tick: drain &lt;=100 outbox rows</text>
-<text x="332" y="621.2" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">Claims: SKIP LOCKED + lease tokens</text>
+<text x="332" y="538.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">1s   Provider recovery, PSP evidence, merchant</text>
+<text x="332" y="554.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">       webhooks, reconciliation, payouts, recovery</text>
+<text x="332" y="571.3" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">2s   Connector ingress     5s   Authorization expiry</text>
+<text x="332" y="587.9" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">10m Rate-limit pruning   1h   Forecasts + import*</text>
+<text x="332" y="604.6" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">Each tick: up to 100 outbox publishes</text>
+<text x="332" y="621.2" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">*Daily provider statement import is opt-in.</text>
 <rect x="940" y="162" width="540" height="488" rx="10" fill="#f8f9fa" stroke="#adb5bd" stroke-width="1"/>
 <text x="954" y="187.0" font-size="15" font-weight="700" fill="#495057" xml:space="preserve">Synthetic counterparties (separate containers)</text>
 <rect x="960" y="204" width="240" height="72" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="2"/>
 <text x="972" y="229.0" font-size="16" font-weight="700" fill="#1e1e1e" xml:space="preserve">Mock provider :8001</text>
-<text x="972" y="250.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">authorize/capture/refund, faults</text>
+<text x="972" y="250.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">payments, UPI collect, exports</text>
 <rect x="1220" y="204" width="240" height="72" rx="10" fill="#fff9db" stroke="#f08c00" stroke-width="2"/>
 <text x="1232" y="229.0" font-size="16" font-weight="700" fill="#1e1e1e" xml:space="preserve">Mock bank :8003</text>
 <text x="1232" y="250.0" font-size="13" font-weight="400" fill="#343a40" xml:space="preserve">payout transfers, faults</text>
@@ -78,9 +78,9 @@
 <text x="1220" y="482.0" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">Provider and bank responses are</text>
 <text x="1220" y="497.4" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">HMAC-signed and verified by</text>
 <text x="1220" y="512.7" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">RelayPay before use.</text>
-<text x="962" y="592.0" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">Solid arrows: runtime HTTP / SQL / publish. Dashed orange: optional Cloudflare</text>
-<text x="962" y="607.4" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">path (source and local proof only; this repo does not deploy it).</text>
-<text x="962" y="622.7" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">Both API and poller call counterparties; a call is committed as SENT first.</text>
+<text x="962" y="592.0" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">Solid arrows show HTTP, SQL, or event publishing.</text>
+<text x="962" y="607.4" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">Dashed arrows show the optional Cloudflare path.</text>
+<text x="962" y="622.7" font-size="12" font-weight="400" fill="#495057" xml:space="preserve">PostgreSQL stores the leases and authoritative state.</text>
 <rect x="300" y="680" width="1180" height="172" rx="10" fill="#f8f9fa" stroke="#adb5bd" stroke-width="1"/>
 <text x="314" y="705.0" font-size="15" font-weight="700" fill="#495057" xml:space="preserve">PostgreSQL 17 (one server)</text>
 <rect x="320" y="722" width="560" height="112" rx="10" fill="#e3fafc" stroke="#0c8599" stroke-width="2"/>
@@ -140,7 +140,9 @@
 <polyline points="720,570 940,570" fill="none" stroke="#1e1e1e" stroke-width="1.8" marker-end="url(#ah)"/>
 <text x="726" y="563.0" font-size="11" font-weight="400" fill="#495057" xml:space="preserve">lookups, deliveries</text>
 <polyline points="1210,650 1210,680" fill="none" stroke="#1e1e1e" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="1228" y="669.0" font-size="11" font-weight="400" fill="#495057" xml:space="preserve">each service owns its database</text>
+<text x="1228" y="669.0" font-size="11" font-weight="400" fill="#495057" xml:space="preserve">simulator databases</text>
 <polyline points="320,600 145,600 145,680" fill="none" stroke="#1e1e1e" stroke-width="1.8" marker-end="url(#ah)"/>
 <text x="170" y="593.0" font-size="11" font-weight="400" fill="#495057" xml:space="preserve">outbox publish</text>
+<polyline points="960,246 917,246 917,352 880,352" fill="none" stroke="#1e1e1e" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="928" y="290.0" font-size="11" font-weight="400" fill="#495057" xml:space="preserve">Signed PSP webhook</text>
 </svg>

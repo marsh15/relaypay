@@ -46,18 +46,34 @@ The stack runs `postgres`, `redpanda`, the one-shot `migrate`, `api`, `poller`, 
 `recovery-network`, `merchant-site`), plus `caddy` under the `edge` profile. Caddy obtains and
 renews the certificate, redirects HTTP to HTTPS, serves HTTP/3, and routes `/api/*` and
 `/health/*` to the API, `/webhooks/relaypay` to the receiver, and everything else to the console.
-Provider control routes and `/metrics` are not routed.
+Caddy does not route directly to provider control routes or `/metrics`. Review the
+[observability exposure limits](limitations.md#security-and-exposure) before enabling the profile.
 
-Verify `https://$CADDY_DOMAIN/health/live` and `/health/ready`, sign in, run the CSRF-protected
-scenario from the Scenario Lab, and confirm the lost-response proof passes.
+Verify `https://$CADDY_DOMAIN/health/live` and `/health/ready`, then bootstrap a private operator
+account. Production seeding initializes the simulator accounts. It disables the two reserved
+demo identities and their original organisations on existing volumes, which blocks their
+sessions and merchant keys while retaining their history.
+
+From Bash on the host, set your operator email and enter a private password at the prompt.
+Use a new email for a dedicated platform administrator.
+
+```bash
+export RELAYPAY_BOOTSTRAP_ADMIN_EMAIL=operator@example.test
+read -rs -p 'Operator password: ' RELAYPAY_BOOTSTRAP_ADMIN_PASSWORD
+printf '\n'
+export RELAYPAY_BOOTSTRAP_ADMIN_PASSWORD
+docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml \
+  run --rm -e RELAYPAY_BOOTSTRAP_ADMIN_EMAIL -e RELAYPAY_BOOTSTRAP_ADMIN_PASSWORD \
+  migrate python -m scripts.bootstrap_platform_admin
+unset RELAYPAY_BOOTSTRAP_ADMIN_PASSWORD
+```
+
+Sign in with that account and confirm the console loads. If the host previously accepted public
+demo credentials, review its audit history and rebuild from a fresh volume when the state is
+disposable.
 
 ### Before exposing it
 
-- **Demo credentials are seeded on every start.** The `migrate` service runs `scripts.seed`,
-  which creates the two demo organisations with the fixed development passwords published in the
-  README if they do not exist. The production overlay does not change that. Change or disable
-  those users (for example, rotate their passwords through the database or remove the
-  organisations) before the host is reachable by anyone you do not trust.
 - **Redpanda** runs in `dev-container` mode with no data volume. It carries only derived events and
   is rebuilt empty on restart; nothing in this repository consumes the topics.
 - **Observability.** Add `--profile observability` to the start command to run the collector,
@@ -94,9 +110,10 @@ managed database with point-in-time recovery.
 
 ## Reset and operations
 
-`scripts.reset_sandbox` truncates all four databases and the receiver schema, then reseeds the
-demo organisations. It needs `SANDBOX_RESET_CONFIRM=RESET_SYNTHETIC_RELAYPAY` and, in production,
-`ALLOW_SANDBOX_RESET=true`. There is no reset service in Compose, and PostgreSQL has no host port
+`scripts.reset_sandbox` truncates application data in all four databases and the receiver schema.
+In production it restores the simulator accounts and requires a new administrator bootstrap.
+It needs `SANDBOX_RESET_CONFIRM=RESET_SYNTHETIC_RELAYPAY` and `ALLOW_SANDBOX_RESET=true`.
+There is no reset service in Compose, and PostgreSQL has no host port
 in this layout, so `make reset` from the host cannot connect. Stop every writer, then run the
 script from a one-off container (which has the migrator URLs the script prefers):
 
@@ -109,10 +126,9 @@ $C run --rm \
 $C up -d --wait
 ```
 
-This one-off invocation has not been exercised in CI. Rerun the primary proof afterwards. Monitor
-container health, disk usage, certificate renewal, restart counts, and backup completion. Rotate
-secrets by rebuilding disposable state, or coordinate database role and password changes during
-downtime.
+Bootstrap the administrator again and confirm stack readiness. Monitor container health, disk
+usage, certificate renewal, restart counts, and backup completion. Rotate secrets by rebuilding
+disposable state or by coordinating database role and password changes during downtime.
 
 The Cloudflare Worker in `apps/edge` is not part of this deployment; see
 [operations/cloudflare-edge.md](operations/cloudflare-edge.md).

@@ -207,10 +207,13 @@ Evidence tables are protected by `BEFORE UPDATE OR DELETE` triggers that raise a
 `ORGANISATION_ADMIN` membership, a TEST API key (scopes `customers:write`, `payments:read`,
 `payments:write`; printed once), the global ledger accounts, a bundled-receiver webhook endpoint,
 a subscription-recovery demo, settlement defaults, and risk-review snapshots, then provider, bank,
-and commerce accounts in their own databases. The TEST and LIVE_LIKE environments and the default
-merchant account come from ORM `before_flush` hooks and a database trigger.
+and commerce accounts in their own databases. Production seeding disables existing public demo
+users and their original organisations, and initializes the simulator accounts. The TEST and
+LIVE_LIKE environments and the default merchant account come from ORM `before_flush` hooks
+and a database trigger.
 
 `scripts/reset_sandbox.py` requires `SANDBOX_RESET_CONFIRM=RESET_SYNTHETIC_RELAYPAY` (and
-`ALLOW_SANDBOX_RESET=true` when `APP_ENV=production`), truncates `receiver.received_events`, then
-`organisations`, `provider_accounts`, `bank_accounts`, and `commerce_accounts` with `CASCADE`, and
-reseeds. It is coordinated but not atomic across the databases, so stop writers first.
+`ALLOW_SANDBOX_RESET=true` when `APP_ENV=production`). It truncates `receiver.received_events`,
+organisations, users, API rate state, request logs, usage rollups, and the simulator accounts
+with dependent rows. It preserves Alembic state and global pricing and reruns the seeder for the
+configured environment. Stop writers first because the databases are reset in separate transactions.

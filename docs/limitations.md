@@ -91,8 +91,9 @@
 
 - The console and edge lockfiles use TypeScript ESLint 8.74.0 with minimatch 11.0.9. The
   2026-11-26 lockfile audits reported zero known vulnerabilities in both workspaces.
-- The compose stack seeds two demo organisations with fixed, public development passwords on every
-  `up`, including with the production overlay. Remove or rotate them before exposing a host.
+- Local Compose seeds two demo organisations with public development passwords. The production
+  overlay requires private operator provisioning and disables existing demo identities and their
+  original organisations.
 - In-process login rate limiting is per API process; a distributed limiter is required before
   horizontal public deployment. The limiter keys on the ingress-supplied `X-Forwarded-For` chain
   when present (so users behind the console proxy or Caddy do not share one budget); that header
@@ -112,11 +113,10 @@
 - A native COPY-only dummy-context build verified representative nested `.dockerignore`
   exclusions and template retention. It did not inspect real credentials or establish the contents
   of a deployed application image.
-- The API's `/metrics` endpoint and the poller's metrics port are unauthenticated by design
-  (CI and the local Prometheus scrape them directly). They expose route shapes, latencies, and
-  counters (including connector ids on one gauge), but no secrets or personal data, so the sandbox
-  keeps them network-internal; any real deployment must put them behind an authenticated scraper
-  or network boundary.
+- The API's `/metrics` endpoint and the poller's metrics port are unauthenticated. They expose
+  route shapes, latencies, and counters, including connector IDs on one gauge. The API's scrape
+  endpoint is off by default. With observability enabled, the console's generic backend proxy
+  can also reach it. Restrict access to the console and metrics when enabling observability.
 - The simulators' business endpoints are unauthenticated and rely on network isolation. Compose
   passes every database URL, including migrator URLs, to every Python container; role separation
   is a database property only.

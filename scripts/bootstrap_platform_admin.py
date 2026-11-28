@@ -3,7 +3,7 @@ import os
 from relaypay.config import get_settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import Organisation, OrganisationMembership, User
-from relaypay.identity.security import hash_password
+from relaypay.identity.security import hash_password, verify_password
 from relaypay.ids import new_public_id
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,7 +15,11 @@ def bootstrap_platform_admin(
     normalized_email = email.strip().casefold()
     existing = session.scalar(select(User).where(User.email_normalized == normalized_email))
     if existing is not None:
+        if existing.status != "ACTIVE":
+            raise ValueError("Cannot bootstrap a disabled account")
         if existing.platform_role != "PLATFORM_ADMIN":
+            if not verify_password(existing.password_hash, password):
+                raise ValueError("Promotion requires the existing account's current password")
             existing.platform_role = "PLATFORM_ADMIN"
         return False
     organisation = Organisation(

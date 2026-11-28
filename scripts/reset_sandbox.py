@@ -8,7 +8,7 @@ from pydantic import SecretStr
 from relaypay.config import Settings, get_settings
 from sqlalchemy import create_engine, text
 
-from scripts.seed import seed
+from scripts.seed import DEMO_ORGANISATIONS, seed
 
 CONFIRMATION = "RESET_SYNTHETIC_RELAYPAY"
 
@@ -34,10 +34,13 @@ def reset() -> None:
 
     databases = (
         (settings.RECEIVER_DATABASE_URL.get_secret_value(), "TRUNCATE receiver.received_events"),
-        # TRUNCATE ... CASCADE is transitive: this wipes every tenant-bound table
-        # (environments, organisation_memberships -> users, sessions, api_keys,
-        # and all per-environment tables), which is exactly the reset contract.
-        (relay_url, "TRUNCATE organisations CASCADE"),
+        # CASCADE follows dependent tables, so users and tables without foreign keys
+        # must be named directly. Keep Alembic's revision table and global pricing.
+        (
+            relay_url,
+            "TRUNCATE organisations, users, api_rate_limit_state, request_logs, "
+            "usage_rollups CASCADE",
+        ),
         (provider_url, "TRUNCATE provider_accounts CASCADE"),
         (bank_url, "TRUNCATE bank_accounts CASCADE"),
         (commerce_url, "TRUNCATE commerce_accounts CASCADE"),
@@ -50,9 +53,12 @@ def reset() -> None:
         finally:
             engine.dispose()
     issued = seed()
-    if len(issued) != 2:
+    if settings.APP_ENV == "production":
+        print("Synthetic RelayPay sandbox reset. Simulator accounts restored.")
+    elif len(issued) != len(DEMO_ORGANISATIONS):
         raise RuntimeError("sandbox reset did not restore both seeded organisations")
-    print("Synthetic RelayPay sandbox reset and two demo organisations restored.")
+    else:
+        print("Synthetic RelayPay sandbox reset and two demo organisations restored.")
 
 
 if __name__ == "__main__":

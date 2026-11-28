@@ -14,6 +14,7 @@ from relaypay.identity.models import (
 from relaypay.identity.security import (
     Principal,
     authenticate_api_key,
+    authenticate_session,
     hash_password,
     issue_session,
 )
@@ -31,11 +32,98 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from scripts.bootstrap_platform_admin import bootstrap_platform_admin
+from scripts.seed import DemoOrganisation, disable_demo_access
 
 pytestmark = pytest.mark.integration
 
 DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
 PEPPER = "m1-api-key-pepper-at-least-32-bytes"
+
+
+def test_production_seed_disables_existing_demo_sessions_and_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    email = f"demo-{uuid.uuid4().hex}@example.test"
+    password = "Synthetic-Production-Migration-Test!"
+    name = "Synthetic public demo"
+    monkeypatch.setattr(
+        "scripts.seed.DEMO_ORGANISATIONS", (DemoOrganisation(name, email, password),)
+    )
+    engine = build_engine(DATABASE_URL, application_name="m1-production-seed-test")
+    factory = build_session_factory(engine)
+    with factory() as session, session.begin():
+        user = User(
+            email_normalized=email, display_name=name, password_hash=hash_password(password)
+        )
+        demo = Organisation(public_id=new_public_id("org"), name=name)
+        other = Organisation(public_id=new_public_id("org"), name="Private tenant")
+        session.add_all([user, demo, other])
+        session.flush()
+        session.add(
+            OrganisationMembership(
+                organisation_id=demo.id, user_id=user.id, role="ORGANISATION_ADMIN"
+            )
+        )
+        environment = session.scalar(
+            select(Environment).where(
+                Environment.organisation_id == demo.id, Environment.environment_type == "TEST"
+            )
+        )
+        assert environment is not None
+        _, _, key = create_api_key(
+            session,
+            principal=_principal(demo, user),
+            environment_public_id=environment.public_id,
+            name="Previously issued key",
+            scopes=["payments:read"],
+            pepper=PEPPER,
+        )
+        issued = issue_session(
+            session, email=email, password=password, session_secret=PEPPER, csrf_secret=PEPPER
+        )
+        session.flush()
+        assert authenticate_session(session, token=issued.token, session_secret=PEPPER)
+        assert authenticate_api_key(session, plaintext=key.plaintext, pepper=PEPPER)
+
+        disable_demo_access(session)
+        disable_demo_access(session)
+
+        assert other.status == "ACTIVE"
+        with pytest.raises(RelayPayError) as login_error:
+            issue_session(
+                session, email=email, password=password, session_secret=PEPPER, csrf_secret=PEPPER
+            )
+        assert login_error.value.code == "INVALID_CREDENTIALS"
+        with pytest.raises(RelayPayError) as session_error:
+            authenticate_session(session, token=issued.token, session_secret=PEPPER)
+        assert session_error.value.code == "UNAUTHENTICATED"
+        with pytest.raises(RelayPayError) as key_error:
+            authenticate_api_key(session, plaintext=key.plaintext, pepper=PEPPER)
+        assert key_error.value.code == "UNAUTHENTICATED"
+    engine.dispose()
+
+
+def test_platform_bootstrap_requires_the_current_password_to_promote_an_existing_user() -> None:
+    engine = build_engine(DATABASE_URL, application_name="m1-platform-promotion-test")
+    factory = build_session_factory(engine)
+    email = f"existing-{uuid.uuid4().hex}@example.test"
+    password = "Synthetic-Existing-Password!"
+    with factory() as session, session.begin():
+        user = User(
+            email_normalized=email, display_name="Existing", password_hash=hash_password(password)
+        )
+        session.add(user)
+        session.flush()
+        with pytest.raises(ValueError, match="current password"):
+            bootstrap_platform_admin(
+                session, email=email, password="different", display_name="Admin"
+            )
+        assert user.platform_role == "STANDARD"
+        assert not bootstrap_platform_admin(
+            session, email=email, password=password, display_name="Admin"
+        )
+        assert user.platform_role == "PLATFORM_ADMIN"
+    engine.dispose()
 
 
 def _principal(

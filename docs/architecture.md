@@ -11,7 +11,7 @@ Ports are the container ports from `compose.yaml`.
 
 | Service | Port | Responsibility |
 | --- | ---: | --- |
-| `api` | 8000 | Merchant API, admin API, session login, inbound webhooks, health, opt-in `/metrics` |
+| `api` | 8000 | Merchant API v1 and v2, admin API, session login, inbound webhooks, health, opt-in `/metrics` |
 | `poller` | 9100 (metrics) | Single scheduler for every background batch (below) |
 | `console` | 3000 | Next.js operator UI; proxies browser calls to the API |
 | `provider` | 8001 | Mock payment provider: effects keyed by stable key, one-shot faults, statement export |
@@ -24,7 +24,7 @@ Ports are the container ports from `compose.yaml`.
 | `postgres` | 5432 | PostgreSQL 17; published on 55432 in development |
 | `redpanda` | 9092 / 19092 | Kafka API; target of the business-event outbox |
 | `caddy` | 80, 443 | Profile `edge`. TLS; routes `/api/*` and `/health/*` to the API, `/webhooks/relaypay` to the receiver, the rest to the console |
-| `migrate` | none | One-shot: Alembic upgrade for all five trees, then `scripts.seed` |
+| `migrate` | none | One-shot: Alembic upgrade for all five trees, then environment-aware seeding |
 
 `otel-collector`, `prometheus`, and `grafana` run under the `observability` profile. The
 Cloudflare Worker in `apps/edge` is not part of the compose topology; see
@@ -37,14 +37,18 @@ loop sleeps one second between ticks.
 
 | Task | Interval | Module |
 | --- | ---: | --- |
-| Provider recovery (status lookups) | 1 s | `provider_operations/recovery.py` |
+| Provider dispatch and recovery | 1 s | `provider_operations/recovery.py` |
+| Signed PSP evidence application | 1 s | `psp/applier.py` |
 | Webhook delivery materialization | 1 s | `event_delivery/materializer.py` |
 | Webhook delivery | 1 s | `event_delivery/delivery.py` |
 | Reconciliation runs | 1 s | `reconciliation/service.py` |
 | Payout attempts | 1 s | `payouts/service.py` |
 | Subscription recovery actions | 1 s | `subscriptions/execution.py` |
 | Inbound webhooks (commerce sync) | 2 s | `connectors/service.py` |
+| Authorization expiry | 5 s | `payments/expiry.py` |
+| API rate-state pruner | 600 s | `identity/rate_limit.py` |
 | Settlement forecasts | 3600 s | `settlement_intelligence/execution.py` |
+| Automatic statement import (opt-in) | 3600 s | `reconciliation/schedule.py` |
 
 Every tick also drains up to 100 business-event outbox rows to Redpanda. "Single scheduler" is a
 deployment convention: nothing enforces it with a lock. A second poller is safe because every claim
@@ -92,10 +96,11 @@ The signature is on the provider's response, which RelayPay verifies with
 `PROVIDER_SIGNING_SECRET` before checking the exact account, key, kind, reference, amount, and
 currency.
 
-Lookup outcomes: a verified success finalizes; a verified decline finalizes the capture as
-`FAILED` with no journal or event; a verified pending reply, a 5xx, or a transport error keeps the
-operation `PROCESSING` with backoff (`min(2^(n-2), 60)` seconds). After five lookups that remain
-indeterminate, or on invalid evidence (bad signature, schema, or mismatched identity), the
+Lookup outcomes: a verified success finalizes. A verified decline finalizes the capture as
+`FAILED` and emits a failure event without a journal. A verified pending reply, a 5xx, or a
+transport error keeps the operation `PROCESSING` with backoff (`min(2^(n-2), 60)` seconds).
+After five indeterminate lookups, or on invalid evidence (bad signature, schema, or mismatched
+identity), the
 operation moves to `REQUIRES_REVIEW`. An operator can then trigger one more lookup
 (`POST /api/v1/operations/{id}/retry_lookup`); the mutation is never resent. A signed,
 identity-bound "not found" keeps polling without counting toward that limit until
@@ -176,10 +181,10 @@ external model APIs, and only when vendor keys are set. See
 
 ## Public surface
 
-Caddy exposes the console, `/api/*`, `/health/*`, and `/webhooks/relaypay`. PostgreSQL, Redpanda,
-provider control routes, `/metrics`, and the other service ports are not published by the
-production overlay (`compose.production.yaml` resets them). Without Caddy, development publishes
-every service port on the host.
+Caddy exposes the console, `/api/*`, `/health/*`, and `/webhooks/relaypay`. The production
+overlay removes direct host bindings for PostgreSQL, Redpanda, the API, the console, and the
+simulators. Development publishes these ports on the host. See the
+[observability exposure limits](limitations.md#security-and-exposure) for the console proxy.
 
 The simulators (provider, bank, dispute, recovery, merchant-site) have no authentication on their
 business endpoints and rely on network isolation; only their `/control/*` endpoints require a
