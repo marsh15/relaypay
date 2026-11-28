@@ -455,6 +455,14 @@ def export_statement(
                 message="Provider account was not found",
                 http_status=404,
             )
+        lock_material = f"provider-statement:{account.id}:{source_reference}".encode()
+        session.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    int.from_bytes(hashlib.sha256(lock_material).digest()[:8], "big", signed=True)
+                )
+            )
+        )
         existing = session.scalar(
             select(ProviderStatementExport).where(
                 ProviderStatementExport.provider_account_id == account.id,

@@ -4,7 +4,9 @@ import json
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -265,3 +267,27 @@ def test_statement_export_requires_control_authentication(
     )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+def test_concurrent_statement_exports_replay_the_same_snapshot(
+    client: TestClient, provider_account: str, settings: Settings
+) -> None:
+    now = datetime.now(UTC)
+    payload = {
+        "accountId": provider_account,
+        "sourceReference": "concurrent-daily-export",
+        "periodStart": (now - timedelta(days=1)).isoformat(),
+        "periodEnd": now.isoformat(),
+    }
+    headers = {"X-Provider-Control": settings.PROVIDER_CONTROL_SECRET.get_secret_value()}
+    ready = Barrier(6, timeout=10)
+
+    def export(_: int) -> tuple[int, str, bytes]:
+        ready.wait()
+        response = client.post("/control/statements", headers=headers, json=payload)
+        return response.status_code, response.headers.get("X-Statement-Id", ""), response.content
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        first, *replays = list(pool.map(export, range(6)))
+    assert first[0] == 200 and first[1]
+    assert replays == [first] * 5
