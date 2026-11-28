@@ -32,10 +32,11 @@ import argparse
 import json
 import os
 import random
+import shutil
 import subprocess
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -112,6 +113,10 @@ class ProcessFault:
     action: str  # "kill" | "restart_postgres"
     service: str  # "api" | "poller" | "postgres"
 
+    @property
+    def label(self) -> str:
+        return f"{self.action}:{self.service}@{self.at_op}"
+
     def commands(self) -> list[list[str]]:
         if self.action == "kill":
             return [
@@ -159,44 +164,58 @@ def format_plan(plan: list[ProcessFault]) -> list[str]:
 
 
 class ProcessChaos:
-    """Fires the plan as the shared completed-operation counter advances."""
+    """Execute each fault at its threshold before workers may advance the counter."""
 
     def __init__(self, plan: list[ProcessFault], config: FullConfig) -> None:
         self.plan = plan
         self.config = config
         self.completed = 0
         self.fired: list[str] = []
+        self.failures: list[str] = []
+        self._pending = deque(plan)
         self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="process-chaos", daemon=True)
+
+    @property
+    def verified(self) -> bool:
+        return not self.failures and len(self.fired) == len(self.plan)
 
     def tick(self) -> None:
         with self._lock:
             self.completed += 1
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-        self._thread.join(timeout=SERVICE_START_WAIT_SECONDS * 2)
-
-    def _run(self) -> None:
-        pending = list(self.plan)
-        while pending and not self._stop.is_set():
-            with self._lock:
-                done = self.completed
-            if done >= pending[0].at_op:
-                fault = pending.pop(0)
-                self._execute(fault)
-            else:
-                self._stop.wait(0.25)
+            if self._pending and self.completed >= self._pending[0].at_op:
+                self._execute(self._pending.popleft())
 
     def _execute(self, fault: ProcessFault) -> None:
-        for command in fault.commands():
-            subprocess.run(command, check=False, capture_output=True, timeout=120)  # noqa: S603
-        wait_for_service(fault.service, self.config)
-        self.fired.append(f"{fault.action}:{fault.service}@{fault.at_op}")
+        try:
+            before = process_started_at(fault.service)
+            for command in fault.commands():
+                subprocess.run(command, check=True, capture_output=True, timeout=120)  # noqa: S603
+            if not wait_for_service(fault.service, self.config):
+                raise RuntimeError("service did not become ready")
+            if process_started_at(fault.service) == before:
+                raise RuntimeError("service process did not restart")
+        except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+            self.failures.append(f"{fault.label}: {error}")
+        else:
+            self.fired.append(fault.label)
+
+
+def process_started_at(service: str) -> str:
+    docker = shutil.which("docker")
+    if docker is None:
+        raise RuntimeError("docker is unavailable")
+    container = subprocess.run(  # noqa: S603
+        compose("ps", "-q", service), check=True, capture_output=True, text=True, timeout=30
+    ).stdout.strip()
+    if not container:
+        raise RuntimeError(f"{service} has no running container")
+    return subprocess.run(  # noqa: S603
+        [docker, "inspect", "--format={{.State.StartedAt}}", container],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout.strip()
 
 
 def wait_for_service(service: str, config: FullConfig) -> bool:
@@ -218,19 +237,27 @@ def wait_for_service(service: str, config: FullConfig) -> bool:
                     return True
             except httpx.HTTPError:
                 pass
-        else:  # the poller has no health endpoint; give it a moment to start ticking
-            time.sleep(3)
-            return True
+        else:  # the poller has no health endpoint
+            poller_probe = subprocess.run(  # noqa: S603
+                compose("ps", "--status", "running", "--services", service),
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if service in poller_probe.stdout.splitlines():
+                return True
         time.sleep(1)
     return False
 
 
 def ensure_stack_up(config: FullConfig) -> None:
     subprocess.run(  # noqa: S603
-        compose("start", "postgres", "api", "poller"), check=False, capture_output=True, timeout=180
+        compose("start", "postgres", "api", "poller"), check=True, capture_output=True, timeout=180
     )
-    for service in ("postgres", "api"):
-        wait_for_service(service, config)
+    for service in ("postgres", "api", "poller"):
+        if not wait_for_service(service, config):
+            raise RuntimeError(f"{service} did not recover before verification")
 
 
 # ----- one seed over HTTP ----------------------------------------------------------------------
@@ -591,6 +618,8 @@ def run_full(args: argparse.Namespace) -> int:
 
     seeds = resolve_seeds(args)
     n_ops = int(args.ops)
+    if not seeds or n_ops < 2:
+        raise ValueError("Full chaos requires at least one seed and two operations per seed")
     total = len(seeds) * n_ops
     plan = plan_process_faults(seeds[0] if seeds else 0, total)
     config = FullConfig.from_env()
@@ -636,17 +665,20 @@ def run_full(args: argparse.Namespace) -> int:
             result.elapsed = round(time.monotonic() - t0, 2)
             return seeded
 
-        chaos.start()
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            seeded_runs = list(pool.map(phase_one, seeds))
         try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                seeded_runs = list(pool.map(phase_one, seeds))
-        finally:
-            chaos.stop()
-        ensure_stack_up(config)
+            ensure_stack_up(config)
+        except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+            chaos.failures.append(f"stack recovery: {error}")
+            stack_ready = False
+        else:
+            stack_ready = True
         for seeded in seeded_runs:
             try:
-                seeded.quiesce()
-                seeded.finish()
+                if stack_ready:
+                    seeded.quiesce()
+                    seeded.finish()
             except Exception as error:
                 seeded.result.failures.append(f"quiesce/snapshot: {type(error).__name__}: {error}")
             finally:
@@ -655,19 +687,23 @@ def run_full(args: argparse.Namespace) -> int:
 
     elapsed = time.monotonic() - started
     failing = [r for r in results if r.failed]
-    skipped = all(r.invariants == "SKIPPED" for r in results)
+    skipped = [r.seed for r in results if r.invariants == "SKIPPED"]
+    gate_failed = bool(failing or not chaos.verified)
     summary = {
         "mode": "full",
         "started_at": started_at.isoformat(),
         "seeds": seeds,
         "ops_per_seed": n_ops,
         "workers": workers,
-        "process_faults_planned": [f"{f.action}:{f.service}@{f.at_op}" for f in plan],
+        "process_faults_planned": [fault.label for fault in plan],
         "process_faults_fired": chaos.fired,
+        "process_fault_failures": chaos.failures,
+        "process_faults_verified": chaos.verified,
         "elapsed_seconds": round(elapsed, 2),
         "invariants": "SKIPPED"
-        if skipped
+        if len(skipped) == len(results)
         else {"violations": sum(len(r.violations) for r in results)},
+        "invariants_skipped_seeds": skipped,
         "failed_seeds": [r.seed for r in failing],
         "per_seed": [r.summary() for r in results],
     }
@@ -692,10 +728,11 @@ def run_full(args: argparse.Namespace) -> int:
         )
     print(f"elapsed={elapsed:.1f}s process_faults_fired={len(chaos.fired)}/{len(plan)}")
     if skipped:
-        print(NOT_EVALUATED)
-    print(f"harness: {'FAIL' if failing else 'PASS'} ({len(failing)} failing seeds)")
+        print(f"{NOT_EVALUATED}: {skipped}")
+        gate_failed |= args.require_invariants
+    print(f"harness: {'FAIL' if gate_failed else 'PASS'} ({len(failing)} failing seeds)")
     print(f"summary: {path}")
-    if failing:
+    if failing or not chaos.verified:
         return 1
     if skipped and args.require_invariants:
         return 2

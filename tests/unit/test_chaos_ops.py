@@ -2,7 +2,12 @@
 
 import json
 from collections import Counter
+from subprocess import CalledProcessError, CompletedProcess
+from unittest.mock import Mock
 
+import pytest
+
+from scripts.chaos import full
 from scripts.chaos.faults import ALL_CRASH_POINTS
 from scripts.chaos.full import compose, format_plan, plan_process_faults
 from scripts.chaos.ops import (
@@ -148,3 +153,31 @@ def test_process_fault_commands_use_both_compose_files_and_never_stop_postgres()
 
 def test_plan_handles_tiny_runs() -> None:
     assert plan_process_faults(1, 10) is not None
+
+
+@pytest.mark.parametrize(
+    "outcome", ["ready", "command failed", "readiness timed out", "same process"]
+)
+def test_process_fault_is_verified_only_after_restart_and_readiness(
+    outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fault = full.ProcessFault(2, "restart_postgres", "postgres")
+    command = fault.commands()[0]
+    run = Mock(return_value=CompletedProcess(command, 0))
+    if outcome == "command failed":
+        run.side_effect = CalledProcessError(1, command)
+    wait = Mock(return_value=outcome != "readiness timed out")
+    started_at = Mock(side_effect=["before", "before" if outcome == "same process" else "after"])
+    monkeypatch.setattr(full.subprocess, "run", run)
+    monkeypatch.setattr(full, "wait_for_service", wait)
+    monkeypatch.setattr(full, "process_started_at", started_at)
+    chaos = full.ProcessChaos([fault], full.FullConfig.from_env())
+
+    chaos.tick()
+    assert not chaos.verified
+    run.assert_not_called()
+
+    chaos.tick()
+    assert chaos.verified == (outcome == "ready")
+    assert len(chaos.fired) == int(outcome == "ready")
+    assert bool(chaos.failures) == (outcome != "ready")
