@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import os
 import shutil
@@ -127,3 +128,15 @@ def test_api_trusts_only_caddys_address_on_the_ingress_network() -> None:
     caddy_ip = services["caddy"]["networks"]["ingress"]["ipv4_address"]
     assert services["api"]["environment"]["FORWARDED_ALLOW_IPS"] == caddy_ip
     assert set(services["caddy"]["networks"]) == {"ingress"}
+
+
+def test_dynamic_ingress_addresses_cannot_take_caddys_address() -> None:
+    config = _render_production_config("--profile", "edge")
+    caddy_ip = ipaddress.ip_address(
+        config["services"]["caddy"]["networks"]["ingress"]["ipv4_address"]
+    )
+    (pool,) = config["networks"]["ingress"]["ipam"]["config"]
+    assert caddy_ip in ipaddress.ip_network(pool["subnet"])
+    # Docker does not reserve static addresses, so the API, console, or receiver could
+    # otherwise be assigned Caddy's address first and stop Caddy from starting.
+    assert caddy_ip not in ipaddress.ip_network(pool["ip_range"])

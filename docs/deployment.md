@@ -20,8 +20,8 @@ values. The overlay (`compose.production.yaml`) requires every database password
 rejection of development secrets), removes the host port bindings of PostgreSQL, Redpanda, the API,
 the receiver, the console, and every simulator, and leaves Caddy as the only service published on all
 interfaces. The ingress network gives Caddy a fixed address for Uvicorn's forwarded-header trust.
-If the default subnet overlaps a network on your host, configure `CADDY_PROXY_SUBNET` and
-`CADDY_PROXY_IP` together. See the [configuration reference](configuration.md).
+If the default subnet overlaps a network on your host, configure `CADDY_PROXY_SUBNET`,
+`CADDY_PROXY_IP`, and `CADDY_PROXY_IP_RANGE` together, with the Caddy address outside the range. See the [configuration reference](configuration.md).
 
 `.dockerignore` excludes `.env` files at any depth (the `.env*.example` templates stay),
 `.dev.vars` files, private key and PKCS#12/PFX bundles, `.npmrc` and `.netrc`, and local

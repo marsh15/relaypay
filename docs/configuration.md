@@ -111,7 +111,7 @@ have no default in `Settings`, but Compose supplies development values when unse
 | `API_HOST_PORT`, `CONSOLE_HOST_PORT` | `compose.yaml` | Host ports for the API (default 8000) and console (default 3000) |
 | `POSTGRES_PASSWORD` and `*_DB_PASSWORD` | Compose, `infra/postgres/init` | Passwords for the superuser and the migrator and app roles (`RELAYPAY_`, `PROVIDER_`, `BANK_`, `COMMERCE_`, plus `RECEIVER_APP_`). `.env.example` omits the two bank ones; Compose defaults them |
 | `CADDY_DOMAIN`, `CADDY_ACME_EMAIL` | Caddy | Required by the production overlay |
-| `CADDY_PROXY_SUBNET`, `CADDY_PROXY_IP` | Production Compose | Ingress subnet and Caddy address, default `172.29.241.0/24` and `172.29.241.2`. Uvicorn accepts forwarded client addresses only from the configured Caddy address |
+| `CADDY_PROXY_SUBNET`, `CADDY_PROXY_IP`, `CADDY_PROXY_IP_RANGE` | Production Compose | Ingress subnet, Caddy address, and the range for other services' dynamic addresses, default `172.29.241.0/24`, `172.29.241.2`, and `172.29.241.128/25`. Keep the Caddy address outside the range. Uvicorn accepts forwarded client addresses only from the configured Caddy address |
 | `INTERNAL_API_BASE_URL` | Console | Where server components and the `/backend/*` proxy reach the API (default `http://localhost:8000`; Compose sets `http://api:8000`) |
 | `SANDBOX_RESET_CONFIRM`, `ALLOW_SANDBOX_RESET` | `scripts/reset_sandbox.py` | Must be `RESET_SYNTHETIC_RELAYPAY`; production also needs `true` |
 | `RELAYPAY_BOOTSTRAP_ADMIN_EMAIL`, `_PASSWORD`, `_NAME` | `scripts/bootstrap_platform_admin.py` | Creates a `PLATFORM_ADMIN` or promotes an active user after verifying their current password |

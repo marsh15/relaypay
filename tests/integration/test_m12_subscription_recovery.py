@@ -366,6 +366,13 @@ def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
                 ),
             )
             assert outcome.case is not None
+            own_actions = set(
+                session.scalars(
+                    select(ScheduledRecoveryAction.public_id).where(
+                        ScheduledRecoveryAction.recovery_case_id == outcome.case.id
+                    )
+                )
+            )
 
         real_message = execution.execute_message_action
         real_payment = execution.execute_payment_action
@@ -373,9 +380,9 @@ def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
 
         def make_flaky(real: object) -> object:
             def flaky(*args: object, **kwargs: object) -> object:
-                # Whichever action type the batch selects first simulates a
+                # The first of this case's actions the batch reaches simulates a
                 # case that a concurrent writer terminated mid-flight.
-                if attempts["count"] == 0:
+                if attempts["count"] == 0 and kwargs["action_public_id"] in own_actions:
                     attempts["count"] += 1
                     raise RelayPayError(
                         code="RECOVERY_CASE_TERMINAL",
@@ -388,19 +395,26 @@ def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
 
         monkeypatch.setattr(execution, "execute_message_action", make_flaky(real_message))
         monkeypatch.setattr(execution, "execute_payment_action", make_flaky(real_payment))
-        processed = run_recovery_action_batch(
-            factory,
-            communication_network=DeterministicCommunicationNetwork(),
-            payment_network=DeterministicRecurringPaymentNetwork(),
-            # Seven days: inside the 14-day policy window but past the first
-            # scheduled action windows, so the batch has real work to do.
-            now=now + timedelta(days=7),
-            limit=10,
-        )
+        # The batch is global and oldest-first, so a reused database can hold due actions
+        # from earlier runs. Drain to empty so this case's action is reached either way.
+        batches: list[int] = []
+        while len(batches) < 200 and (not batches or batches[-1] > 0):
+            batches.append(
+                run_recovery_action_batch(
+                    factory,
+                    communication_network=DeterministicCommunicationNetwork(),
+                    payment_network=DeterministicRecurringPaymentNetwork(),
+                    # Seven days: inside the 14-day policy window but past the first
+                    # scheduled action windows, so the batch has real work to do.
+                    now=now + timedelta(days=7),
+                    limit=10,
+                )
+            )
         # Pre-fix, the simulated termination raised out of the batch and
         # killed it. Now the skip consumes a slot, the action is not retried
         # through the raising path more than once, and the batch returns.
-        assert processed >= 1
+        assert batches[-1] == 0
+        assert sum(batches) >= 1
         assert attempts["count"] == 1
     finally:
         engine.dispose()

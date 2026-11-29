@@ -101,3 +101,5 @@ networks:
     ipam:
       config:
         - subnet: ${CADDY_PROXY_SUBNET:-172.29.241.0/24}
+          # Docker does not reserve static addresses; keep dynamic ones away from Caddy's.
+          ip_range: ${CADDY_PROXY_IP_RANGE:-172.29.241.128/25}
