@@ -17,7 +17,7 @@ LOOPBACK_PORTS = {
 }
 
 
-def _render_production_config(*profile_args: str) -> dict[str, Any]:
+def _render_production_config(*profile_args: str, production: bool = True) -> dict[str, Any]:
     standalone = shutil.which("docker-compose")
     docker = shutil.which("docker")
     if standalone is None and docker is None:
@@ -33,11 +33,10 @@ def _render_production_config(*profile_args: str) -> dict[str, Any]:
             [
                 *command,
                 "--env-file",
-                ".env.production.example",
+                ".env.production.example" if production else ".env.example",
                 "-f",
                 "compose.yaml",
-                "-f",
-                "compose.production.yaml",
+                *(["-f", "compose.production.yaml"] if production else []),
                 *profile_args,
                 "config",
                 "--format",
@@ -90,3 +89,41 @@ def test_internal_telemetry_path_still_targets_the_collector_service() -> None:
         == "http://otel-collector:4318"
     )
     assert services["grafana"]["depends_on"]["prometheus"]["condition"] == "service_started"
+
+
+@pytest.mark.parametrize("production", [True, False])
+def test_database_credentials_are_scoped_to_their_services(production: bool) -> None:
+    services = _render_production_config(production=production)["services"]
+    expected = {
+        "api": {"RELAYPAY"},
+        "bank": {"BANK"},
+        "commerce": {"COMMERCE"},
+        "provider": {"PROVIDER"},
+        "receiver": {"RECEIVER"},
+        "poller": {"RELAYPAY", "COMMERCE"},
+        "migrate": {
+            "RELAYPAY",
+            "PROVIDER",
+            "COMMERCE",
+            "BANK",
+            "RECEIVER",
+            "RELAYPAY_MIGRATION",
+            "PROVIDER_MIGRATION",
+            "BANK_MIGRATION",
+            "COMMERCE_MIGRATION",
+        },
+    }
+    for name, service in services.items():
+        roles = {
+            key.removesuffix("_DATABASE_URL")
+            for key, value in service.get("environment", {}).items()
+            if key.endswith("_DATABASE_URL") and value
+        }
+        assert roles == expected.get(name, set()), name
+
+
+def test_api_trusts_only_caddys_address_on_the_ingress_network() -> None:
+    services = _render_production_config("--profile", "edge")["services"]
+    caddy_ip = services["caddy"]["networks"]["ingress"]["ipv4_address"]
+    assert services["api"]["environment"]["FORWARDED_ALLOW_IPS"] == caddy_ip
+    assert set(services["caddy"]["networks"]) == {"ingress"}

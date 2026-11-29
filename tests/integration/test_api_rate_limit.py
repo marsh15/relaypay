@@ -190,18 +190,26 @@ def _list(client: TestClient, key: str) -> int:
     ).status_code
 
 
-def test_http_requests_past_the_burst_get_429_with_retry_after() -> None:
+def test_http_requests_for_an_exhausted_key_get_429_with_retry_after(engine: Engine) -> None:
     settings = _settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=3)
     noisy, quiet = _merchant_key(settings), _merchant_key(settings)
+    # The burst algorithm is covered above. Seed an exhausted key so this HTTP contract test
+    # gives the same result even if a slow environment takes longer than one refill interval.
+    with engine.connect() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO api_rate_limit_state (key, tat) "
+                "SELECT 'api_key:' || api_key_id::text, clock_timestamp() + interval '1 minute' "
+                "FROM api_key_versions WHERE public_prefix = :prefix"
+            ),
+            {"prefix": noisy.split(".", 1)[0]},
+        )
     with TestClient(create_app(settings)) as client:
-        statuses = [_list(client, noisy) for _ in range(5)]
         limited = client.get(
             "/api/v1/payment_intents", headers={"Authorization": f"Bearer {noisy}"}
         )
         quiet_status = _list(client, quiet)
 
-    assert statuses[:3] == [200, 200, 200]
-    assert statuses[3:] == [429, 429]
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
     assert int(limited.headers["Retry-After"]) >= 1

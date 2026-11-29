@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -534,3 +535,48 @@ def export_statement(
             sha256=digest.hex(),
             item_count=len(effects),
         )
+
+
+def stream_statement(
+    factory: sessionmaker[Session],
+    *,
+    account_public_id: str,
+    period_start: datetime,
+    period_end: datetime,
+) -> Iterator[bytes]:
+    """Stream a consistent effect query without materializing the account in memory."""
+    if period_end <= period_start:
+        raise RelayPayError(
+            code="INVALID_STATEMENT_PERIOD",
+            message="Statement period end must be after its start",
+            http_status=422,
+        )
+    with factory() as session, session.begin():
+        account = session.scalar(
+            select(ProviderAccount).where(ProviderAccount.public_id == account_public_id)
+        )
+        if account is None:
+            raise RelayPayError(
+                code="PROVIDER_ACCOUNT_NOT_FOUND",
+                message="Provider account was not found",
+                http_status=404,
+            )
+        account_id = account.id
+        terms = _fee_terms(account)
+
+    def rows() -> Iterator[bytes]:
+        with factory() as session, session.begin():
+            statement = (
+                select(ProviderEffect)
+                .where(
+                    ProviderEffect.provider_account_id == account_id,
+                    ProviderEffect.created_at >= period_start,
+                    ProviderEffect.created_at < period_end,
+                )
+                .order_by(ProviderEffect.created_at, ProviderEffect.id)
+                .execution_options(yield_per=1000)
+            )
+            for effect in session.scalars(statement):
+                yield canonical_json_bytes(_statement_item(effect, terms)) + b"\n"
+
+    return rows()

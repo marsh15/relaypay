@@ -61,7 +61,7 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 | `PROVIDER_SIGNING_SECRET` | required, 16+ chars | yes | Verifies provider response signatures |
 | `PROVIDER_CONTROL_SECRET` | required, 16+ chars | yes | Authorizes provider `/control/*` calls |
 | `PROVIDER_WEBHOOK_SECRET` | default `dev-provider-webhook-secret-change-me`, 16+ chars | yes | Signs the provider simulator's pushed webhooks and verifies inbound PSP webhooks. Separate from `PROVIDER_SIGNING_SECRET`. Production rejects the development default |
-| `AUTO_STATEMENT_IMPORT_ENABLED` | `false` | no | The poller imports the previous UTC day's provider statement into each active environment that had provider operations, using `auto-scoped:{date}` as the local source reference. Rows without a single known environment are excluded |
+| `AUTO_STATEMENT_IMPORT_ENABLED` | `false` | no | Streams the previous UTC day's provider effects and imports them by known owner, including effects whose RelayPay operations predate the statement. Rows without a single known owner are excluded. Locally active environments still get a run when a provider transaction is missing |
 | `API_RATE_LIMIT_ENABLED` | `true` | no | Per-API-key GCRA limiter on `/api/v1` and `/api/v2`. Fails open if PostgreSQL errors |
 | `API_RATE_LIMIT_RPS`, `API_RATE_LIMIT_BURST` | `100`, `200` (each at least 1) | no | Sustained rate and burst for a key with no limits of its own. `api_keys.rate_limit_rps` and `rate_limit_burst` override them per key |
 | `PSP_WEBHOOK_REPLAY_SECONDS` | `300`, minimum 30 | no | Replay window for inbound PSP webhooks (`/api/inbound/v1/psp/{provider}`) |
@@ -111,6 +111,7 @@ have no default in `Settings`, but Compose supplies development values when unse
 | `API_HOST_PORT`, `CONSOLE_HOST_PORT` | `compose.yaml` | Host ports for the API (default 8000) and console (default 3000) |
 | `POSTGRES_PASSWORD` and `*_DB_PASSWORD` | Compose, `infra/postgres/init` | Passwords for the superuser and the migrator and app roles (`RELAYPAY_`, `PROVIDER_`, `BANK_`, `COMMERCE_`, plus `RECEIVER_APP_`). `.env.example` omits the two bank ones; Compose defaults them |
 | `CADDY_DOMAIN`, `CADDY_ACME_EMAIL` | Caddy | Required by the production overlay |
+| `CADDY_PROXY_SUBNET`, `CADDY_PROXY_IP` | Production Compose | Ingress subnet and Caddy address, default `172.29.241.0/24` and `172.29.241.2`. Uvicorn accepts forwarded client addresses only from the configured Caddy address |
 | `INTERNAL_API_BASE_URL` | Console | Where server components and the `/backend/*` proxy reach the API (default `http://localhost:8000`; Compose sets `http://api:8000`) |
 | `SANDBOX_RESET_CONFIRM`, `ALLOW_SANDBOX_RESET` | `scripts/reset_sandbox.py` | Must be `RESET_SYNTHETIC_RELAYPAY`; production also needs `true` |
 | `RELAYPAY_BOOTSTRAP_ADMIN_EMAIL`, `_PASSWORD`, `_NAME` | `scripts/bootstrap_platform_admin.py` | Creates a `PLATFORM_ADMIN` or promotes an active user after verifying their current password |

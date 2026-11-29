@@ -1,15 +1,6 @@
 x-production-environment: &production-environment
   APP_ENV: production
   PUBLIC_BASE_URL: https://${CADDY_DOMAIN:?set CADDY_DOMAIN}
-  RELAYPAY_DATABASE_URL: postgresql+psycopg://relaypay_app:${RELAYPAY_APP_DB_PASSWORD:?set RELAYPAY_APP_DB_PASSWORD}@postgres:5432/relaypay
-  RELAYPAY_MIGRATION_DATABASE_URL: postgresql+psycopg://relaypay_migrator:${RELAYPAY_MIGRATOR_DB_PASSWORD:?set RELAYPAY_MIGRATOR_DB_PASSWORD}@postgres:5432/relaypay
-  PROVIDER_DATABASE_URL: postgresql+psycopg://provider_app:${PROVIDER_APP_DB_PASSWORD:?set PROVIDER_APP_DB_PASSWORD}@postgres:5432/provider
-  PROVIDER_MIGRATION_DATABASE_URL: postgresql+psycopg://provider_migrator:${PROVIDER_MIGRATOR_DB_PASSWORD:?set PROVIDER_MIGRATOR_DB_PASSWORD}@postgres:5432/provider
-  RECEIVER_DATABASE_URL: postgresql+psycopg://receiver_app:${RECEIVER_APP_DB_PASSWORD:?set RECEIVER_APP_DB_PASSWORD}@postgres:5432/relaypay
-  BANK_DATABASE_URL: postgresql+psycopg://bank_app:${BANK_APP_DB_PASSWORD:?set BANK_APP_DB_PASSWORD}@postgres:5432/bank
-  BANK_MIGRATION_DATABASE_URL: postgresql+psycopg://bank_migrator:${BANK_MIGRATOR_DB_PASSWORD:?set BANK_MIGRATOR_DB_PASSWORD}@postgres:5432/bank
-  COMMERCE_DATABASE_URL: postgresql+psycopg://commerce_app:${COMMERCE_APP_DB_PASSWORD:?set COMMERCE_APP_DB_PASSWORD}@postgres:5432/commerce
-  COMMERCE_MIGRATION_DATABASE_URL: postgresql+psycopg://commerce_migrator:${COMMERCE_MIGRATOR_DB_PASSWORD:?set COMMERCE_MIGRATOR_DB_PASSWORD}@postgres:5432/commerce
   SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
   CSRF_SECRET: ${CSRF_SECRET:?set CSRF_SECRET}
   API_KEY_PEPPER: ${API_KEY_PEPPER:?set API_KEY_PEPPER}
@@ -54,12 +45,16 @@ services:
     environment: *production-environment
   api:
     ports: !reset []
-    environment: *production-environment
+    environment:
+      <<: *production-environment
+      FORWARDED_ALLOW_IPS: ${CADDY_PROXY_IP:-172.29.241.2}
+    networks: [default, ingress]
   provider:
     ports: !reset []
     environment: *production-environment
   receiver:
     ports: !reset []
+    networks: [default, ingress]
     environment: *production-environment
   recovery-network:
     ports: !reset []
@@ -80,7 +75,11 @@ services:
     environment: *production-environment
   console:
     ports: !reset []
+    networks: [default, ingress]
   caddy:
+    networks:
+      ingress:
+        ipv4_address: ${CADDY_PROXY_IP:-172.29.241.2}
     environment:
       CADDY_DOMAIN: ${CADDY_DOMAIN:?set CADDY_DOMAIN}
       CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:?set CADDY_ACME_EMAIL}
@@ -96,3 +95,9 @@ services:
   grafana:
     ports: !override
       - "127.0.0.1:3001:3000"
+
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: ${CADDY_PROXY_SUBNET:-172.29.241.0/24}

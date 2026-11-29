@@ -65,6 +65,7 @@ class ProviderEffect(ProviderBase):
             "next_action IS NULL OR (operation_kind = 'AUTHORIZE' AND outcome = 'PENDING')"
         ),
         Index("ix_provider_effects_stable_key", "provider_account_id", "stable_key"),
+        Index("ix_provider_effects_statement_period", "provider_account_id", "created_at", "id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)

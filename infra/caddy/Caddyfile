@@ -5,6 +5,11 @@
 {$CADDY_DOMAIN} {
 	encode zstd gzip
 
+	handle /backend/api/session/login {
+		rewrite * /api/session/login
+		reverse_proxy api:8000
+	}
+
 	@api path /api/* /health/*
 	reverse_proxy @api api:8000
 

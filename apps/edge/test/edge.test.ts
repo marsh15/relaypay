@@ -59,6 +59,44 @@ describe("RelayPay edge", () => {
     expect(await response.json()).toMatchObject({ error: { code: "EDGE_BODY_TOO_LARGE" } }); expect(env.WEBHOOK_QUEUE.send).not.toHaveBeenCalled();
   });
 
+  it.each(["archive", "queue"])("retries the same webhook after %s fails", async (failure) => {
+    const values = new Map<string, unknown>();
+    const storage = {
+      get: async (key: string) => values.get(key),
+      put: async (entries: Record<string, unknown>) => {
+        for (const [key, value] of Object.entries(entries)) values.set(key, value);
+      },
+    };
+    const env = environment();
+    const coordinator = new TenantCoordinator({ storage } as never, env);
+    env.TENANT_COORDINATOR = {
+      getByName: () => ({ fetch: (url: string, init: RequestInit) =>
+        coordinator.fetch(new Request(url, init)) }),
+    } as never;
+    if (failure === "archive") {
+      vi.spyOn(env.WEBHOOK_ARCHIVE, "put").mockRejectedValueOnce(new Error("archive down"));
+    } else {
+      vi.mocked(env.WEBHOOK_QUEUE.send).mockRejectedValueOnce(new Error("queue down"));
+    }
+    const request = () => new Request(
+      `https://edge.test/api/inbound/v1/connectors/con_${"a".repeat(32)}/events`,
+      {
+        method: "POST",
+        body: '{"synthetic":true}',
+        headers: {
+          ...replayHeaders,
+          "x-provider-event-id": "evt-retry",
+          "x-provider-timestamp": "1760000000",
+          "x-provider-signature": `v1=${"b".repeat(64)}`,
+        },
+      },
+    );
+    expect((await worker.fetch(request(), env)).status).toBe(503);
+    const retry = await worker.fetch(request(), env);
+    expect(retry.status).toBe(202);
+    expect(await retry.json()).toMatchObject({ queued: true });
+  });
+
   it("retries queue delivery on origin outage", async () => {
     const env = environment(); const bytes = new TextEncoder().encode("{}"); const digestBytes = await crypto.subtle.digest("SHA-256", bytes); const digest = [...new Uint8Array(digestBytes)].map((v) => v.toString(16).padStart(2, "0")).join(""); await env.WEBHOOK_ARCHIVE.put(`sha256/${digest}`, bytes);
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("origin down")); const retry = vi.fn(); const ack = vi.fn();

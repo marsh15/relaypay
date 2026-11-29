@@ -12,6 +12,8 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
+from relaypay.config import get_settings
 from relaypay.fees.service import create_fee_schedule_version
 from relaypay.mock_provider.models import ProviderAccount, ProviderStatementItem
 from relaypay.mock_provider.service import (
@@ -24,6 +26,7 @@ from relaypay.reconciliation.schedule import json_statement_to_csv
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from apps.provider.main import create_app
 from tests.integration.test_reconciliation_scale import Op, _import_v2, _operations, _outcome, _run
 from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
@@ -109,6 +112,38 @@ def _reconcile(
     _, run, _ = _import_v2(factory, world, json_statement_to_csv(exported.body), when=now)
     _run(factory, run)
     return set(_outcome(factory, run).types.values())
+
+
+def test_streamed_snapshot_matches_the_provider_export(
+    factory: sessionmaker[Session], provider: sessionmaker[Session]
+) -> None:
+    _, captures = _world_with_scheduled_captures(factory, "streamed-statement")
+    account = _provider_account(provider, captures)
+    configure_fee_terms(
+        provider, account_public_id=account, mdr_bps=MDR_BPS, fixed_paise=0, gst_bps=GST_BPS
+    )
+    now = datetime.now(UTC)
+    period = dict(period_start=now - timedelta(hours=1), period_end=now + timedelta(hours=1))
+    stored = export_statement(
+        provider, account_public_id=account, source_reference="comparison", **period
+    )
+    settings = get_settings().model_copy(update={"PROVIDER_WEBHOOK_URL": None})
+    payload = {
+        "accountId": account,
+        "sourceReference": "comparison",
+        "periodStart": period["period_start"].isoformat(),
+        "periodEnd": period["period_end"].isoformat(),
+    }
+    with TestClient(create_app(settings)) as client:
+        response = client.post(
+            "/control/statements/stream",
+            json=payload,
+            headers={"X-Provider-Control": settings.PROVIDER_CONTROL_SECRET.get_secret_value()},
+        )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    assert response.content.count(b"\n") == 3
+    assert [json.loads(line) for line in response.iter_lines()] == json.loads(stored.body)["items"]
 
 
 def test_the_export_has_no_fee_columns_until_terms_are_set(

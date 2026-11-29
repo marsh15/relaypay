@@ -64,24 +64,26 @@ export class TenantCoordinator {
   constructor(private readonly ctx: DurableObjectState, env: Env) { void env; }
 
   async fetch(request: Request): Promise<Response> {
-    const input = await request.json<{ replayKey: string; timestamp: number; limit: number; windowSeconds: number }>();
+    const input = await request.json<{ replayKey: string; timestamp: number; limit: number; windowSeconds: number; webhook?: boolean }>();
     const now = Math.floor(Date.now() / 1000);
     if (!Number.isSafeInteger(input.timestamp) || Math.abs(now - input.timestamp) > input.windowSeconds) return Response.json({ allowed: false, code: "EDGE_REPLAY_WINDOW_EXCEEDED" }, { status: 401 });
     const replayKey = `replay:${input.replayKey}`;
-    if (await this.ctx.storage.get(replayKey)) return Response.json({ allowed: false, code: "EDGE_REPLAY_DETECTED" }, { status: 409 });
+    if (!input.webhook && await this.ctx.storage.get(replayKey)) return Response.json({ allowed: false, code: "EDGE_REPLAY_DETECTED" }, { status: 409 });
     const bucket = Math.floor(now / 60); const rateKey = `rate:${bucket}`;
     const used = (await this.ctx.storage.get<number>(rateKey)) ?? 0;
     if (used >= input.limit) return Response.json({ allowed: false, code: "EDGE_RATE_LIMITED" }, { status: 429 });
-    await this.ctx.storage.put({ [replayKey]: now, [rateKey]: used + 1 });
+    const updates = { [rateKey]: used + 1 };
+    if (!input.webhook) updates[replayKey] = now;
+    await this.ctx.storage.put(updates);
     return Response.json({ allowed: true });
   }
 }
 
-async function admit(request: Request, env: Env, tenant: string): Promise<Response | null> {
+async function admit(request: Request, env: Env, tenant: string, webhook = false): Promise<Response | null> {
   const timestamp = Number(request.headers.get("x-relaypay-edge-timestamp"));
   const replayKey = request.headers.get("x-relaypay-edge-replay-key") ?? "";
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(replayKey)) return jsonError(400, "EDGE_REPLAY_KEY_REQUIRED", "A bounded replay key is required");
-  const response = await env.TENANT_COORDINATOR.getByName(tenant).fetch("https://coordinator/admit", { method: "POST", body: JSON.stringify({ replayKey, timestamp, limit: Number(env.EDGE_RATE_LIMIT), windowSeconds: Number(env.EDGE_REPLAY_SECONDS) }) });
+  const response = await env.TENANT_COORDINATOR.getByName(tenant).fetch("https://coordinator/admit", { method: "POST", body: JSON.stringify({ replayKey, timestamp, limit: Number(env.EDGE_RATE_LIMIT), windowSeconds: Number(env.EDGE_REPLAY_SECONDS), webhook }) });
   if (response.ok) return null;
   const payload = await response.json<{ code: string }>();
   return jsonError(response.status, payload.code, "Edge admission rejected the request");
@@ -109,13 +111,20 @@ async function webhook(request: Request, env: Env, connectorId: string): Promise
   if (!CONNECTOR.test(connectorId)) return jsonError(404, "EDGE_ROUTE_NOT_FOUND", "Resource not found");
   const eventId = request.headers.get("x-provider-event-id") ?? ""; const providerTimestamp = request.headers.get("x-provider-timestamp") ?? ""; const providerSignature = request.headers.get("x-provider-signature") ?? "";
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(eventId) || !/^\d{10}$/.test(providerTimestamp) || !/^v1=[0-9a-f]{64}$/.test(providerSignature)) return jsonError(400, "EDGE_WEBHOOK_SHAPE_INVALID", "Required webhook headers are invalid");
-  const denied = await admit(request, env, `${connectorId}:${eventId}`); if (denied) return denied;
   const body = await readBoundedBody(request, MAX_BODY); if (body === null) return jsonError(413, "EDGE_BODY_TOO_LARGE", "Webhook exceeds one MiB");
-  const digest = await sha256(body); const key = `sha256/${digest}`; const existing = await env.WEBHOOK_ARCHIVE.get(key);
-  if (existing) { if (await sha256(await existing.arrayBuffer()) !== digest) return jsonError(500, "EDGE_ARCHIVE_INTEGRITY_FAILED", "Archived bytes failed integrity validation"); }
-  else await env.WEBHOOK_ARCHIVE.put(key, body, { sha256: digest, customMetadata: { digest, synthetic: "true" } });
-  const traceparent = validTraceparent(request.headers.get("traceparent"));
-  await env.WEBHOOK_QUEUE.send({ connectorId, digest, eventId, providerTimestamp, providerSignature, traceparent });
+  // Ingress is at-least-once. Only the origin can deduplicate an authenticated event.
+  const denied = await admit(request, env, `${connectorId}:${eventId}`, true); if (denied) return denied;
+  const digest = await sha256(body);
+  const key = `sha256/${digest}`;
+  try {
+    const existing = await env.WEBHOOK_ARCHIVE.get(key);
+    if (existing) { if (await sha256(await existing.arrayBuffer()) !== digest) return jsonError(500, "EDGE_ARCHIVE_INTEGRITY_FAILED", "Archived bytes failed integrity validation"); }
+    else await env.WEBHOOK_ARCHIVE.put(key, body, { sha256: digest, customMetadata: { digest, synthetic: "true" } });
+    const traceparent = validTraceparent(request.headers.get("traceparent"));
+    await env.WEBHOOK_QUEUE.send({ connectorId, digest, eventId, providerTimestamp, providerSignature, traceparent });
+  } catch {
+    return jsonError(503, "EDGE_WEBHOOK_UNAVAILABLE", "Webhook admission is temporarily unavailable");
+  }
   count("relaypay_edge_webhooks_total{outcome=\"queued\"}");
   return Response.json({ digest, queued: true }, { status: 202, headers: securityHeaders() });
 }

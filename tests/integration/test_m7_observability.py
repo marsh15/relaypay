@@ -1,4 +1,6 @@
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +14,27 @@ from sqlalchemy import delete, func, select
 from apps.api.main import create_app
 
 pytestmark = pytest.mark.integration
+
+
+def test_slow_request_logging_does_not_block_liveness(monkeypatch: pytest.MonkeyPatch) -> None:
+    started, release = Event(), Event()
+
+    def slow_record(*args: object, **kwargs: object) -> None:
+        started.set()
+        if not release.wait(10):
+            raise RuntimeError("test did not release the logging worker")
+
+    monkeypatch.setattr("apps.api.main.record_request", slow_record)
+    with TestClient(create_app(get_settings())) as client, ThreadPoolExecutor() as pool:
+        ordinary_request = pool.submit(client.get, "/api/not-present")
+        try:
+            assert started.wait(5)
+            health = pool.submit(client.get, "/health/live")
+            assert health.result(timeout=3).status_code == 200
+            assert not ordinary_request.done()
+        finally:
+            release.set()
+        assert ordinary_request.result(timeout=5).status_code == 404
 
 
 def test_actual_api_uses_bounded_route_and_method_keys(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -126,16 +126,18 @@ def test_daily_import_runs_once_per_day_and_audits_as_system(
     statement = _statement_for(factory, world, yesterday)
     calls: list[str] = []
 
-    def fetch(reference: str, period_start: datetime, period_end: datetime) -> bytes:
+    def fetch(
+        reference: str, period_start: datetime, period_end: datetime
+    ) -> Iterator[dict[str, object]]:
         calls.append(reference)
         assert (period_start, period_end - period_start) == (start, timedelta(days=1))
-        return statement
+        yield from json.loads(statement)["items"]
 
     first = run_daily_statement_import(factory, fetch=fetch, now=now)
     second = run_daily_statement_import(factory, fetch=fetch, now=now)
 
     assert first >= 1 and second == 0
-    assert calls == [f"auto:{day.isoformat()}"]  # the second tick did not even ask the provider
+    assert calls == [f"auto:{day.isoformat()}"] * 2  # provider rows can discover new owners
     with factory() as session, session.begin():
         statement_import = session.scalar(
             select(StatementImport).where(StatementImport.organisation_id == world.organisation_id)
@@ -176,7 +178,9 @@ def test_an_environment_with_no_activity_yesterday_is_not_imported(
     active = _world_with_yesterdays_payment(factory, "schedule-active", start + timedelta(hours=3))
     statement = _statement_for(factory, active, start + timedelta(hours=3))
 
-    run_daily_statement_import(factory, fetch=lambda *_: statement, now=now)
+    run_daily_statement_import(
+        factory, fetch=lambda *_: iter(json.loads(statement)["items"]), now=now
+    )
 
     with factory() as session, session.begin():
         imported = set(
@@ -189,6 +193,29 @@ def test_an_environment_with_no_activity_yesterday_is_not_imported(
             )
         )
     assert imported == {active.organisation_id}
+
+
+def test_provider_rows_find_owners_across_midnight_and_across_batches(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC)
+    _, start, _ = previous_utc_day(now)
+    world = _world_with_yesterdays_payment(
+        factory, "schedule-cross-midnight", start - timedelta(seconds=1)
+    )
+    items = json.loads(_statement_for(factory, world, start))["items"]
+    monkeypatch.setattr(schedule, "_OWNERSHIP_BATCH_SIZE", 1)
+
+    run_daily_statement_import(factory, fetch=lambda *_: iter(items), now=now)
+    assert run_daily_statement_import(factory, fetch=lambda *_: iter(items), now=now) == 0
+
+    with factory() as session, session.begin():
+        keys = session.scalars(
+            select(StatementItem.stable_key).where(
+                StatementItem.environment_id == world.environment_id
+            )
+        ).all()
+    assert sorted(keys) == sorted(item["stableKey"] for item in items)
 
 
 def test_shared_provider_statement_is_partitioned_by_operation_owner(
@@ -210,7 +237,7 @@ def test_shared_provider_statement_is_partitioned_by_operation_owner(
         {"items": [*owners[first.environment_id], *owners[second.environment_id], unrelated]}
     )
 
-    run_daily_statement_import(factory, fetch=lambda *_: raw.encode(), now=now)
+    run_daily_statement_import(factory, fetch=lambda *_: iter(json.loads(raw)["items"]), now=now)
 
     with factory() as session, session.begin():
         for world in (first, second, empty):
@@ -315,7 +342,9 @@ def test_a_failing_environment_does_not_stop_the_others(
 
     monkeypatch.setattr(schedule, "import_streamed_statement_as_system", flaky)
 
-    created = run_daily_statement_import(factory, fetch=lambda *_: statement, now=now)
+    created = run_daily_statement_import(
+        factory, fetch=lambda *_: iter(json.loads(statement)["items"]), now=now
+    )
 
     assert created >= 1
     with factory() as session, session.begin():

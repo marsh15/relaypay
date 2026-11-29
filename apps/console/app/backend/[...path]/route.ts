@@ -18,7 +18,6 @@ const forwardedRequestHeaders = [
   "x-csrf-token",
   "x-request-id",
   "idempotency-key",
-  "x-forwarded-for",
 ];
 const forwardedResponseHeaders = [
   "content-type", "retry-after", "set-cookie", "x-request-id", "cache-control",
@@ -26,8 +25,20 @@ const forwardedResponseHeaders = [
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
+  const safeSegments = path.every((segment) => /^[\w-]+$/.test(segment));
+  const target = path.join("/");
+  const allowed =
+    /^api\/(?:admin\/v1\/|demo\/scenarios(?:\/|$))/.test(target) ||
+    /^api\/session\/(?:login|logout|me)$/.test(target) ||
+    /^api\/v1\/(?:operations\/[\w-]+\/retry_lookup|webhook_deliveries\/[\w-]+\/replay)$/.test(target);
+  if (!safeSegments || !allowed) {
+    return Response.json(
+      { error: { code: "NOT_FOUND", message: "Resource not found", details: null } },
+      { status: 404, headers: refusalHeaders },
+    );
+  }
   const maxRequestBytes =
-    request.method === "POST" && request.nextUrl.pathname === "/backend/api/admin/v1/reconcile/preview"
+    request.method === "POST" && target === "api/admin/v1/reconcile/preview"
       ? reconcileMaxRequestBytes
       : defaultMaxRequestBytes;
   const headers = new Headers();
@@ -53,7 +64,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       { status: 413, headers: refusalHeaders },
     );
   }
-  const response = await fetch(`${backendUrl}/${path.join("/")}${request.nextUrl.search}`, {
+  const response = await fetch(`${backendUrl}/${target}${request.nextUrl.search}`, {
     method: request.method,
     headers,
     body,
@@ -65,8 +76,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const value = response.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
-  const responseBody = await response.arrayBuffer();
-  return new Response(responseBody, { status: response.status, headers: responseHeaders });
+  return new Response(response.body, { status: response.status, headers: responseHeaders });
 }
 
 export const GET = proxy;

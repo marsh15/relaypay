@@ -9,6 +9,7 @@ from relaypay.identity.security import hash_password
 from relaypay.ids import new_public_id
 from relaypay.payments.models import Customer, PaymentIntent
 from sqlalchemy import delete, select
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from apps.api.main import create_app
 
@@ -125,17 +126,47 @@ def test_validation_response_never_echoes_password(client: TestClient) -> None:
 
 
 def test_login_rate_limit_has_retry_after(client: TestClient) -> None:
-    for _ in range(10):
+    for index in range(10):
         client.post(
             "/api/session/login",
             json={"email": "nobody@example.test", "password": "Wrong-Password"},
+            headers={"X-Forwarded-For": f"192.0.2.{index + 1}"},
         )
     response = client.post(
         "/api/session/login",
         json={"email": "nobody@example.test", "password": "Wrong-Password"},
+        headers={"X-Forwarded-For": "192.0.2.20"},
     )
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) >= 1
+
+
+def test_trusted_ingress_keeps_client_login_budgets_separate(settings: Settings) -> None:
+    app = create_app(settings)
+    proxy = "198.51.100.10"
+    with TestClient(
+        ProxyHeadersMiddleware(app, trusted_hosts=proxy), client=(proxy, 1234)
+    ) as client:
+        payload = {"email": "nobody@example.test", "password": "Wrong-Password"}
+        for _ in range(10):
+            assert (
+                client.post(
+                    "/api/session/login", json=payload, headers={"X-Forwarded-For": "192.0.2.1"}
+                ).status_code
+                == 401
+            )
+        assert (
+            client.post(
+                "/api/session/login", json=payload, headers={"X-Forwarded-For": "192.0.2.1"}
+            ).status_code
+            == 429
+        )
+        assert (
+            client.post(
+                "/api/session/login", json=payload, headers={"X-Forwarded-For": "192.0.2.2"}
+            ).status_code
+            == 401
+        )
 
 
 def test_session_token_is_stored_only_as_digest(

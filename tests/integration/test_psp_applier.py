@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import ACCOUNT_ID, FakeProvider, Outcome
 from tests.support.psp import WEBHOOK_SECRET, signed_event
-from tests.support.world import World, authorize, build_world, create_payment, dispatch
+from tests.support.world import World, authorize, build_world, create_payment, dispatch, recover
 
 pytestmark = [pytest.mark.integration]
 
@@ -226,6 +226,33 @@ def test_mismatched_evidence_sends_the_operation_to_review(
     reviewed = _operation(factory, operation.public_id)
     assert (reviewed.status, reviewed.review_reason) == ("REQUIRES_REVIEW", "MISMATCHED_EVIDENCE")
     assert _webhook_attempts(factory, operation) == 0
+
+
+@pytest.mark.parametrize(
+    ("declined", "expected"),
+    [(False, ("IGNORED", "DUPLICATE")), (True, ("REVIEW", "CONTRADICTS_TERMINAL_STATE"))],
+)
+def test_webhook_classification_when_lookup_wins_the_finalizer_race(
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    declined: bool,
+    expected: tuple[str, str],
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-apply-competing-lookup")
+    changes = {"outcome": "DECLINED", "declineCode": "DECLINED"} if declined else {}
+    event = _deliver(factory, _effect(provider, operation, **changes))
+    finalize = applier.finalize_verified_attempt
+
+    def finalize_after_lookup(*args, **kwargs):
+        recover(factory, world, operation.public_id, provider)
+        return finalize(*args, **kwargs)
+
+    monkeypatch.setattr(applier, "finalize_verified_attempt", finalize_after_lookup)
+    assert _run(factory, world, _apply) == 1
+
+    processed = _event(factory, event)
+    assert (processed.status, processed.outcome_code) == expected
+    assert _operation(factory, operation.public_id).status == "SUCCEEDED"
 
 
 def test_a_repeatedly_failing_event_is_dead_lettered(factory: sessionmaker[Session]) -> None:

@@ -62,6 +62,7 @@ class ProviderOperation(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ),
         Index("ix_provider_operations_recovery", "status", "next_lookup_at"),
         Index("ix_provider_operations_lease_expiry", "lookup_lease_expires_at"),
+        Index("ix_provider_operations_statement_key", "stable_provider_key"),
         # created_at leads so this never competes with the (organisation_id, environment_id, id)
         # foreign-key lookups; see migration 0033.
         Index(

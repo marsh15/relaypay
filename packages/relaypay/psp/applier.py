@@ -39,7 +39,7 @@ from relaypay.provider_operations.finalizer import (
     mark_operation_for_review,
     record_apply_failure,
 )
-from relaypay.provider_operations.models import ProviderAttempt, ProviderOperation
+from relaypay.provider_operations.models import OperationHistory, ProviderAttempt, ProviderOperation
 from relaypay.provider_operations.service import expected_result_for
 from relaypay.provider_operations.validation import ExpectedProviderResult, ProviderResult
 from relaypay.psp.inbox import SimulatorEnvelope
@@ -290,9 +290,8 @@ def process_psp_event(
         return prepared.finished_status
     if prepared.attempt_id is None:
         raise RuntimeError("an applied event must carry its recorded attempt")
-    correlation_id = f"psp:{claim.event_id}"
     try:
-        finalize_verified_attempt(
+        result = finalize_verified_attempt(
             factory,
             operation_id=prepared.operation_id,
             evidence_attempt_id=prepared.attempt_id,
@@ -313,9 +312,32 @@ def process_psp_event(
         event = session.scalar(
             select(PspEvent).where(PspEvent.id == claim.event_id).with_for_update()
         )
-        if event is not None and event.lease_token == claim.lease_token:
-            _finish(event, "APPLIED")
-    return "APPLIED"
+        if event is None or event.lease_token != claim.lease_token:
+            return None
+        if result.already_finalized:
+            terminal_status, winning_attempt = session.execute(
+                select(ProviderOperation.status, OperationHistory.evidence_attempt_id)
+                .join(
+                    OperationHistory,
+                    (OperationHistory.provider_operation_id == ProviderOperation.id)
+                    & (OperationHistory.to_status == ProviderOperation.status),
+                )
+                .where(ProviderOperation.id == prepared.operation_id)
+            ).one()
+            if winning_attempt != prepared.attempt_id:
+                attempt = session.get(ProviderAttempt, prepared.attempt_id)
+                if attempt is None:
+                    raise RuntimeError("recorded webhook attempt disappeared")
+                reported_status = (
+                    "SUCCEEDED" if attempt.classification == "VERIFIED_SUCCESS" else "FAILED"
+                )
+                if terminal_status == reported_status:
+                    _finish(event, "IGNORED", "DUPLICATE")
+                else:
+                    _finish(event, "REVIEW", "CONTRADICTS_TERMINAL_STATE")
+                return event.status
+        _finish(event, "APPLIED")
+        return event.status
 
 
 def run_psp_event_batch(

@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import FastAPI, Header
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from relaypay.config import Settings, get_settings
 from relaypay.database import build_engine, build_session_factory
@@ -22,6 +22,7 @@ from relaypay.mock_provider.service import (
     configure_fee_terms,
     export_statement,
     lookup_effect,
+    stream_statement,
 )
 from relaypay.mock_provider.webhooks import http_webhook_transport, push_webhook_batch
 from relaypay.observability.metrics import install_asgi_metrics
@@ -285,6 +286,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "X-Statement-SHA256": result.sha256,
                 "X-Statement-Item-Count": str(result.item_count),
             },
+        )
+
+    @app.post("/control/statements/stream")
+    def statement_stream(
+        payload: StatementExportRequest,
+        control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
+    ) -> StreamingResponse:
+        expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
+        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+            raise RelayPayError(
+                code="UNAUTHENTICATED", message="Authentication required", http_status=401
+            )
+        return StreamingResponse(
+            stream_statement(
+                factory,
+                account_public_id=payload.account_id,
+                period_start=payload.period_start,
+                period_end=payload.period_end,
+            ),
+            media_type="application/x-ndjson",
         )
 
     install_asgi_metrics(app, resolved, service="provider")

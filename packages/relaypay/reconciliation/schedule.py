@@ -13,8 +13,10 @@ import logging
 import tempfile
 import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
+from itertools import batched
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -23,7 +25,11 @@ from relaypay.errors import RelayPayError
 from relaypay.identity.models import Environment
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.reconciliation.models import StatementImport
-from relaypay.reconciliation.scale import import_streamed_statement_as_system
+from relaypay.reconciliation.scale import (
+    MAX_STREAMED_BYTES,
+    MAX_STREAMED_ITEMS,
+    import_streamed_statement_as_system,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +45,11 @@ _HEADER = (
     "occurredAt",
 )
 
-# source_reference, period start, period end -> the provider's statement as JSON bytes.
-StatementFetcher = Callable[[str, datetime, datetime], bytes]
+_OWNERSHIP_BATCH_SIZE = 1000
+_STREAM_COLUMNS = (*_HEADER, "feeAmount", "taxAmount")
+
+# Each item comes from the provider's streamed snapshot.
+StatementFetcher = Callable[[str, datetime, datetime], Iterable[dict[str, object]]]
 
 
 def previous_utc_day(now: datetime) -> tuple[date, datetime, datetime]:
@@ -81,7 +90,7 @@ def _statement_to_csv(items: list[dict[str, object]]) -> bytes:
 type EnvironmentScope = tuple[uuid.UUID, uuid.UUID]
 
 
-def _active_environments(
+def _environments_with_local_activity(
     session: Session, start: datetime, end: datetime
 ) -> list[EnvironmentScope]:
     return [
@@ -102,7 +111,7 @@ def _active_environments(
 
 
 def _partition_items(
-    session: Session, items: list[dict[str, object]], pending: set[EnvironmentScope]
+    session: Session, items: tuple[dict[str, object], ...], pending: set[EnvironmentScope]
 ) -> dict[EnvironmentScope, list[dict[str, object]]]:
     stable_keys = {key for item in items if isinstance(key := item.get("stableKey"), str)}
     owners: dict[str, set[EnvironmentScope]] = defaultdict(set)
@@ -131,36 +140,91 @@ def run_daily_statement_import(
     fetch: StatementFetcher,
     now: datetime | None = None,
 ) -> int:
-    """Import yesterday's statement where it has not been imported yet. Returns imports created."""
+    """Discover owners from provider rows and import the previous UTC day once per tenant."""
     day, start, end = previous_utc_day(now or datetime.now(UTC))
     source_reference = f"{SCOPED_AUTO_SOURCE_PREFIX}{day.isoformat()}"
     with factory() as session, session.begin():
-        targets = _active_environments(session, start, end)
-        done = {
-            row
-            for row in session.scalars(
+        active = set(
+            session.execute(
+                select(Environment.organisation_id, Environment.id).where(
+                    Environment.status == "ACTIVE"
+                )
+            )
+            .tuples()
+            .all()
+        )
+        done = set(
+            session.scalars(
                 select(StatementImport.environment_id).where(
                     StatementImport.source_reference == source_reference
                 )
             )
-        }
-    pending = [(org, env) for org, env in targets if env not in done]
+        )
+        pending = {(org, env) for org, env in active if env not in done}
+        targets = pending.intersection(_environments_with_local_activity(session, start, end))
     if not pending:
         return 0
-    items = _statement_items(fetch(f"{AUTO_SOURCE_PREFIX}{day.isoformat()}", start, end))
-    with factory() as session, session.begin():
-        partition = _partition_items(session, items, set(pending))
+
+    with tempfile.TemporaryDirectory(prefix="relaypay-statement-") as directory:
+        paths: dict[EnvironmentScope, Path] = {}
+        rows = size = 0
+        for batch in batched(
+            fetch(f"{AUTO_SOURCE_PREFIX}{day.isoformat()}", start, end), _OWNERSHIP_BATCH_SIZE
+        ):
+            rows += len(batch)
+            if rows > MAX_STREAMED_ITEMS:
+                raise RelayPayError(
+                    code="INVALID_STATEMENT",
+                    message="Provider statement has too many items",
+                    http_status=422,
+                )
+            with factory() as session, session.begin():
+                partition = _partition_items(session, batch, pending)
+            for scope, items in partition.items():
+                path = paths.get(scope)
+                with io.StringIO(newline="") as buffer:
+                    writer = csv.writer(buffer, lineterminator="\n")
+                    if path is None:
+                        path = paths[scope] = Path(directory) / f"{scope[1]}.csv"
+                        writer.writerow(_STREAM_COLUMNS)
+                    writer.writerows(
+                        [
+                            "" if item.get(column) is None else item[column]
+                            for column in _STREAM_COLUMNS
+                        ]
+                        for item in items
+                    )
+                    data = buffer.getvalue().encode()
+                size += len(data)
+                if size > MAX_STREAMED_BYTES:
+                    raise RelayPayError(
+                        code="INVALID_STATEMENT",
+                        message="Provider statement is too large",
+                        http_status=422,
+                    )
+                with path.open("ab") as spool:
+                    spool.write(data)
+        return _import_partitions(factory, source_reference, start, end, targets, paths)
+
+
+def _import_partitions(
+    factory: sessionmaker[Session],
+    source_reference: str,
+    start: datetime,
+    end: datetime,
+    targets: set[EnvironmentScope],
+    paths: dict[EnvironmentScope, Path],
+) -> int:
     created = 0
-    for organisation_id, environment_id in pending:
+    for organisation_id, environment_id in sorted(targets.union(paths)):
+        path = paths.get((organisation_id, environment_id))
         try:
-            csv_bytes = _statement_to_csv(partition.get((organisation_id, environment_id), []))
-            digest = hashlib.sha256(csv_bytes).digest()
             with (
-                tempfile.SpooledTemporaryFile() as body,
+                path.open("rb") if path is not None else io.BytesIO(_statement_to_csv([])) as body,
                 factory() as session,
                 session.begin(),
             ):
-                body.write(csv_bytes)
+                digest = hashlib.file_digest(body, "sha256").digest()
                 body.seek(0)
                 result = import_streamed_statement_as_system(
                     session,
@@ -173,7 +237,7 @@ def run_daily_statement_import(
                     body=body,
                     sha256=digest,
                 )
-                created += int(result.created)
+            created += int(result.created)
         except Exception:
             logger.exception("daily statement import failed for environment %s", environment_id)
     return created

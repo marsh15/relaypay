@@ -94,11 +94,9 @@
 - Local Compose seeds two demo organisations with public development passwords. The production
   overlay requires private operator provisioning and disables existing demo identities and their
   original organisations.
-- In-process login rate limiting is per API process; a distributed limiter is required before
-  horizontal public deployment. The limiter keys on the ingress-supplied `X-Forwarded-For` chain
-  when present (so users behind the console proxy or Caddy do not share one budget); that header
-  is only as trustworthy as the ingress that sets it, and a hostile direct-to-API client can
-  spoof it to rotate keys. The sandbox assumes the API port is not directly exposed.
+- Login rate limits are per API process. The production overlay trusts the forwarded client
+  address only from its dedicated Caddy ingress address. Development console users share the
+  proxy's login budget.
 - Merchant API-key routes are limited per key by a GCRA limiter in PostgreSQL (UNLOGGED table, so
   a database crash resets every budget). It fails open if the database errors, because a broken
   limiter must not take the payment API down, and it counts only requests that authenticated. The
@@ -115,11 +113,10 @@
   of a deployed application image.
 - The API's `/metrics` endpoint and the poller's metrics port are unauthenticated. They expose
   route shapes, latencies, and counters, including connector IDs on one gauge. The API's scrape
-  endpoint is off by default. With observability enabled, the console's generic backend proxy
-  can also reach it. Restrict access to the console and metrics when enabling observability.
-- The simulators' business endpoints are unauthenticated and rely on network isolation. Compose
-  passes every database URL, including migrator URLs, to every Python container; role separation
-  is a database property only.
+  endpoint is off by default and stays on the internal API connection in production.
+- The simulators' business endpoints are unauthenticated and rely on network isolation.
+  The migration job owns database migrations. Long-running services receive their required app
+  database connections.
 - Tenant isolation is enforced by query predicates and composite foreign keys; there is no
   row-level security.
 - Immutability is enforced by database triggers for the tables created through migration 0011,

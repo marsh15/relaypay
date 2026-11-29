@@ -16,6 +16,10 @@ the origin request, and explicitly acknowledges success or requests redelivery a
 PostgreSQL remains the only processing authority; R2 is an immutable archive and Queues may
 duplicate delivery.
 
+Webhook ingress is at-least-once. Archive or enqueue failures return `503`, and a sender can
+retry the same request within the admission window. The origin authenticates each delivery and
+deduplicates it by connector and event ID. The edge still enforces timestamp and rate limits.
+
 For local proof, keep the signing secret out of Git:
 
 ```text

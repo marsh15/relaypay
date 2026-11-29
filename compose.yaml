@@ -3,15 +3,9 @@ name: relaypay
 x-app-environment: &app-environment
   APP_ENV: ${APP_ENV:-development}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
-  RELAYPAY_DATABASE_URL: postgresql+psycopg://relaypay_app:${RELAYPAY_APP_DB_PASSWORD:-relaypay_app_dev}@postgres:5432/relaypay
-  RELAYPAY_MIGRATION_DATABASE_URL: postgresql+psycopg://relaypay_migrator:${RELAYPAY_MIGRATOR_DB_PASSWORD:-relaypay_migrator_dev}@postgres:5432/relaypay
-  PROVIDER_DATABASE_URL: postgresql+psycopg://provider_app:${PROVIDER_APP_DB_PASSWORD:-provider_app_dev}@postgres:5432/provider
-  PROVIDER_MIGRATION_DATABASE_URL: postgresql+psycopg://provider_migrator:${PROVIDER_MIGRATOR_DB_PASSWORD:-provider_migrator_dev}@postgres:5432/provider
-  BANK_DATABASE_URL: postgresql+psycopg://bank_app:${BANK_APP_DB_PASSWORD:-bank_app_dev}@postgres:5432/bank
-  BANK_MIGRATION_DATABASE_URL: postgresql+psycopg://bank_migrator:${BANK_MIGRATOR_DB_PASSWORD:-bank_migrator_dev}@postgres:5432/bank
-  COMMERCE_DATABASE_URL: postgresql+psycopg://commerce_app:${COMMERCE_APP_DB_PASSWORD:-commerce_app_dev}@postgres:5432/commerce
-  COMMERCE_MIGRATION_DATABASE_URL: postgresql+psycopg://commerce_migrator:${COMMERCE_MIGRATOR_DB_PASSWORD:-commerce_migrator_dev}@postgres:5432/commerce
-  RECEIVER_DATABASE_URL: postgresql+psycopg://receiver_app:${RECEIVER_APP_DB_PASSWORD:-receiver_app_dev}@postgres:5432/relaypay
+  RELAYPAY_DATABASE_URL: ""
+  PROVIDER_DATABASE_URL: ""
+  RECEIVER_DATABASE_URL: ""
   REDPANDA_BROKERS: redpanda:9092
   SESSION_SECRET: ${SESSION_SECRET:-dev-session-secret-change-me-32-bytes}
   CSRF_SECRET: ${CSRF_SECRET:-dev-csrf-secret-change-me-32-bytes}
@@ -110,7 +104,17 @@ services:
       context: .
       dockerfile: Dockerfile.python
     restart: "no"
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      RELAYPAY_DATABASE_URL: postgresql+psycopg://relaypay_app:${RELAYPAY_APP_DB_PASSWORD:-relaypay_app_dev}@postgres:5432/relaypay
+      RELAYPAY_MIGRATION_DATABASE_URL: postgresql+psycopg://relaypay_migrator:${RELAYPAY_MIGRATOR_DB_PASSWORD:-relaypay_migrator_dev}@postgres:5432/relaypay
+      PROVIDER_DATABASE_URL: postgresql+psycopg://provider_app:${PROVIDER_APP_DB_PASSWORD:-provider_app_dev}@postgres:5432/provider
+      PROVIDER_MIGRATION_DATABASE_URL: postgresql+psycopg://provider_migrator:${PROVIDER_MIGRATOR_DB_PASSWORD:-provider_migrator_dev}@postgres:5432/provider
+      BANK_DATABASE_URL: postgresql+psycopg://bank_app:${BANK_APP_DB_PASSWORD:-bank_app_dev}@postgres:5432/bank
+      BANK_MIGRATION_DATABASE_URL: postgresql+psycopg://bank_migrator:${BANK_MIGRATOR_DB_PASSWORD:-bank_migrator_dev}@postgres:5432/bank
+      COMMERCE_DATABASE_URL: postgresql+psycopg://commerce_app:${COMMERCE_APP_DB_PASSWORD:-commerce_app_dev}@postgres:5432/commerce
+      COMMERCE_MIGRATION_DATABASE_URL: postgresql+psycopg://commerce_migrator:${COMMERCE_MIGRATOR_DB_PASSWORD:-commerce_migrator_dev}@postgres:5432/commerce
+      RECEIVER_DATABASE_URL: postgresql+psycopg://receiver_app:${RECEIVER_APP_DB_PASSWORD:-receiver_app_dev}@postgres:5432/relaypay
     command:
       - sh
       - -ec
@@ -131,7 +135,10 @@ services:
       context: .
       dockerfile: Dockerfile.python
     command: ["uvicorn", "apps.api.asgi:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      FORWARDED_ALLOW_IPS: ""
+      RELAYPAY_DATABASE_URL: postgresql+psycopg://relaypay_app:${RELAYPAY_APP_DB_PASSWORD:-relaypay_app_dev}@postgres:5432/relaypay
     ports:
       - "${API_HOST_PORT:-8000}:8000"
     depends_on:
@@ -164,7 +171,9 @@ services:
       context: .
       dockerfile: Dockerfile.python
     command: ["uvicorn", "apps.provider.asgi:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      PROVIDER_DATABASE_URL: postgresql+psycopg://provider_app:${PROVIDER_APP_DB_PASSWORD:-provider_app_dev}@postgres:5432/provider
     ports:
       - "8001:8001"
     depends_on:
@@ -183,7 +192,9 @@ services:
       context: .
       dockerfile: Dockerfile.python
     command: ["uvicorn", "apps.receiver.asgi:app", "--host", "0.0.0.0", "--port", "8002", "--no-access-log"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      RECEIVER_DATABASE_URL: postgresql+psycopg://receiver_app:${RECEIVER_APP_DB_PASSWORD:-receiver_app_dev}@postgres:5432/relaypay
     ports:
       - "8002:8002"
     depends_on:
@@ -202,7 +213,9 @@ services:
       context: .
       dockerfile: Dockerfile.python
     command: ["uvicorn", "apps.bank.asgi:app", "--host", "0.0.0.0", "--port", "8003", "--no-access-log"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      BANK_DATABASE_URL: postgresql+psycopg://bank_app:${BANK_APP_DB_PASSWORD:-bank_app_dev}@postgres:5432/bank
     ports:
       - "8003:8003"
     depends_on:
@@ -221,7 +234,9 @@ services:
       context: .
       dockerfile: Dockerfile.python
     command: ["uvicorn", "apps.commerce.asgi:app", "--host", "0.0.0.0", "--port", "8004", "--no-access-log"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      COMMERCE_DATABASE_URL: postgresql+psycopg://commerce_app:${COMMERCE_APP_DB_PASSWORD:-commerce_app_dev}@postgres:5432/commerce
     ports:
       - "8004:8004"
     depends_on:
@@ -288,7 +303,10 @@ services:
       context: .
       dockerfile: Dockerfile.python
     command: ["python", "-m", "apps.worker.poller"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      RELAYPAY_DATABASE_URL: postgresql+psycopg://relaypay_app:${RELAYPAY_APP_DB_PASSWORD:-relaypay_app_dev}@postgres:5432/relaypay
+      COMMERCE_DATABASE_URL: postgresql+psycopg://commerce_app:${COMMERCE_APP_DB_PASSWORD:-commerce_app_dev}@postgres:5432/commerce
     depends_on:
       migrate:
         condition: service_completed_successfully

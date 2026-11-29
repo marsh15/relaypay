@@ -183,8 +183,9 @@ external model APIs, and only when vendor keys are set. See
 
 Caddy exposes the console, `/api/*`, `/health/*`, and `/webhooks/relaypay`. The production
 overlay removes direct host bindings for PostgreSQL, Redpanda, the API, the console, and the
-simulators. Development publishes these ports on the host. See the
-[observability exposure limits](limitations.md#security-and-exposure) for the console proxy.
+simulators. Caddy handles console sign-in on the private ingress network. The console proxies
+selected operator routes and the API's metrics listener stays internal in production.
+Development publishes service ports on the host.
 
 The simulators (provider, bank, dispute, recovery, merchant-site) have no authentication on their
 business endpoints and rely on network isolation; only their `/control/*` endpoints require a

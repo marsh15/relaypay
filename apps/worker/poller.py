@@ -6,8 +6,10 @@ restarts and reclaims. There is no broker — one process owns the whole
 schedule below, time-gated at the cadences the platform was shipped with.
 """
 
+import json
 import logging
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import httpx
@@ -223,9 +225,10 @@ def _import_daily_statements(factory: sessionmaker[Session], settings: Settings)
         return 0
     base_url = settings.PROVIDER_BASE_URL.rstrip("/")
 
-    def fetch(source_reference: str, start: datetime, end: datetime) -> bytes:
-        response = httpx.post(
-            f"{base_url}/control/statements",
+    def fetch(source_reference: str, start: datetime, end: datetime) -> Iterator[dict[str, object]]:
+        with httpx.stream(
+            "POST",
+            f"{base_url}/control/statements/stream",
             headers={"X-Provider-Control": settings.PROVIDER_CONTROL_SECRET.get_secret_value()},
             json={
                 "accountId": settings.PROVIDER_ACCOUNT_ID,
@@ -234,9 +237,13 @@ def _import_daily_statements(factory: sessionmaker[Session], settings: Settings)
                 "periodEnd": end.isoformat(),
             },
             timeout=30.0,
-        )
-        response.raise_for_status()
-        return bytes(response.content)
+        ) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                item = json.loads(line)
+                if not isinstance(item, dict):
+                    raise ValueError("Provider statement row must be an object")
+                yield item
 
     return run_daily_statement_import(factory, fetch=fetch)
 

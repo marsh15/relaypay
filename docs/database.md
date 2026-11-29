@@ -13,8 +13,8 @@ of an empty data volume. It does not run again.
 
 | Database | Migrator role | App role | Alembic tree | Head revision |
 | --- | --- | --- | --- | --- |
-| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0017_merchant_risk_review` |
-| `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0003_slow_fault` |
+| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0036_statement_key_index` |
+| `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0008_statement_period_index` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
 | `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0001_commerce` |
 | `relaypay`, schema `receiver` | `receiver_app` (owner) | `receiver_app` | `migrations/receiver` | `0001_receiver` |
@@ -25,8 +25,9 @@ of an empty data volume. It does not run again.
   its `alembic_version` table lives in that schema. There is no separate receiver migrator.
 - App roles have no DDL and no `TRUNCATE`. Row immutability is enforced by triggers, not by
   revoking `UPDATE`/`DELETE` (see [Immutability](#immutability)).
-- Every Python container receives every database URL, including the migrator URLs. The role
-  separation is a database property, not a per-container one.
+- The one-shot migration and seed container receives the database owner URLs for the four
+  databases. The API and simulators receive only the app connection they use. The poller uses
+  the RelayPay and commerce app connections. The receiver uses its own schema owner.
 
 The `relaypay` revision chain is linear: `0001_foundation`, `0002_payments`, `0003_events`,
 `0004_delivery`, `0005_scenarios`, `0006_identity_environments`, `0007_reconciliation`,

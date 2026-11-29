@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Cookie, Depends, FastAPI, Header, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -233,7 +234,8 @@ def create_app(
         }:
             principal = getattr(request.state, "principal", None)
             try:
-                record_request(
+                await run_in_threadpool(
+                    record_request,
                     session_factory,
                     request_id=request_id,
                     organisation_id=principal.organisation_id if principal else None,
@@ -345,14 +347,8 @@ def create_app(
 
     @app.post("/api/session/login", response_model=SessionResponse)
     def login(payload: LoginRequest, request: Request, response: Response) -> SessionResponse:
-        # Behind the console proxy / Caddy every browser shares the proxy's
-        # client address, which would give all users one shared login budget;
-        # prefer the ingress-supplied forwarded chain when present.
-        forwarded = request.headers.get("x-forwarded-for", "")
-        client_host = (forwarded.split(",")[0].strip() if forwarded.strip() else None) or (
-            request.client.host if request.client else "unknown"
-        )
-        request.app.state.login_limiter.check(client_host)
+        # Uvicorn resolves forwarded addresses only for configured, trusted peers.
+        request.app.state.login_limiter.check(request.client.host if request.client else "unknown")
         with session_factory() as session, session.begin():
             issued = issue_session(
                 session,

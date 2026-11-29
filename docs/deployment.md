@@ -19,7 +19,9 @@ values. The overlay (`compose.production.yaml`) requires every database password
 (`${VAR:?}`), sets `APP_ENV=production` (HTTPS-only `PUBLIC_BASE_URL`, `Secure` session cookies,
 rejection of development secrets), removes the host port bindings of PostgreSQL, Redpanda, the API,
 the receiver, the console, and every simulator, and leaves Caddy as the only service published on all
-interfaces. Variable reference: [configuration](configuration.md).
+interfaces. The ingress network gives Caddy a fixed address for Uvicorn's forwarded-header trust.
+If the default subnet overlaps a network on your host, configure `CADDY_PROXY_SUBNET` and
+`CADDY_PROXY_IP` together. See the [configuration reference](configuration.md).
 
 `.dockerignore` excludes `.env` files at any depth (the `.env*.example` templates stay),
 `.dev.vars` files, private key and PKCS#12/PFX bundles, `.npmrc` and `.netrc`, and local
@@ -45,9 +47,10 @@ The stack runs `postgres`, `redpanda`, the one-shot `migrate`, `api`, `poller`, 
 `receiver`, and the six simulators (`provider`, `bank`, `commerce`, `dispute-network`,
 `recovery-network`, `merchant-site`), plus `caddy` under the `edge` profile. Caddy obtains and
 renews the certificate, redirects HTTP to HTTPS, serves HTTP/3, and routes `/api/*` and
-`/health/*` to the API, `/webhooks/relaypay` to the receiver, and everything else to the console.
-Caddy does not route directly to provider control routes or `/metrics`. Review the
-[observability exposure limits](limitations.md#security-and-exposure) before enabling the profile.
+`/health/*` to the API and `/webhooks/relaypay` to the receiver. The console login endpoint also
+goes directly through Caddy to the API so login throttling can use the trusted client address.
+Other console API calls go through the console's route allowlist. Provider control routes and
+the API's scrape endpoint stay internal.
 
 Verify `https://$CADDY_DOMAIN/health/live` and `/health/ready`, then bootstrap a private operator
 account. Production seeding initializes the simulator accounts. It disables the two reserved
