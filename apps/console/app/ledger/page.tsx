@@ -50,7 +50,6 @@ export default async function LedgerWorkspace({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Immutable double-entry ledger</p>
             <h1>Ledger journals</h1>
             <p>Read-only journals. Open one to see every posting and its debit and credit totals.</p>
           </div>
@@ -70,7 +69,6 @@ export default async function LedgerWorkspace({
         <section className="resource-panel" aria-labelledby="journals-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Posted journals</p>
               <h2 id="journals-title">Journals</h2>
             </div>
             <span className="record-count">{page.data.length} journals on this page</span>

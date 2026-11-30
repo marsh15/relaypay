@@ -14,8 +14,7 @@ export default async function LabPage() {
       <main id="main-content" className="page page-lab">
         <header className="page-header">
           <div>
-            <p className="eyebrow">Synthetic failure laboratory</p>
-            <h1>Prove what survives an ambiguous response</h1>
+            <h1>Scenario Lab</h1>
           </div>
           <p>
             Run a deterministic provider fault, then inspect the immutable operation, ledger,

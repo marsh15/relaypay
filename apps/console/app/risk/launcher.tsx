@@ -55,8 +55,8 @@ export function RiskReviewLauncher({
     <section className="resource-panel" aria-labelledby="risk-launcher-title">
       <div className="resource-heading">
         <div>
-          <p className="section-kicker">Synthetic sites only</p>
           <h2 id="risk-launcher-title">Start a review</h2>
+          <p className="resource-note">Synthetic sites only</p>
         </div>
       </div>
       <div className="settlement-ask">

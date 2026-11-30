@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
+import { StateBadge } from "@/components/evidence/shared";
 import { backendFetch, getSession } from "@/lib/server-api";
 import { RiskReviewLauncher } from "./launcher";
 
@@ -40,7 +41,6 @@ export default async function RiskPage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Immutable onboarding evidence</p>
             <h1>Merchant risk review</h1>
             <p>
               Deterministic checks, model claim findings with exact citations, and hard-stop
@@ -67,8 +67,8 @@ export default async function RiskPage({
         <section className="resource-panel" aria-labelledby="risk-queue-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Newest first</p>
               <h2 id="risk-queue-title">Reviews</h2>
+              <p className="resource-note">Newest first</p>
             </div>
             <span className="record-count">{reviews.length} reviews</span>
           </div>
@@ -97,7 +97,9 @@ export default async function RiskPage({
                         </Link>
                       </td>
                       <td>{item.siteRef.replaceAll("_", " ").toLowerCase()}</td>
-                      <td>{item.status.replaceAll("_", " ").toLowerCase()}</td>
+                      <td>
+                        <StateBadge state={item.status} />
+                      </td>
                       <td>{new Date(item.createdAt).toLocaleString()}</td>
                     </tr>
                   ))}

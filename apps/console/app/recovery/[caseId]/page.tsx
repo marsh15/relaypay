@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { StateBadge } from "@/components/evidence/shared";
 import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 import { RecoveryActions } from "./recovery-actions";
@@ -50,7 +51,6 @@ export default async function RecoveryCasePage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Terminal-safe recovery case</p>
             <h1>{item.id}</h1>
             <p>
               {item.classification.replaceAll("_", " ")} · {item.status.replaceAll("_", " ")} ·{" "}
@@ -74,7 +74,6 @@ export default async function RecoveryCasePage({
         <section className="resource-panel" aria-labelledby="scheduled-actions-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Immutable policy decisions</p>
               <h2 id="scheduled-actions-title">Scheduled actions</h2>
             </div>
           </div>
@@ -103,7 +102,9 @@ export default async function RecoveryCasePage({
                         {action.type.replaceAll("_", " ")}
                         {action.channel ? ` · ${action.channel}` : ""}
                       </td>
-                      <td>{action.status.replaceAll("_", " ")}</td>
+                      <td>
+                        <StateBadge state={action.status} />
+                      </td>
                       <td>{new Date(action.scheduledFor).toLocaleString()}</td>
                       <td>{action.responseCode ?? "Not executed"}</td>
                     </tr>
@@ -116,7 +117,6 @@ export default async function RecoveryCasePage({
         <section className="resource-panel" aria-labelledby="recovery-evidence-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Digest-addressed authority</p>
               <h2 id="recovery-evidence-title">Case evidence</h2>
             </div>
           </div>

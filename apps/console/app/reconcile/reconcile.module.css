@@ -6,7 +6,7 @@
 .content {
   display: grid;
   gap: 1rem;
-  padding: 1.25rem;
+  padding: 0 0 1rem;
 }
 
 .content p {
@@ -24,8 +24,8 @@
 }
 
 .inputs label {
-  font-size: 0.875rem;
-  font-weight: 650;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .inputs input,
@@ -35,7 +35,7 @@
   min-height: 2.75rem;
   margin-bottom: 0.5rem;
   padding: 0.5rem;
-  border: 1px solid #8b8e93;
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius-control);
   color: var(--ink);
   background: var(--surface);

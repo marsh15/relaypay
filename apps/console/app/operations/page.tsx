@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { StateBadge } from "@/components/evidence/shared";
 import { backendFetch, getSession } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Operations workspace" };
@@ -25,6 +26,19 @@ const resources = [
   ["usage", "Usage"],
   ["operational-metrics", "Operational metrics"],
 ] as const;
+
+function columnLabel(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+const publicId = /^[a-z]{2,5}_[0-9a-f]{16,}$/;
+
+function Cell({ column, value }: { column: string; value: unknown }) {
+  if (typeof value === "string" && publicId.test(value)) return <code>{value}</code>;
+  if (typeof value === "string" && /(^|[a-z])status$/i.test(column)) return <StateBadge state={value} />;
+  return <>{displayValue(value)}</>;
+}
 
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return "—";
@@ -71,7 +85,6 @@ export default async function OperationsWorkspace({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Tenant-scoped control plane</p>
             <h1>Operations workspace</h1>
             <p>Inspect synthetic payment state without exposing credentials or raw request bytes.</p>
           </div>
@@ -105,7 +118,6 @@ export default async function OperationsWorkspace({
           <section className="resource-panel" aria-labelledby="resource-title">
             <div className="resource-heading">
               <div>
-                <p className="section-kicker">Environment record stream</p>
                 <h2 id="resource-title">
                   {resources.find(([key]) => key === resource)?.[1]}
                 </h2>
@@ -128,11 +140,11 @@ export default async function OperationsWorkspace({
             {page.data.length > 0 ? (
               <div className="table-scroll" tabIndex={0} aria-label="Scrollable operational records">
                 <table className="operations-table">
-                  <thead><tr>{columns.map((column) => <th scope="col" key={column}>{column}</th>)}<th scope="col">Evidence</th></tr></thead>
+                  <thead><tr>{columns.map((column) => <th scope="col" key={column}>{columnLabel(column)}</th>)}<th scope="col">Evidence</th></tr></thead>
                   <tbody>
                     {page.data.map((item, index) => (
                       <tr key={String(item.id ?? index)}>
-                        {columns.map((column) => <td key={column}>{displayValue(item[column])}</td>)}
+                        {columns.map((column) => <td key={column}><Cell column={column} value={item[column]} /></td>)}
                         <td><SafeJson value={item} /></td>
                       </tr>
                     ))}

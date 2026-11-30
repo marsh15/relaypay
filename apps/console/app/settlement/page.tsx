@@ -74,7 +74,6 @@ export default async function SettlementPage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Deterministic answers, cited records</p>
             <h1>Settlement intelligence</h1>
             <p>
               Ask one of four supported questions; every number comes from fixed
@@ -101,7 +100,6 @@ export default async function SettlementPage({
         <section className="resource-panel" aria-labelledby="settlement-policy-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Immutable, versioned</p>
               <h2 id="settlement-policy-title">Settlement policy</h2>
             </div>
           </div>
@@ -121,8 +119,8 @@ export default async function SettlementPage({
         <section className="resource-panel" aria-labelledby="settlement-forecast-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Pre-cutoff snapshots</p>
               <h2 id="settlement-forecast-title">Forecasts</h2>
+              <p className="resource-note">One snapshot per business date, taken before cutoff</p>
             </div>
             <span className="record-count">{forecasts.length} forecasts</span>
           </div>
@@ -161,7 +159,6 @@ export default async function SettlementPage({
         <section className="resource-panel" aria-labelledby="settlement-questions-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Idempotent, fully cited</p>
               <h2 id="settlement-questions-title">Questions</h2>
             </div>
             <span className="record-count">{questions.length} questions</span>

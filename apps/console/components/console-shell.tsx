@@ -2,55 +2,34 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import type { Session } from "@/lib/types";
 import { LogoutButton } from "./logout-button";
+import { PrimaryNav } from "./primary-nav";
+import { RecordJump } from "./record-jump";
 
 export function ConsoleShell({ session, children }: { session: Session; children: ReactNode }) {
   return (
     <div className="console-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
+      <header className="binding">
+        <div className="binding-head">
           <Link className="compact-wordmark" href="/lab" aria-label="RelayPay Scenario Lab">
+            <svg className="wordmark-mark" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5.5h16M4 18.5h16" />
+              <path d="M4 9h9.5a3.5 3.5 0 0 1 0 7H4" />
+            </svg>
             RelayPay
           </Link>
-          <nav aria-label="Primary navigation">
-            <Link className="nav-link" href="/settlement">
-              Settlement
-            </Link>
-            <Link className="nav-link" href="/reconcile">
-              Reconcile
-            </Link>
-            <Link className="nav-link" href="/payments">
-              Payments
-            </Link>
-            <Link className="nav-link" href="/ledger">
-              Ledger
-            </Link>
-            <Link className="nav-link" href="/risk">
-              Risk
-            </Link>
-            <Link className="nav-link" href="/recovery">
-              Recovery
-            </Link>
-            <Link className="nav-link" href="/disputes">
-              Disputes
-            </Link>
-            <Link className="nav-link" href="/agents">
-              Agents
-            </Link>
-            <Link className="nav-link" href="/operations">
-              Operations
-            </Link>
-            <Link className="nav-link" href="/lab">
-              Scenario Lab
-            </Link>
-          </nav>
-          <div className="account-cluster">
-            <span className="environment-badge">Synthetic sandbox</span>
-            <span className="organisation-badge">{session.organisationId}</span>
+        </div>
+        <PrimaryNav>
+          <RecordJump />
+          <div className="binding-foot">
+            <p className="sandbox-note">Synthetic sandbox · INR test values</p>
+            <p className="organisation-badge" title={session.organisationId}>
+              {session.organisationId}
+            </p>
             <LogoutButton csrfToken={session.csrfToken} />
           </div>
-        </div>
+        </PrimaryNav>
       </header>
-      {children}
+      <div className="console-body">{children}</div>
     </div>
   );
 }

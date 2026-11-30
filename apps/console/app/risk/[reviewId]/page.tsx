@@ -76,7 +76,6 @@ export default async function RiskReviewPage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Immutable risk evidence</p>
             <h1>{item.siteRef.replaceAll("_", " ").toLowerCase()}</h1>
             <p>
               {item.status.replaceAll("_", " ").toLowerCase()} · score version{" "}
@@ -88,7 +87,6 @@ export default async function RiskReviewPage({
           <section className="resource-panel" aria-labelledby="risk-score-title">
             <div className="resource-heading">
               <div>
-                <p className="section-kicker">Versioned, reproducible</p>
                 <h2 id="risk-score-title">Score breakdown</h2>
               </div>
             </div>
@@ -102,7 +100,7 @@ export default async function RiskReviewPage({
                     <th scope="col">Category</th>
                     <th scope="col">Pricing</th>
                     <th scope="col">Claims</th>
-                    <th scope="col">Total risk</th>
+                    <th scope="col" className="numeric">Total risk</th>
                     <th scope="col">Severity</th>
                     <th scope="col">Confidence</th>
                     <th scope="col">Hard stop</th>
@@ -117,10 +115,10 @@ export default async function RiskReviewPage({
                       <td>{version.category}/30</td>
                       <td>{version.pricing}/15</td>
                       <td>{version.claims}/15</td>
-                      <td>{version.totalScore}/100</td>
-                      <td>{version.severity}</td>
+                      <td className="numeric">{version.totalScore}/100</td>
+                      <td className={`severity severity-${version.severity.toLowerCase()}`}>{version.severity}</td>
                       <td>{version.confidence}</td>
-                      <td>{version.hardStop ? "yes" : "no"}</td>
+                      <td className={version.hardStop ? "severity severity-critical" : undefined}>{version.hardStop ? "yes" : "no"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -134,8 +132,8 @@ export default async function RiskReviewPage({
         <section className="resource-panel" aria-labelledby="risk-findings-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Deterministic checks and cited model findings</p>
               <h2 id="risk-findings-title">Findings</h2>
+              <p className="resource-note">Deterministic checks and cited model findings</p>
             </div>
             <span className="record-count">{item.findings.length} findings</span>
           </div>
@@ -155,7 +153,7 @@ export default async function RiskReviewPage({
                   <tr key={finding.id}>
                     <td>{finding.checkKey}</td>
                     <td>{finding.classification.replaceAll("_", " ").toLowerCase()}</td>
-                    <td>{finding.severity}</td>
+                    <td className={`severity severity-${finding.severity.toLowerCase()}`}>{finding.severity}</td>
                     <td>{finding.confidence}</td>
                     <td>{finding.quote ?? finding.detail}</td>
                   </tr>
@@ -168,8 +166,8 @@ export default async function RiskReviewPage({
           <section className="resource-panel" aria-labelledby="risk-escalation-title">
             <div className="resource-heading">
               <div>
-                <p className="section-kicker">Hard stop or severity escalation</p>
                 <h2 id="risk-escalation-title">Escalation</h2>
+                <p className="resource-note">Hard stop or severity escalation</p>
               </div>
             </div>
             <p>

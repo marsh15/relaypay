@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { Money } from "@/components/evidence/shared";
+import { CheckMark, Money } from "@/components/evidence/shared";
 import { SafeJson } from "@/components/evidence/safe-json";
 import { consoleLoginPath } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
@@ -62,7 +62,6 @@ export default async function JournalPostings({
             <Link className="back-link" href={`/ledger?environment=${encodeURIComponent(environment.id)}`}>
               ← Ledger journals
             </Link>
-            <p className="eyebrow">Journal postings</p>
             <h1>{journal.journalType.replaceAll("_", " ").toLowerCase()} journal</h1>
           </div>
           <dl>
@@ -82,8 +81,8 @@ export default async function JournalPostings({
             <h2 id="postings-title">Postings</h2>
             <p>Every posting for this journal, with its debit and credit totals.</p>
           </header>
-          <div className="invariant-banner" role="status">
-            <span aria-hidden="true">{journal.balanced ? "✓" : "!"}</span>
+          <div className={`invariant-banner ${journal.balanced ? "" : "invariant-query"}`} role="status">
+            <CheckMark ok={journal.balanced} />
             <strong>{journal.balanced ? "Debits equal credits" : "Journal requires inspection"}</strong>
             <span>
               <Money paise={journal.debitTotal} /> debit · <Money paise={journal.creditTotal} /> credit

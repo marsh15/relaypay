@@ -1,0 +1,75 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+Primary: payment operators working a synthetic RelayPay tenant. They investigate payment intents,
+follow a capture through provider evidence, ledger journals and merchant webhooks, work recovery
+cases, reconciliation mismatches, disputes and merchant risk reviews, and ask settlement questions.
+They work at a desk for long sessions and need density, trustworthy numbers and fast traversal
+between linked records.
+
+Secondary: engineers and hiring reviewers evaluating the project in a short session. The console
+must make the system's rigor legible to them through the same operator surfaces, not through a
+separate marketing layer.
+
+## Product Purpose
+
+RelayPay is a synthetic, INR-only payment orchestration sandbox. It shows how a payment system
+recovers when a provider commits a capture and the response is lost: it records the send before
+calling the provider, recovers through a status lookup or verified webhook evidence, and
+finalizes payment, ledger and merchant event in one PostgreSQL transaction. The console is the
+operator surface over that evidence. Success means an operator can answer "what actually
+happened, and is the money right?" for any record without leaving the console.
+
+## Positioning
+
+Evidence-first: every state the console shows is backed by immutable, cited records (provider
+attempts, PSP inbox events, balanced journals, statement items, mismatch evidence versions).
+The console distinguishes provider facts, internal financial facts and operator annotations, and
+never presents an annotation as financial truth.
+
+## Operating Context
+
+Routes: Scenario Lab (lost-response proof), Payments and payment evidence, Ledger journals,
+Operations workspace (merchant accounts, settlements, beneficiaries, payouts, connectors,
+webhooks, dead letters, reconciliation, API keys, audit logs, usage, metrics), Reconcile (offline
+seller CSV), Recovery cases, Merchant risk reviews, Settlement questions and forecasts,
+Disputes (maker-checker), Agent runs. Records are scoped by organisation and environment
+(TEST and LIVE_LIKE). Session login with CSRF; a Next.js backend proxy to the FastAPI API.
+
+## Capabilities and Constraints
+
+- Domain terms in CONTEXT.md are binding (Statement Import, Mismatch, Acknowledgement,
+  Resolution, Pending/Available Payable, Settlement Run, and so on).
+- Synthetic data only; the UI must keep saying so without shouting.
+- Amounts are INR minor units; identifiers are public prefixed IDs (pi_, jrn_, rsk_ ...).
+- Strict CSP: self-hosted fonts and assets only, no external hosts.
+- Existing Playwright and axe journeys define functional contracts (labels, roles, flows).
+
+## Brand Commitments
+
+The name "RelayPay" and the product terminology are binding. The previous visual identity
+(logo mark, palette, typography) is explicitly replaceable.
+
+## Evidence on Hand
+
+Seeded tenants (Northstar, and a second tenant), deterministic simulators, the lost-response
+scenario, reconciliation and merchant-balance demos. No real customers, testimonials or metrics
+exist and none may be invented.
+
+## Product Principles
+
+1. Facts before narrative: show the evidence, then the interpretation.
+2. Every number is traceable to the record that produced it.
+3. Ambiguity is a first-class state, never hidden behind success or failure.
+4. Operators move between linked records without losing context.
+
+## Accessibility & Inclusion
+
+WCAG 2.2 AA; the existing axe checks in the Playwright journeys must keep passing.

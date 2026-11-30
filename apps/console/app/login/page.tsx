@@ -16,8 +16,11 @@ export default async function LoginPage({
   return (
     <main id="main-content" className="login-shell">
       <section className="login-intro" aria-labelledby="product-name">
-        <p className="eyebrow">Payment orchestration, under inspection</p>
         <h1 id="product-name" className="wordmark">
+          <svg className="wordmark-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5.5h16M4 18.5h16" />
+            <path d="M4 9h9.5a3.5 3.5 0 0 1 0 7H4" />
+          </svg>
           RelayPay
         </h1>
         <p className="claim">
@@ -31,7 +34,6 @@ export default async function LoginPage({
       </section>
       <section className="login-panel" aria-labelledby="login-title">
         <div>
-          <p className="section-kicker">Forensic console</p>
           <h2 id="login-title">Sign in to inspect a demo tenant</h2>
           <p className="supporting-copy">
             Use one of the seeded administrator identities from the project quickstart.

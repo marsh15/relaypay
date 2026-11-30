@@ -53,8 +53,8 @@ export function SettlementAsk({
     <section className="resource-panel" aria-labelledby="settlement-ask-title">
       <div className="resource-heading">
         <div>
-          <p className="section-kicker">Four supported intents</p>
           <h2 id="settlement-ask-title">Ask the settlement agent</h2>
+          <p className="resource-note">Four supported intents</p>
         </div>
       </div>
       <div className="settlement-ask">

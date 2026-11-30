@@ -1,5 +1,5 @@
 import type { Evidence } from "@/lib/evidence-types";
-import { EvidenceSection } from "./shared";
+import { CheckMark, EvidenceSection } from "./shared";
 
 export function IdempotencySection({ evidence }: { evidence: Evidence }) {
   const captureRecords = evidence.idempotency.filter(
@@ -16,8 +16,8 @@ export function IdempotencySection({ evidence }: { evidence: Evidence }) {
       title="Idempotency attachments"
       intro="Redacted key hints and route-aware fingerprints bound to canonical terminal bytes."
     >
-      <div className="invariant-banner">
-        {identical ? <span aria-hidden="true">✓</span> : null}
+      <div className={`invariant-banner ${identical ? "" : "invariant-query"}`}>
+        <CheckMark ok={identical} />
         <strong>
           {comparable
             ? `Capture terminal response digests are ${identical ? "byte-identical" : "different"}.`

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
+import { StateBadge } from "@/components/evidence/shared";
 import { backendFetch, getSession } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Subscription recovery" };
@@ -40,7 +41,6 @@ export default async function RecoveryPage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Consent-bound revenue operations</p>
             <h1>Subscription recovery</h1>
             <p>
               Inspect bounded retries, synthetic messages, ambiguous outcomes, and terminal stops.
@@ -63,8 +63,8 @@ export default async function RecoveryPage({
         <section className="resource-panel" aria-labelledby="recovery-queue-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Earliest expiry first</p>
               <h2 id="recovery-queue-title">Recovery cases</h2>
+              <p className="resource-note">Earliest expiry first</p>
             </div>
             <span className="record-count">{cases.length} cases</span>
           </div>
@@ -94,7 +94,9 @@ export default async function RecoveryPage({
                         </Link>
                       </td>
                       <td>{item.classification.replaceAll("_", " ")}</td>
-                      <td>{item.status.replaceAll("_", " ")}</td>
+                      <td>
+                        <StateBadge state={item.status} />
+                      </td>
                       <td>
                         {item.paymentRetryCount} retries · {item.messageCount} messages
                       </td>

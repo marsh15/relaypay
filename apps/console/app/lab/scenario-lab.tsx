@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CheckMark } from "@/components/evidence/shared";
 import type { ApiError, ScenarioResult } from "@/lib/types";
 
 const expectedAssertions = [
@@ -55,11 +56,7 @@ export function ScenarioLab({ csrfToken }: { csrfToken: string }) {
   return (
     <div className="lab-grid">
       <section className="scenario-panel" aria-labelledby="scenario-title">
-        <div className="scenario-index" aria-hidden="true">
-          01
-        </div>
         <div>
-          <p className="section-kicker">Primary proof</p>
           <h2 id="scenario-title">Lost capture response</h2>
           <p>
             The provider commits one capture, then RelayPay receives no usable response. Recovery
@@ -89,11 +86,12 @@ export function ScenarioLab({ csrfToken }: { csrfToken: string }) {
       <section className="proof-panel" aria-labelledby="proof-title" aria-busy={pending}>
         <div className="proof-heading">
           <div>
-            <p className="section-kicker">Observed evidence</p>
             <h2 id="proof-title">Run proof</h2>
           </div>
-          <span className={`state-badge state-${result?.status.toLowerCase() ?? "idle"}`}>
-            <span aria-hidden="true">{result?.status === "SUCCEEDED" ? "✓" : "○"}</span>
+          <span
+            className={`state-badge state-${result?.status.toLowerCase() ?? "idle"} tone-${result?.status === "SUCCEEDED" ? "ink" : "pencil"}`}
+          >
+            <span className="state-mark" aria-hidden="true" />
             {pending ? "In progress" : result?.status.replaceAll("_", " ") ?? "Ready"}
           </span>
         </div>
@@ -105,7 +103,6 @@ export function ScenarioLab({ csrfToken }: { csrfToken: string }) {
         ) : null}
         {!result && !pending ? (
           <div className="proof-empty">
-            <span aria-hidden="true">↳</span>
             <p>Run the scenario to populate the causal timeline and invariant assertions.</p>
           </div>
         ) : null}
@@ -134,7 +131,7 @@ function ScenarioProof({ result }: { result: ScenarioResult }) {
         {result.steps.map((step) => (
           <li key={step.key}>
             <span className="step-marker" aria-hidden="true">
-              ✓
+              <CheckMark ok />
             </span>
             <span>{step.label}</span>
           </li>
@@ -146,7 +143,7 @@ function ScenarioProof({ result }: { result: ScenarioResult }) {
           return (
             <div className={`assertion-row ${matches ? "" : "assertion-mismatch"}`} key={key}>
               <span className="assertion-icon" aria-hidden="true">
-                {matches ? "✓" : "!"}
+                <CheckMark ok={matches} />
               </span>
               <span>{label}</span>
               <code>{String(result.assertions[key])}</code>

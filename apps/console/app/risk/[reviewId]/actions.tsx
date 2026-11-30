@@ -56,8 +56,8 @@ export function RiskActions({
     <section className="resource-panel" aria-labelledby="risk-actions-title">
       <div className="resource-heading">
         <div>
-          <p className="section-kicker">Annotate and disposition only</p>
           <h2 id="risk-actions-title">Reviewer actions</h2>
+          <p className="resource-note">Annotate and disposition only</p>
         </div>
       </div>
       <div className="settlement-ask">

@@ -1,5 +1,5 @@
 import type { Evidence } from "@/lib/evidence-types";
-import { EvidenceSection, Money } from "./shared";
+import { CheckMark, EvidenceSection, Money } from "./shared";
 
 export function LedgerSection({ evidence }: { evidence: Evidence }) {
   const debits = evidence.ledger.postings
@@ -16,8 +16,8 @@ export function LedgerSection({ evidence }: { evidence: Evidence }) {
     >
       {evidence.ledger.journals.length ? (
         <>
-          <div className="invariant-banner">
-            <span aria-hidden="true">{debits === credits ? "✓" : "!"}</span>
+          <div className={`invariant-banner ${debits === credits ? "" : "invariant-query"}`}>
+            <CheckMark ok={debits === credits} />
             <strong>{debits === credits ? "Debits equal credits" : "Ledger requires inspection"}</strong>
             <span>
               <Money paise={debits} /> debit · <Money paise={credits} /> credit

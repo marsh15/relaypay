@@ -66,7 +66,6 @@ export default async function PaymentsWorkspace({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Tenant-scoped payment intents</p>
             <h1>Payments</h1>
             <p>Read-only list of synthetic payment intents. Open one for its full evidence trail.</p>
           </div>
@@ -86,8 +85,7 @@ export default async function PaymentsWorkspace({
         <section className="resource-panel" aria-labelledby="payments-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Payment intents</p>
-              <h2 id="payments-title">Payments</h2>
+              <h2 id="payments-title">Payment intents</h2>
             </div>
             <form className="environment-picker" method="get" aria-label="Filter payments by status">
               {environment ? <input type="hidden" name="environment" value={environment.id} /> : null}

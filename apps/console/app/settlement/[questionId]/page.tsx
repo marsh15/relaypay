@@ -58,7 +58,6 @@ export default async function SettlementQuestionPage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
-            <p className="eyebrow">Deterministic settlement answer</p>
             <h1>{item.question}</h1>
             <p>
               {item.intent.replaceAll("_", " ")} · {item.status.replaceAll("_", " ").toLowerCase()}{" "}
@@ -71,8 +70,8 @@ export default async function SettlementQuestionPage({
             <section className="resource-panel" aria-labelledby="answer-narrative-title">
               <div className="resource-heading">
                 <div>
-                  <p className="section-kicker">Validated against the deterministic result</p>
                   <h2 id="answer-narrative-title">Narrative</h2>
+                  <p className="resource-note">Validated against the deterministic result</p>
                 </div>
               </div>
               <p>{answer.narrative}</p>
@@ -81,7 +80,6 @@ export default async function SettlementQuestionPage({
               <section className="resource-panel" aria-labelledby="answer-clarify-title">
                 <div className="resource-heading">
                   <div>
-                    <p className="section-kicker">Typed clarification</p>
                     <h2 id="answer-clarify-title">Rephrase the question</h2>
                   </div>
                 </div>
@@ -97,8 +95,8 @@ export default async function SettlementQuestionPage({
               <section className="resource-panel" aria-labelledby="answer-numbers-title">
                 <div className="resource-heading">
                   <div>
-                    <p className="section-kicker">Paise and counts</p>
                     <h2 id="answer-numbers-title">Numbers</h2>
+                    <p className="resource-note">Amounts in paise; counts as recorded</p>
                   </div>
                 </div>
                 <div className="table-scroll" tabIndex={0} aria-label="Answer numbers">
@@ -125,7 +123,6 @@ export default async function SettlementQuestionPage({
               <section className="resource-panel" aria-labelledby="answer-steps-title">
                 <div className="resource-heading">
                   <div>
-                    <p className="section-kicker">Reproducible</p>
                     <h2 id="answer-steps-title">Calculation steps</h2>
                   </div>
                 </div>
@@ -140,7 +137,6 @@ export default async function SettlementQuestionPage({
               <section className="resource-panel" aria-labelledby="answer-citations-title">
                 <div className="resource-heading">
                   <div>
-                    <p className="section-kicker">recordType · recordId · fieldPaths · digest</p>
                     <h2 id="answer-citations-title">Citations</h2>
                   </div>
                   <span className="record-count">{answer.citations.length} citations</span>
@@ -174,7 +170,6 @@ export default async function SettlementQuestionPage({
           <section className="resource-panel" aria-labelledby="answer-pending-title">
             <div className="resource-heading">
               <div>
-                <p className="section-kicker">Not yet finalized</p>
                 <h2 id="answer-pending-title">No answer recorded</h2>
               </div>
             </div>
@@ -184,7 +179,6 @@ export default async function SettlementQuestionPage({
         <section className="resource-panel" aria-labelledby="answer-evidence-title">
           <div className="resource-heading">
             <div>
-              <p className="section-kicker">Immutable classification evidence</p>
               <h2 id="answer-evidence-title">Classification</h2>
             </div>
           </div>

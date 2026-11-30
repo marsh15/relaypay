@@ -16,8 +16,8 @@ export function DeliverySection({ evidence, csrfToken }: { evidence: Evidence; c
             <article className="event-card" key={event.id}>
               <header>
                 <div>
-                  <p className="section-kicker">{event.type}</p>
                   <h3>{event.id}</h3>
+                  <p className="resource-note">{event.type}</p>
                 </div>
                 <span className="immutability-label">Immutable bytes</span>
               </header>

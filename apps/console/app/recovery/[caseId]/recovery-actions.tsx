@@ -61,8 +61,8 @@ export function RecoveryActions({
     <section className="resource-panel" aria-labelledby="recovery-actions-title">
       <div className="resource-heading">
         <div>
-          <p className="section-kicker">Policy and consent controlled</p>
           <h2 id="recovery-actions-title">Next action</h2>
+          <p className="resource-note">Policy and consent controlled</p>
         </div>
       </div>
       <div className="dispute-actions">

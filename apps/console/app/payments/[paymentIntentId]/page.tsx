@@ -39,10 +39,9 @@ export default async function PaymentEvidencePage({
       <main id="main-content" className="page page-evidence">
         <header className="evidence-page-header">
           <div>
-            <Link className="back-link" href="/lab">
-              ← Scenario Lab
+            <Link className="back-link" href="/payments">
+              ← Payments
             </Link>
-            <p className="eyebrow">Payment evidence</p>
             <h1>Trace the committed proof</h1>
           </div>
           <dl>

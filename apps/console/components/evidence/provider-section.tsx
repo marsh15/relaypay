@@ -19,8 +19,8 @@ export function ProviderSection({ evidence, csrfToken }: { evidence: Evidence; c
             <article className="operation-card" key={operation.id}>
               <header>
                 <div>
-                  <p className="section-kicker">{operation.kind}</p>
                   <h3>{operation.id}</h3>
+                  <p className="resource-note">{operation.kind}</p>
                 </div>
                 <StateBadge state={operation.status} />
               </header>
@@ -50,7 +50,15 @@ export function ProviderSection({ evidence, csrfToken }: { evidence: Evidence; c
                   {attempts.map((attempt) => (
                     <li key={`${attempt.operationId}-${attempt.sequence}`}>
                       <span>{attempt.kind}</span>
-                      <strong>{attempt.classification ?? attempt.state}</strong>
+                      <strong
+                        className={
+                          /AMBIGUOUS|PENDING|UNKNOWN/.test(attempt.classification ?? attempt.state)
+                            ? "pencilled"
+                            : undefined
+                        }
+                      >
+                        {attempt.classification ?? attempt.state}
+                      </strong>
                       <code>{attempt.responseSha256 ?? attempt.safeErrorCode ?? "No response bytes"}</code>
                     </li>
                   ))}
