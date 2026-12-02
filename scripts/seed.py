@@ -269,7 +269,12 @@ def _ensure_current_webhook_endpoint_version(
             )
         except ValueError:
             current = False
-    if current and latest is not None and latest.subscribed_event_types == subscriptions:
+    if (
+        current
+        and latest is not None
+        and latest.url == expected_url
+        and latest.subscribed_event_types == subscriptions
+    ):
         return
 
     activated_at = datetime.now(UTC)
@@ -282,7 +287,7 @@ def _ensure_current_webhook_endpoint_version(
             environment_id=environment.id,
             webhook_endpoint_id=endpoint.id,
             version=1 if latest is None else latest.version + 1,
-            url=expected_url if latest is None else latest.url,
+            url=expected_url,
             encrypted_secret=encrypt_webhook_secret(expected_secret, encryption_key),
             subscribed_event_types=subscriptions,
             active_from=activated_at,

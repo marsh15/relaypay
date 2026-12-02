@@ -19,6 +19,17 @@ The default runtime uses local counterparties and deterministic workflow adapter
 [Development and testing](#development-and-testing) · [Deployment](#deployment) ·
 [Repository layout](#repository-layout)
 
+## Lost-response walkthrough
+
+The Scenario Lab shows the provider lookup, single capture, balanced journal, and acknowledged
+merchant webhook from one run.
+
+![Scenario Lab showing the seven verified checks for a recovered capture](docs/evidence/assets/console-scenario-lab.png)
+
+The payment record ties the lifecycle to the two capture keys and their matching response digests.
+
+![Payment evidence showing the recovered capture and matching response digests](docs/evidence/assets/console-payment-evidence.png)
+
 ## Quick start
 
 Install Docker with Compose v2, then run the following from the repository root.
@@ -144,6 +155,7 @@ addresses, export the matching Alembic migration URLs before `make migrate`.
 | `make lint format-check typecheck` | Ruff and strict mypy. |
 | `make api-contract sdk-drift sdk-example` | OpenAPI compatibility, generated Python client drift, and webhook verification example. |
 | `make test`, `make core-spec`, `make proof` | Python suite, core decision specifications, and property and contention tests. |
+| `make portfolio-demo` | One synthetic journey through payments, settlement, recovery, disputes, risk, and portfolio analytics. Requires the running Compose stack. |
 | `make evaluations` | Deterministic workflow evaluation fixtures. |
 | `make console-check`, `make console-e2e` | Console lint, types, build and audit, plus Playwright and axe journeys against the running stack. |
 | `make edge-check`, `make compose-check`, `make dependency-audit` | Worker tests and dry build, Compose validation, and committed dependency audits. |

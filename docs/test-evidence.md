@@ -35,6 +35,26 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 2, 2026 v2.0.0 release candidate
+
+All 17 migration upgrade scripts ran successfully against an isolated PostgreSQL 17.6 Compose
+database, including the M18 streamed reconciliation and stored-balance downgrade and re-upgrade
+checks. The console and edge dependency audits returned zero vulnerabilities after refreshing
+`cross-spawn` and the edge development stack’s `ws` dependency.
+
+All 11 Playwright checks passed locally against the production console build and the Compose
+API and poller. The browser recovered a lost capture response and observed one effect, one capture,
+one balanced journal, one event, one acknowledged webhook, and two keys with matching terminal bytes.
+The bundled demo receiver subscribed to all seven event types and kept the same endpoint versions
+when the seed was re-run with the same URL. [Scenario Lab capture](evidence/assets/console-scenario-lab.png) ·
+[Payment evidence capture](evidence/assets/console-payment-evidence.png)
+
+The [backend and proof run](https://github.com/marsh15/relaypay/actions/runs/46800510095) on
+`4c5273a` passed 894 release tests, 115 core decision specification tests, and 10 proof tests.
+It ran 20 chaos seeds with 1,000 operations each and reported zero invariant violations and
+zero harness failures. The release job stopped at the edge dependency audit, which the following
+[lockfile fix](https://github.com/marsh15/relaypay/commit/67938ea) resolved locally.
+
 ## November 26, 2026 local verification
 
 The local completion pass used a fresh PostgreSQL 17.11 instance and RelayPay's synthetic role
