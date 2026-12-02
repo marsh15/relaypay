@@ -35,7 +35,7 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
-## December 2, 2026 v2.0.0 release candidate
+## December 2, 2026 v2.0.0 release
 
 All 17 migration upgrade scripts ran successfully against an isolated PostgreSQL 17.6 Compose
 database, including the M18 streamed reconciliation and stored-balance downgrade and re-upgrade
@@ -49,11 +49,17 @@ The bundled demo receiver subscribed to all seven event types and kept the same 
 when the seed was re-run with the same URL. [Scenario Lab capture](evidence/assets/console-scenario-lab.png) ·
 [Payment evidence capture](evidence/assets/console-payment-evidence.png)
 
-The [backend and proof run](https://github.com/marsh15/relaypay/actions/runs/46800510095) on
-`4c5273a` passed 894 release tests, 115 core decision specification tests, and 10 proof tests.
-It ran 20 chaos seeds with 1,000 operations each and reported zero invariant violations and
-zero harness failures. The release job stopped at the edge dependency audit, which the following
-[lockfile fix](https://github.com/marsh15/relaypay/commit/67938ea) resolved locally.
+The [tagged v2.0.0 workflow](https://github.com/marsh15/relaypay/actions/runs/46852449309)
+passed the release, core specification, and proof gates at commit `8e5e06d`. It passed 894
+release tests, 115 core decision specifications, 10 proof tests, and 11 Playwright checks.
+The standard chaos sweep reported zero invariant violations and zero harness failures across 20
+seeds with 1,000 operations each. The workflow also passed the migration and contract checks,
+dependency audits, clean-stack Compose build, and observability evidence checks.
+
+Local `make check` passed with 903 Python tests and one Linux-only skip, and both npm audits
+reported zero vulnerabilities. The local `make portfolio-demo` completed the synthetic payments, settlement, recovery, disputes,
+risk, and analytics journey. The [GitHub release](https://github.com/marsh15/relaypay/releases/tag/v2.0.0)
+includes the October 31 recovery video.
 
 ## November 26, 2026 local verification
 
