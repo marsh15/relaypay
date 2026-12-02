@@ -28,8 +28,8 @@ The checker was written by Claude at the maintainer's request; see
 
 ## v2.0 proof harness (M15, extended in M16 and M17)
 
-The CI `proof-gate` job runs `pytest -m "(proof or chaos) and not handwritten"` and `make chaos`.
-The specification tests for the four core modules run in `handwritten-gate`.
+The CI `proof-gate` job runs `pytest -m "(proof or chaos) and not core_spec"` and `make chaos`.
+The specification tests for the four core modules run in `core-spec-gate`.
 
 `make chaos` fails on harness failures and reports invariant violations per seed: unexpected exceptions, operations that do not converge after quiesce, or a broken
 provider exactly-once check. The per-run `findings` counter is not incremented by any current

@@ -3,18 +3,18 @@
 > **Status: frozen Phase 1 design record.** These documents capture the original six-week design.
 > Several parts are superseded: they describe Celery and Redis (removed in v1.0.1), two databases
 > (there are now four plus a schema), and no environments, memberships, payouts, connectors, or
-> later workflows. For the current system see the [architecture](../architecture.md),
-> [database](../database.md), [HTTP API](../api/reference.md), and
-> [limitations](../limitations.md) documents.
+> later workflows. For the current system see the [architecture](../../architecture.md),
+> [database](../../database.md), [HTTP API](../../api/reference.md), and
+> [limitations](../../limitations.md) documents.
 
 This directory was the implementation source of truth for the original six-week build. Read the documents in order for the design background:
 
-1. [01-prd.md](./01-prd.md) — product contract, scope, stories, and success measures
-2. [02-trd.md](./02-trd.md) — frozen stack, architecture, protocols, and constraints
-3. [03-app-flow.md](./03-app-flow.md) — API, console, worker, and recovery journeys
-4. [04-ui-ux-design-brief.md](./04-ui-ux-design-brief.md) — visual and interaction direction
-5. [05-backend-schema.md](./05-backend-schema.md) — data model, relationships, constraints, and access rules
-6. [06-implementation-plan.md](./06-implementation-plan.md) — six-week dependency order and release gates
+1. [01-prd.md](01-prd.md) — product contract, scope, stories, and success measures
+2. [02-trd.md](02-trd.md) — frozen stack, architecture, protocols, and constraints
+3. [03-app-flow.md](03-app-flow.md) — API, console, worker, and recovery journeys
+4. [04-ui-ux-design-brief.md](04-ui-ux-design-brief.md) — visual and interaction direction
+5. [05-backend-schema.md](05-backend-schema.md) — data model, relationships, constraints, and access rules
+6. [06-implementation-plan.md](06-implementation-plan.md) — six-week dependency order and release gates
 
 ## Project Contract
 

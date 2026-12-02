@@ -265,7 +265,7 @@ Implemented and verified stages:
   release was written.
 
 The complete measurements, commands and artifacts are in
-[the evidence report](../evidence/2026-10-31.md). At implementation commit `210e07d`, the fresh
+[the evidence report](../../evidence/2026-10-31.md). At implementation commit `210e07d`, the fresh
 memory run processed 2,000,000 orders and 1,999,600 settlements in 72.138 seconds with
 65,536,000 bytes peak RSS and the expected 2,400 findings. The clean four-VU, 30-second mixed
 HTTP run completed 191 journeys/668 requests with p50/p95/p99 132.908/371.412/532.648 ms and

@@ -28,7 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="RelayPay Receiver", version="1.0.1", lifespan=lifespan)
+    app = FastAPI(title="RelayPay Receiver", version="2.0.0", lifespan=lifespan)
     install_request_body_limit(app)
 
     @app.get("/health/live")

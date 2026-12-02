@@ -17,7 +17,7 @@ class Settings(BaseSettings):
 
     APP_ENV: Literal["development", "test", "production"] = "development"
     LOG_LEVEL: str = "INFO"
-    PUBLIC_BASE_URL: str = "http://localhost:8080"
+    PUBLIC_BASE_URL: str = "http://localhost:8000"
     RELAYPAY_DATABASE_URL: SecretStr
     RELAYPAY_MIGRATION_DATABASE_URL: SecretStr | None = None
     PROVIDER_DATABASE_URL: SecretStr

@@ -2,7 +2,7 @@ name: relaypay
 
 x-app-environment: &app-environment
   APP_ENV: ${APP_ENV:-development}
-  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
   RELAYPAY_DATABASE_URL: ""
   PROVIDER_DATABASE_URL: ""
   RECEIVER_DATABASE_URL: ""
@@ -74,7 +74,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
-
+      start_period: 60s
 
   redpanda:
     <<: *service-defaults

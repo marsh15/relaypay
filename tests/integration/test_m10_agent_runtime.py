@@ -5,17 +5,18 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from relaypay.agent_runtime.events import append_business_event, publish_one, record_consumption
 from relaypay.agent_runtime.models import BusinessEventOutbox
-from relaypay.agent_runtime.workflows import (
-    activate_definition,
-    claim_step,
-    complete_step,
-    start_run,
-)
 from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import Environment, Organisation
 from relaypay.identity.security import Principal
 from relaypay.ids import new_public_id, new_uuid
 from sqlalchemy import select
+
+from tests.support.workflow_step_prototype import (
+    activate_definition,
+    claim_step,
+    complete_step,
+    start_run,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -26,7 +27,7 @@ class RecordingPublisher:
         self.values: list[bytes] = []
 
     def publish(self, *, topic: str, key: bytes, value: bytes) -> None:
-        assert topic.endswith(".v1")
+        assert topic in {"relaypay.workflow.started.v1", "relaypay.workflow.finished.v1"}
         assert key
         if self.fail:
             raise ConnectionError("synthetic broker outage")
@@ -104,7 +105,7 @@ def test_broker_loss_dedupe_lease_reclaim_version_pin_and_budget_gate() -> None:
                 organisation_public_id=organisation_public_id,
                 environment_id=environment_id,
                 environment_public_id=environment_public_id,
-                event_type="workflow.started",
+                event_type="workflow.started.v1",
                 resource_type="workflowRun",
                 resource_id=run.public_id,
                 payload={"runId": run.public_id},

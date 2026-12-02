@@ -21,7 +21,7 @@ process fail at start-up when absent.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test`, or `production`. Production requires an HTTPS `PUBLIC_BASE_URL`, sets `Secure` on the session cookie, and rejects development defaults for the nine secrets listed below |
-| `PUBLIC_BASE_URL` | `http://localhost:8080` | Public origin of the deployment. Nothing binds port 8080; it is only validated in production |
+| `PUBLIC_BASE_URL` | `http://localhost:8000` | Public origin of the deployment. Validated as HTTPS in production |
 | `LOG_LEVEL` | `INFO` | Declared but not read anywhere in the code |
 | `SESSION_COOKIE_NAME` | `relaypay_session` | Admin session cookie name |
 

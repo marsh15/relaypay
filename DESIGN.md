@@ -3,7 +3,7 @@
 The RelayPay console is designed as an auditor's passbook. Every committed financial fact is
 entered in ink on a ruled leaf. Anything provisional or ambiguous is visibly pencilled until
 evidence inks it. Terminal failures are struck in madder. The direction contract lives in
-`.impeccable/surfaces/apps-console.md`; product intent lives in `PRODUCT.md`.
+`docs/design/console.md`; product intent lives in `PRODUCT.md`.
 
 ## Principles
 

@@ -3,7 +3,7 @@
 All data lives in one PostgreSQL 17 server, split into four databases plus one isolated schema.
 Models are SQLAlchemy 2 declarative classes under `packages/relaypay/*/models.py`; schema changes
 are Alembic revisions under `migrations/`. The frozen Phase 1 design in
-[vibe-coding/05-backend-schema.md](vibe-coding/05-backend-schema.md) is superseded by this
+[vibe-coding/05-backend-schema.md](history/vibe-coding/05-backend-schema.md) is superseded by this
 document; it predates environments, memberships, bank, commerce, and everything after M2.
 
 ## Databases, roles, and migrations
@@ -85,7 +85,7 @@ About 90 tables, grouped by package.
 | Demo (`demo_scenarios`) | `scenario_runs` (only `LOST_CAPTURE_RESPONSE`) |
 
 `analytics`, `evidence`, and `operations` define no tables; they are read-only query layers.
-`tool_invocations` is defined but nothing writes to it.
+The workflow-step, dead-letter, and tool-invocation tables remain readable for historical schema compatibility.
 
 ### Simulator databases
 

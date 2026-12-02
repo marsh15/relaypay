@@ -1,7 +1,7 @@
 """Red specification tests for the hand-written fee calculator (see PROVENANCE.md).
 
 Written from the docstring of ``relaypay.fees.calculator.compute_capture_fee`` only; they fail
-with NotImplementedError until the maintainer implements it. Run with ``make handwritten``.
+with NotImplementedError until the maintainer implements it. Run with ``make core-spec``.
 """
 
 import pytest
@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 from relaypay.fees.calculator import compute_capture_fee
 from relaypay.fees.types import FeeBreakdown, FeeScheduleTerms
 
-pytestmark = pytest.mark.handwritten
+pytestmark = pytest.mark.core_spec
 
 
 def _terms(

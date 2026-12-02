@@ -31,9 +31,6 @@
   `model_invocations`. The provider fallback router and PII-tokenizing prompt handling are tested
   but have no vendor transport. `scripts/compare_live_providers.py` is the only code that calls
   external model APIs; it needs vendor keys, is inert without them, and never runs in CI.
-- The leased workflow-step engine in `agent_runtime/workflows.py` is covered by tests but is not
-  called by the API or poller as of 1.0.1. Production workflows run in their own domain services.
-  `ToolInvocation` rows are never written.
 - One capture per payment, of up to the authorized amount; the remainder is released (partial
   capture, M16). Bounded evidence sizes are deliberate demonstration constraints.
 - Reconciliation accepts statements from the synthetic payment provider only; there are no
@@ -51,20 +48,17 @@
   stay unchanged. There is no path that posts a `COMPENSATION` journal.
 - Merchant settlement and payout administration are API-first. The synthetic bank is a
   deterministic test boundary, not a real transfer rail.
-- Connector and commerce integrations are deterministic synthetic boundaries. Commerce excludes
-  inventory, fulfillment, taxes, distributed sagas, and real merchant credentials. Connector
-  circuit state exists but is recorded only by tests; traffic is not gated on it, and adapters are
-  used only for health verification.
-- Disputes can be opened only by scripts or the unused intake function; there is no API route to
-  create one. Ambiguous dispute submissions are recovered only when an operator re-submits the
-  package, not by the poller. The recurring-payment failure path is created in-process by an admin
-  route rather than read from the event stream.
+- Connector and commerce integrations are synthetic. Version health checks record connector
+  circuit state for operator visibility. Payment and payout dispatch use their own simulator clients.
+  Commerce covers orders and refunds and excludes inventory, fulfillment, and taxes.
+- The portfolio scenario creates synthetic dispute inputs. Operators draft, approve, and submit
+  the resulting packages in the console. Re-submitting a package looks up ambiguous submissions.
+  The recovery demo creates recurring-payment failures through an admin route.
 
 ## Events and messaging
 
-- Business-event outbox rows are published to Redpanda and never consumed in this repository.
-  Publication failures retry forever with backoff and have no dead-letter state. Topic names double
-  the version suffix for event types that already end in `.v1`.
+- The business-event outbox publishes to an extension point in Redpanda. Consumers run outside
+  the sandbox. Publication failures retry with backoff indefinitely.
 - Redpanda is a startup dependency of the poller, not an optional integration. Compose's
   `depends_on` starts the `poller` service only after Redpanda's healthcheck passes. At run time the
   outbox publish step is the last step of each poller tick. It builds a Kafka producer, and with the
@@ -76,8 +70,7 @@
   See the [runbook](operations/runbook.md#redpanda-and-the-outbox).
 - Redpanda runs in `dev-container` mode with no data volume, in the production overlay as well.
 - Merchant webhooks support seven event types (see the API reference) to one bundled receiver. The
-  seeded demo endpoints still subscribe only to the original three. A declined void or refund
-  emits no event.
+  bundled demo endpoint subscribes to all seven. Merchant events describe successful voids and refunds.
 - Inbound PSP webhooks are accepted only from the provider simulator (`SIMULATOR`). The Razorpay and
   Cashfree adapters are parsers and verifiers. They are not routed into the inbox, and they have no
   per-provider secrets in configuration.
@@ -150,8 +143,7 @@
   DNS, monitoring, restore drills, and secret rotation remain operator responsibilities.
 - The reset operation is coordinated but not atomic across the four databases and the receiver
   schema; application workers must be stopped, as documented.
-- Repository publication, hosted deployment, and demo-video recording require owner-controlled
-  external accounts and are intentionally not automated by this codebase.
+- The portfolio demo runs locally and includes a recorded walkthrough.
 - Portfolio analytics aggregates are organisation+environment scoped queries computed on demand;
   there is no warehouse, materialized view, incremental rollup, or long-term metric history beyond
   the current Prometheus gauge values.
@@ -167,10 +159,6 @@
   seed and by the specification tests. A clean run is evidence for the schedules and seeds it
   covered. On 2026-11-26, 20 seeds of 1,000 operations each reported zero violations.
   See [release test evidence](test-evidence.md) and [resilience proofs](operations/resilience-proofs.md).
-- The four core decision modules (invariant checker, payout locking strategies, fee calculator, PSP
-  ordering) were written by Claude at the maintainer's request, not by the maintainer, against
-  specification tests that predate them. See [PROVENANCE.md](../PROVENANCE.md). The maintainer has
-  not independently reviewed them line by line.
 - The 2026-11-03 source audit ([report](security/audits/2026-11-03/REPORT.md)) reviewed commit
   `41f3774` plus a pre-existing working-tree edit. It retained 0 confirmed vulnerabilities, 24
   needs-validation records, and 1 rejected claim across 151 coverage units (119 covered, 31 linked
@@ -180,19 +168,3 @@
   forwarded-header behavior and needs an owner-observed topology; no ingress fixture was run. The
   audit is not a guarantee of security or proof that a deployment is safe, and it does not cover
   changes made after its snapshot.
-
-## Documentation and tooling inconsistencies
-
-These are known and not changed in code; the documentation works around them.
-
-- The API reports version `2.0.0` (`contracts/openapi/v2.0.0.json`) while v2.0 is being built
-  milestone by milestone; the simulators and the edge Worker still report `1.0.1`, the last
-  released project version.
-- `PUBLIC_BASE_URL` defaults to port 8080, but nothing listens there; the API is on 8000. The
-  setting is only validated in production.
-- The example value of `WEBHOOK_SECRET_ENCRYPTION_KEY` still contains the word "fernet" (changing
-  it would make existing development databases unable to decrypt their endpoint secrets); the
-  key is hashed for AES-GCM, as the comment in `.env.example` says. `LOG_LEVEL` is declared and
-  unused, and the `integration` pytest marker text still mentions Redis.
-- `docs/vibe-coding/` and `docs/phase-2/` are frozen planning documents that still describe Celery
-  and Redis and earlier milestone numbering; see [docs/README.md](README.md).

@@ -163,12 +163,9 @@ suffix), and records acknowledgement in a second transaction. Publication failur
 backoff and have no dead-letter state. Nothing in this repository consumes the topics;
 `consumed_business_events` exists for consumers that deduplicate by event id.
 
-The `agent_runtime` package also defines workflow definitions, runs, leased steps, approvals with
-maker-checker enforcement, artifacts, prompt and pricing versions, and model-invocation records.
-As of 1.0.1 the leased step engine (`workflows.py`) is exercised by tests but is not called by the
-API or poller. Production code creates `WorkflowDefinition` and `WorkflowRun` rows directly and
-runs each workflow (disputes, recovery, settlement questions, risk review) in its own domain
-service; only approval decisions and run reads go through `agent_runtime`.
+The `agent_runtime` package stores versioned workflow definitions, runs, approvals, artifacts,
+and model invocation records. Domain services execute dispute, recovery, settlement, and risk flows.
+The shared runtime handles maker-checker decisions and run reads.
 
 The "model" roles (settlement intent classification and narrative, risk findings, dispute
 drafting) are served by deterministic in-process providers wired in

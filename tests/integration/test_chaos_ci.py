@@ -60,7 +60,7 @@ def test_ci_chaos_records_every_acknowledged_command(results: list[SeedResult]) 
 
 
 @pytest.mark.chaos
-@pytest.mark.handwritten
+@pytest.mark.core_spec
 def test_ci_chaos_snapshots_satisfy_every_invariant(results: list[SeedResult]) -> None:
     """Red until the maintainer implements ``check_invariants``."""
     for result in results:

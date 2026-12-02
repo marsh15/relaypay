@@ -85,7 +85,9 @@ def append_business_event(
         occurred_at=occurred_at,
         resource_type=resource_type,
         resource_id=resource_id,
-        topic=f"relaypay.{event_type}.v1",
+        topic=f"relaypay.{event_type}"
+        if event_type.endswith(".v1")
+        else f"relaypay.{event_type}.v1",
         partition_key=f"{organisation_public_id}:{environment_public_id}:{resource_id}",
         payload=payload,
         payload_sha256=hashlib.sha256(payload_bytes).digest(),

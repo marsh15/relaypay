@@ -8,7 +8,7 @@ from relaypay.agent_runtime.models import WorkflowDefinition, WorkflowRun
 from relaypay.config import Settings, get_settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.event_delivery.crypto import decrypt_webhook_secret, encrypt_webhook_secret
-from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
+from relaypay.event_delivery.models import EVENT_TYPES, WebhookEndpoint, WebhookEndpointVersion
 from relaypay.identity.models import (
     APIKey,
     APIKeyVersion,
@@ -219,11 +219,7 @@ def seed() -> list[tuple[DemoOrganisation, str]]:
                         settings.RECEIVER_WEBHOOK_SECRET.get_secret_value(),
                         settings.WEBHOOK_SECRET_ENCRYPTION_KEY.get_secret_value(),
                     ),
-                    subscribed_event_types=[
-                        "payment.authorized.v1",
-                        "payment.captured.v1",
-                        "refund.succeeded.v1",
-                    ],
+                    subscribed_event_types=list(EVENT_TYPES),
                     active_from=datetime.now(UTC),
                 )
             )
@@ -257,6 +253,14 @@ def _ensure_current_webhook_endpoint_version(
     expected_url = f"{settings.RECEIVER_BASE_URL.rstrip('/')}/webhooks/relaypay"
     expected_secret = settings.RECEIVER_WEBHOOK_SECRET.get_secret_value()
     encryption_key = settings.WEBHOOK_SECRET_ENCRYPTION_KEY.get_secret_value()
+    original_subscriptions = {
+        "payment.authorized.v1",
+        "payment.captured.v1",
+        "refund.succeeded.v1",
+    }
+    subscriptions = list(EVENT_TYPES)
+    if latest is not None and set(latest.subscribed_event_types) != original_subscriptions:
+        subscriptions = latest.subscribed_event_types
     current = False
     if latest is not None and latest.active_until is None:
         try:
@@ -265,7 +269,7 @@ def _ensure_current_webhook_endpoint_version(
             )
         except ValueError:
             current = False
-    if current:
+    if current and latest is not None and latest.subscribed_event_types == subscriptions:
         return
 
     activated_at = datetime.now(UTC)
@@ -280,11 +284,7 @@ def _ensure_current_webhook_endpoint_version(
             version=1 if latest is None else latest.version + 1,
             url=expected_url if latest is None else latest.url,
             encrypted_secret=encrypt_webhook_secret(expected_secret, encryption_key),
-            subscribed_event_types=[
-                "payment.authorized.v1",
-                "payment.captured.v1",
-                "refund.succeeded.v1",
-            ],
+            subscribed_event_types=subscriptions,
             active_from=activated_at,
         )
     )

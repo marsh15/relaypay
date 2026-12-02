@@ -135,7 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await pusher
         engine.dispose()
 
-    app = FastAPI(title="RelayPay Mock Provider", version="1.0.1", lifespan=lifespan)
+    app = FastAPI(title="RelayPay Mock Provider", version="2.0.0", lifespan=lifespan)
 
     @app.exception_handler(RelayPayError)
     async def handle_relaypay_error(_, error: RelayPayError):  # type: ignore[no-untyped-def]

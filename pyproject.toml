@@ -1,6 +1,6 @@
 [project]
 name = "relaypay"
-version = "1.0.1"
+version = "2.0.0"
 description = "Evidence-first INR payment-orchestration sandbox"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -57,7 +57,7 @@ markers = [
   "integration: requires the Compose PostgreSQL and Redis services",
   "concurrency: exercises database locking and race recovery",
   "e2e: exercises the complete deployed process graph",
-  "handwritten: red tests for user-owned modules; excluded from default runs (make handwritten)",
+  "core_spec: specifications for the core decision modules (make core-spec)",
   "proof: Hypothesis, stateful or high-contention proof tests (make proof)",
   "chaos: chaos-harness runs (make chaos)",
   "live_psp: explicit sandbox PSP smoke checks; never selected by CI",
@@ -84,4 +84,4 @@ mypy_path = ["packages"]
 exclude = ["migrations", "packages/relaypay_sdk/_generated"]
 
 [tool.uv]
-required-version = "==0.12.19"
+required-version = ">=0.12.19"

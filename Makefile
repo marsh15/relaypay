@@ -1,4 +1,4 @@
-.PHONY: install lint format format-check typecheck unit test handwritten proof chaos chaos-full evaluations portfolio-demo api-contract sdk-drift sdk-example m7-evidence edge-install edge-check compose-check infra-up infra-down migrate seed reset demo reconciliation-demo merchant-balance-demo connector-demo dependency-audit console-install console-check console-e2e check
+.PHONY: install lint format format-check typecheck unit test core-spec proof chaos chaos-full evaluations portfolio-demo api-contract sdk-drift sdk-example m7-evidence edge-install edge-check compose-check infra-up infra-down migrate seed reset demo reconciliation-demo merchant-balance-demo connector-demo dependency-audit console-install console-check console-e2e check
 
 install:
 	uv sync --frozen
@@ -18,14 +18,14 @@ typecheck:
 unit:
 	uv run pytest tests/unit -m "not live_psp"
 
-# CI narrows this to "not handwritten and not proof and not chaos"; the proof-gate job runs the rest.
-PYTEST_MARK ?= not handwritten and not live_psp
+# CI narrows this to "not core_spec and not proof and not chaos"; the proof-gate job runs the rest.
+PYTEST_MARK ?= not core_spec and not live_psp
 
 test:
 	uv run pytest -m "($(PYTEST_MARK)) and not live_psp"
 
-handwritten:
-	uv run pytest -m "handwritten and not live_psp"
+core-spec:
+	uv run pytest -m "core_spec and not live_psp"
 
 proof:
 	uv run pytest -m "proof and not live_psp"

@@ -67,9 +67,9 @@ def _has_reservation_guard_trigger(session: Session) -> bool:
 
 STRATEGIES = [
     pytest.param(LegacyPessimisticReserver, id="legacy_pessimistic"),
-    pytest.param(PessimisticReserver, id="pessimistic", marks=pytest.mark.handwritten),
-    pytest.param(OptimisticReserver, id="optimistic", marks=pytest.mark.handwritten),
-    pytest.param(ConstraintGuardReserver, id="constraint_guard", marks=pytest.mark.handwritten),
+    pytest.param(PessimisticReserver, id="pessimistic", marks=pytest.mark.core_spec),
+    pytest.param(OptimisticReserver, id="optimistic", marks=pytest.mark.core_spec),
+    pytest.param(ConstraintGuardReserver, id="constraint_guard", marks=pytest.mark.core_spec),
 ]
 
 

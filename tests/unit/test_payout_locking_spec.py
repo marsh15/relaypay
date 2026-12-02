@@ -1,7 +1,7 @@
 """Red tests for the three hand-written payout reservers, written from the spec.
 
 Every test here is ``handwritten``: it fails (``NotImplementedError``) until the maintainer
-implements the strategy, and is excluded from default runs (``make handwritten``). They need
+implements the strategy, and is excluded from default runs (``make core-spec``). They need
 the Compose PostgreSQL, so they skip when it is down; the optimistic and constraint-guard
 specs also skip, with a reason, until the schema they depend on exists (M19 ``balance_version``
 column, M16 deferred reservation trigger).
@@ -29,7 +29,7 @@ from tests.support.db import relaypay_factory, require_postgres, run_in_transact
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import World, balances, build_world, fund_available, make_beneficiary
 
-pytestmark = [pytest.mark.handwritten, pytest.mark.integration]
+pytestmark = [pytest.mark.core_spec, pytest.mark.integration]
 
 FUNDED = 50_000
 

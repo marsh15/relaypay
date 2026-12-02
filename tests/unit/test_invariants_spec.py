@@ -4,7 +4,7 @@ The specification is the docstring of ``relaypay.proof.invariants.check_invarian
 in docs/plans/v2.0-never-loses-a-paisa.md ("User-owned modules", item 1). Nothing here reads or
 mirrors an implementation: the golden snapshot and the single-defect mutations are plain data
 (``tests/support/snapshots.py``). Until the maintainer implements the checker these fail with
-``NotImplementedError``; run them with ``make handwritten``.
+``NotImplementedError``; run them with ``make core-spec``.
 """
 
 import pytest
@@ -20,7 +20,7 @@ from tests.support.snapshots import (
     with_operation_in_review,
 )
 
-pytestmark = pytest.mark.handwritten
+pytestmark = pytest.mark.core_spec
 
 ALL_CODES = list(InvariantCode)
 

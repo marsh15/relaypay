@@ -10,7 +10,7 @@ def create_app(network: DeterministicDisputeNetwork | None = None) -> FastAPI:
     resolved = network or DeterministicDisputeNetwork()
     app = FastAPI(
         title="RelayPay synthetic dispute network",
-        version="1.0.1",
+        version="2.0.0",
         description="Synthetic data only. Never send real dispute or customer evidence.",
     )
     # Packages are raw zips capped at MAX_PACKAGE_BYTES (20 MiB), so a 2 MiB cap would reject

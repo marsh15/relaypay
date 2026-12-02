@@ -27,3 +27,5 @@ reconcile-out/
 
 # Chaos harness output (summaries and failing-seed dumps)
 output/chaos/
+
+.impeccable/

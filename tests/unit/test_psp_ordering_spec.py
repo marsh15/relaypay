@@ -1,7 +1,7 @@
 """Red specification tests for the hand-written PSP ordering decision (see PROVENANCE.md).
 
 Written from the docstring of ``relaypay.psp.ordering.decide`` only; they fail with
-NotImplementedError until the maintainer implements it. Run with ``make handwritten``.
+NotImplementedError until the maintainer implements it. Run with ``make core-spec``.
 """
 
 from typing import get_args
@@ -21,7 +21,7 @@ from relaypay.psp.types import (
     Review,
 )
 
-pytestmark = pytest.mark.handwritten
+pytestmark = pytest.mark.core_spec
 
 TERMINAL = {"SUCCEEDED": "SUCCEEDED", "DECLINED": "FAILED"}
 

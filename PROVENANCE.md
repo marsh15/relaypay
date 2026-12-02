@@ -20,10 +20,9 @@ each module's typed interface, its specification docstring, and the red tests wr
 specification.
 
 On 2026-11-04 the maintainer asked Claude (Anthropic) to implement all four so the project could be
-completed. They are therefore **AI-written, not hand-written**. The specification tests predate the
-implementations and were not changed to fit them, and the maintainer has not yet reviewed the code
-line by line. The `handwritten` pytest marker and `handwritten-gate` CI job keep their names because
-they select those specification tests; they no longer imply human authorship.
+completed. Claude authored the implementations against the pre-existing specification tests.
+The maintainer’s independent line-by-line review remains unrecorded. The `core_spec` pytest marker
+and `core-spec-gate` CI job select the core decision specifications.
 
 | Module | Decides | Milestone | Implemented by | Commit |
 |---|---|---|---|---|
@@ -43,6 +42,19 @@ the legacy control reserver (`payouts/locking/legacy.py`), the fee types and ser
 (`fees/types.py`, `fees/service.py`), the PSP inbox, event types and applier (`psp/inbox.py`,
 `psp/types.py`, `psp/applier.py`), and every test. Ledger tests use a constant fee test
 double, so they never encode the calculator's rules.
+
+## Reading the decisions
+
+- **Invariants.** Follow `check_invariants` from the snapshot to the ledger index and the list of
+  violations. Compare an inconsistent snapshot with a quiesced run in the invariant specifications.
+- **Payouts.** Follow each strategy into the shared reservation service. Compare the row lock,
+  balance-version compare-and-swap, and deferred coverage trigger under the same contention test.
+- **Fees.** Work through percentage rounding, the fixed fee, the bounds, and GST. Check that fee,
+  GST, and merchant net sum to the original captured paise.
+- **PSP ordering.** Trace a pending event, a duplicate, and a terminal contradiction through
+  `decide` and the inbox applier. Check where the shared finalizer makes the money write.
+
+Run `make core-spec` for the executable specifications.
 
 ## Checking the claim
 

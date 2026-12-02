@@ -3,6 +3,7 @@ name: relaypay-ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -45,7 +46,7 @@ jobs:
       - name: Property, stateful and contention proofs
         env:
           HYPOTHESIS_PROFILE: ci
-        run: uv run pytest -m "(proof or chaos) and not handwritten and not live_psp"
+        run: uv run pytest -m "(proof or chaos) and not core_spec and not live_psp"
 
       - name: Chaos sweep (20 seeds x 1,000 ops)
         run: make chaos
@@ -58,7 +59,7 @@ jobs:
           path: output/chaos/
           if-no-files-found: ignore
 
-  handwritten-gate:
+  core-spec-gate:
     # Specification tests for the four core decision modules (see PROVENANCE.md).
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -85,10 +86,10 @@ jobs:
           make migrate
           make seed
 
-      - name: Hand-written module specifications
+      - name: Core decision module specifications
         env:
           HYPOTHESIS_PROFILE: ci
-        run: make handwritten
+        run: make core-spec
 
   chaos-full:
     # Manual only: 200 seeds x 10,000 ops. Each shard restarts its own Compose services.
@@ -235,7 +236,7 @@ jobs:
           make api-contract
           make sdk-drift
           make sdk-example
-          make test PYTEST_MARK="not handwritten and not proof and not chaos and not live_psp"
+          make test PYTEST_MARK="not core_spec and not proof and not chaos and not live_psp"
           make merchant-balance-demo
 
       - name: Offline load workload guards

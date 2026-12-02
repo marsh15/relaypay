@@ -18,7 +18,7 @@ step types make typecheck
 step contract make api-contract
 step sdk make sdk-drift
 step sdk-example make sdk-example
-step release-tests make test PYTEST_MARK="not handwritten and not proof and not chaos and not live_psp"
+step release-tests make test PYTEST_MARK="not core_spec and not proof and not chaos and not live_psp"
 step demo make merchant-balance-demo
 if uv run python - <<'PY' > "$isolated_steps"
 import re, yaml
@@ -40,8 +40,8 @@ else
   fail=1
 fi
 step evaluations make evaluations
-step handwritten make handwritten
-step proof-tests uv run pytest -q -p no:cacheprovider -m "(proof or chaos) and not handwritten and not live_psp"
+step core-spec make core-spec
+step proof-tests uv run pytest -q -p no:cacheprovider -m "(proof or chaos) and not core_spec and not live_psp"
 step chaos make chaos
 echo "== RESULT: $([ $fail = 0 ] && echo ALL PASS || echo FAILURES)"
 exit $fail

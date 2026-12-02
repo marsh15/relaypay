@@ -186,20 +186,16 @@ def verify_connector_version(
                 message="Only a pending connector version can be verified",
                 http_status=409,
             )
-        session.add(
-            ConnectorHealthObservation(
-                organisation_id=version.organisation_id,
-                environment_id=version.environment_id,
-                connector_id=version.connector_id,
-                status="HEALTHY" if valid else "UNAVAILABLE",
-                latency_ms=latency_ms,
-                error_category=error.category if error else None,
-                safe_error_code=error.code if error else None,
-                provider_rate_limit_remaining=_header_int(
-                    observation.headers, "x-ratelimit-remaining"
-                ),
-                provider_retry_after_seconds=_header_int(observation.headers, "retry-after"),
-            )
+        connector = session.get(Connector, version.connector_id, with_for_update=True)
+        if connector is None:
+            raise not_found("Connector")
+        record_connector_result(
+            session,
+            connector=connector,
+            latency_ms=latency_ms,
+            error=error if valid or error else ConnectorError("PERMANENT", "UNTRUSTED_HEALTH"),
+            rate_limit_remaining=_header_int(observation.headers, "x-ratelimit-remaining"),
+            retry_after_seconds=_header_int(observation.headers, "retry-after"),
         )
         failure: RelayPayError | None = None
         if not valid:
@@ -283,6 +279,8 @@ def record_connector_result(
     latency_ms: int,
     error: ConnectorError | None,
     failure_threshold: int = 3,
+    rate_limit_remaining: int | None = None,
+    retry_after_seconds: int | None = None,
 ) -> None:
     now = datetime.now(UTC)
     if error is None:
@@ -299,11 +297,12 @@ def record_connector_result(
             organisation_id=connector.organisation_id,
             environment_id=connector.environment_id,
             connector_id=connector.id,
-            status="HEALTHY" if error is None else "DEGRADED",
+            status="HEALTHY" if error is None else "UNAVAILABLE",
             latency_ms=latency_ms,
             error_category=error.category if error else None,
             safe_error_code=error.code if error else None,
-            provider_retry_after_seconds=error.retry_after_seconds if error else None,
+            provider_rate_limit_remaining=rate_limit_remaining,
+            provider_retry_after_seconds=retry_after_seconds,
         )
     )
 

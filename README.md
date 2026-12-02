@@ -5,10 +5,12 @@ system can recover when a provider commits a capture and the response is lost. R
 the send before calling the provider, recovers through a status lookup or verified webhook
 evidence, and finalizes the payment, ledger, and merchant event in one PostgreSQL transaction.
 
-The latest tagged release is [v1.0.1](docs/releases/v1.0.1.md). The default branch also contains
-v2 work, including authorization holds, partial capture, void, a signed PSP evidence inbox, fee
-and GST accounting, and reconciliation at scale. See the [milestone notes](docs/releases/) and
-[release test evidence](docs/test-evidence.md). The project uses the [MIT License](LICENSE).
+[**RelayPay v2.0.0**](docs/releases/v2.0.0.md) includes authorization holds, partial capture,
+signed provider evidence, fee and GST accounting, and resumable reconciliation.
+
+[Watch the recovery walkthrough](docs/evidence/assets/relaypay-recovery-2026-10-31.mp4) ·
+[Read the engineering case study](docs/blog/never-loses-a-paisa.md) ·
+[Inspect the verification results](docs/test-evidence.md)
 
 **Use synthetic data only.** Keep real card, bank, identity, and customer data out of the sandbox.
 The default runtime uses local counterparties and deterministic workflow adapters.
@@ -108,7 +110,7 @@ delivers the webhook separately. Expiring leases let restarted workers reclaim d
 
 ## Capabilities
 
-| Area | What runs on the default branch |
+| Area | What you can run |
 | --- | --- |
 | Payments | Customers and payment intents, route-aware idempotency, persisted state and history, refunds, and v2 holds, UPI collect, single partial capture, void, and expiry. |
 | Ledger and payouts | Balanced, immutable journals, trigger-maintained balances, fee and GST accounting, settlement, reserved payouts, and status-only bank recovery. |
@@ -118,7 +120,7 @@ delivers the webhook separately. Expiring leases let restarted workers reclaim d
 
 ## Development and testing
 
-Use Python 3.12, uv 0.12.19, and Docker with Compose v2. Console and edge builds also use Node.js
+Use Python 3.12, uv 0.12.19 or later, and Docker with Compose v2. Console and edge builds also use Node.js
 24.12 or later and npm 11.19.1. Run these commands from the repository root.
 
 ```bash
@@ -141,7 +143,7 @@ addresses, export the matching Alembic migration URLs before `make migrate`.
 | `make demo` | Lost-response proof with the simulator and receiver in-process. Requires migrated, seeded databases. |
 | `make lint format-check typecheck` | Ruff and strict mypy. |
 | `make api-contract sdk-drift sdk-example` | OpenAPI compatibility, generated Python client drift, and webhook verification example. |
-| `make test`, `make handwritten`, `make proof` | Python suite, core decision specifications, and property and contention tests. |
+| `make test`, `make core-spec`, `make proof` | Python suite, core decision specifications, and property and contention tests. |
 | `make evaluations` | Deterministic workflow evaluation fixtures. |
 | `make console-check`, `make console-e2e` | Console lint, types, build and audit, plus Playwright and axe journeys against the running stack. |
 | `make edge-check`, `make compose-check`, `make dependency-audit` | Worker tests and dry build, Compose validation, and committed dependency audits. |
@@ -149,10 +151,10 @@ addresses, export the matching Alembic migration URLs before `make migrate`.
 | `make check` | Combined local checks. Run the console journeys and chaos sweep separately. |
 | `make chaos`, `make chaos-full` | Standard failure-injection sweep and the isolated process-restart sweep. See the [resilience proofs guide](docs/operations/resilience-proofs.md) before running the full sweep. |
 
-The [CI workflow](.github/workflows/ci.yml) runs migration upgrade proofs, release checks, and
-property, chaos, and handwritten gates. The recorded [November 28 sweep](docs/test-evidence.md#november-28-2026-release-verification)
-covered 200 seeds with 10,000 scheduled operations each, 5,660 verified process faults, and zero
-observed invariant violations at the revision tested.
+The [CI workflow](.github/workflows/ci.yml) runs migration upgrade proofs, release checks,
+core decision specifications, and property and chaos tests. See the
+[process-restart sweep](docs/test-evidence.md#november-28-2026-release-verification) for the measured
+operation count, verified faults, and invariant results.
 
 ## Deployment
 
@@ -190,3 +192,4 @@ docs/            Architecture, API, operations, ADRs, releases, and test evidenc
 Start with the [documentation index](docs/README.md) for deeper references or
 [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and change requirements.
 [CONTEXT.md](CONTEXT.md) defines domain terms and [PROVENANCE.md](PROVENANCE.md) records authorship.
+The project uses the [MIT License](LICENSE).
