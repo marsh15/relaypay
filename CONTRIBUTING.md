@@ -80,7 +80,7 @@ These rules carry the system's correctness; changes that bend them need an ADR.
 Documentation changes with the code in the same pull request. Prefer the real command, path, or
 setting over a description of it, and verify claims against the source. Record a design decision
 as an ADR in `docs/adr/` (add it to the index), use the terms in [CONTEXT.md](CONTEXT.md), and
-leave historical records (`docs/releases`, `docs/evidence`, `docs/migrations`, `docs/history`, `docs/week-4-gate.md`) as written.
+leave historical records (`docs/releases`, `docs/evidence`, `docs/migrations`, `docs/history`) as written.
 
 The architecture diagram is `docs/diagrams/architecture.excalidraw`; open it in Excalidraw, edit
 it, and export the SVG over `docs/diagrams/architecture.svg`.
