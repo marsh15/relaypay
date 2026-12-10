@@ -86,6 +86,22 @@ downgrades covered by M18.
 The console and API Linux ARM64 images built successfully. On November 27 the built API reached
 its Compose PostgreSQL database and returned HTTP 401 for an unauthenticated reconciliation preview.
 
+## December 10, 2026 verification
+
+Commit `7be1be9` passed the [standard GitHub gates](https://github.com/marsh15/relaypay/actions/runs/48487243988)
+and the [manual full chaos sweep](https://github.com/marsh15/relaypay/actions/runs/48487243894).
+
+- The ten full-sweep artifacts cover seeds 1 through 200 exactly once, at 10,000 scheduled
+  operations per seed. All 5,660 planned process faults fired and were verified. Every seed
+  evaluated its invariants, with zero violations and zero failing seeds.
+- The [previous sweep](https://github.com/marsh15/relaypay/actions/runs/48460673856) on `e6c97df`
+  failed one shard with zero invariant violations. A poller restart missed its readiness window,
+  and the harness then skipped every later restart of the stopped poller, so seeds 85 to 91 ran
+  out of drain time. Commit `7be1be9` retries the start and restarts a stopped service.
+- A fresh clone followed the README quick start with new volumes. Every service became healthy.
+  The README API calls returned 201, a replay returned identical bytes, a reused key returned
+  409, and all eleven console Playwright journeys passed.
+
 ## November 28, 2026 release verification
 
 Commit `82ec259` passed the [standard GitHub gates](https://github.com/marsh15/relaypay/actions/runs/46121393206)

@@ -64,10 +64,12 @@ ordering decision applies, ignores or reviews each event by operation state. See
 
 ## Full process-restart sweep
 
-The [November 28, 2026 GitHub Actions run](https://github.com/marsh15/relaypay/actions/runs/46121597771)
-passed on commit `82ec259`. Ten independent Compose stacks ran all 200 seeds at 10,000 operations
+The [December 10, 2026 GitHub Actions run](https://github.com/marsh15/relaypay/actions/runs/48487243894)
+passed on commit `7be1be9`. Ten independent Compose stacks ran all 200 seeds at 10,000 operations
 per seed. Their artifacts recorded all 5,660 planned process faults as verified, evaluated every
-seed's invariants, and reported zero violations.
+seed's invariants, and reported zero violations. The
+[November 28 run](https://github.com/marsh15/relaypay/actions/runs/46121597771) on `82ec259`
+reported the same result.
 
 `make chaos-full` runs the sweep locally. GitHub's manual `chaos_full` workflow distributes the
 seeds across ten shards. Each shard requires every planned fault to change the container start
