@@ -56,6 +56,9 @@ organisations, and starts the API, console, poller, receiver, and simulators.
 | `admin@northstar.test` | `RelayPay-Northstar-2026!` |
 | `admin@juniper.test` | `RelayPay-Juniper-2026!` |
 
+Compose publishes PostgreSQL on host port 55432 and the console on 3000. If `up` reports
+`port is already allocated`, stop the other service using that port and run the command again.
+
 ### Call the merchant API
 
 Fetch one of the TEST API keys from `docker compose logs migrate`. The seed command emits each
