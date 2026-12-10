@@ -181,3 +181,44 @@ def test_process_fault_is_verified_only_after_restart_and_readiness(
     assert chaos.verified == (outcome == "ready")
     assert len(chaos.fired) == int(outcome == "ready")
     assert bool(chaos.failures) == (outcome != "ready")
+
+
+def _poller_chaos(
+    monkeypatch: pytest.MonkeyPatch, *, ready: list[bool], started: list[object]
+) -> tuple[full.ProcessChaos, Mock]:
+    fault = full.ProcessFault(1, "kill", "poller")
+    run = Mock(return_value=CompletedProcess([], 0))
+    monkeypatch.setattr(full.subprocess, "run", run)
+    monkeypatch.setattr(full, "wait_for_service", Mock(side_effect=ready))
+    monkeypatch.setattr(full, "process_started_at", Mock(side_effect=started))
+    chaos = full.ProcessChaos([fault], full.FullConfig.from_env())
+    chaos.tick()
+    return chaos, run
+
+
+def test_fault_on_a_service_an_earlier_fault_left_down_still_restarts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chaos, _ = _poller_chaos(
+        monkeypatch,
+        ready=[True],
+        started=[RuntimeError("poller has no running container"), "after"],
+    )
+    assert chaos.verified
+
+
+def test_slow_first_start_gets_one_more_start_before_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chaos, run = _poller_chaos(monkeypatch, ready=[False, True], started=["before", "after"])
+    assert chaos.verified
+    assert run.call_args_list[-1].args[0] == compose("start", "poller")
+
+
+def test_failed_fault_leaves_the_service_started_for_later_seeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chaos, run = _poller_chaos(monkeypatch, ready=[False, False], started=["before"])
+    assert not chaos.verified
+    assert chaos.failures == ["kill:poller@1: service did not become ready"]
+    assert run.call_args_list[-1].args[0] == compose("start", "poller")

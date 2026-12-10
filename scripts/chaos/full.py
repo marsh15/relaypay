@@ -29,6 +29,7 @@ one operator ``retry_lookup``; then snapshot the RelayPay *and* provider databas
 """
 
 import argparse
+import contextlib
 import json
 import os
 import random
@@ -187,17 +188,42 @@ class ProcessChaos:
 
     def _execute(self, fault: ProcessFault) -> None:
         try:
-            before = process_started_at(fault.service)
+            before = running_started_at(fault.service)
             for command in fault.commands():
                 subprocess.run(command, check=True, capture_output=True, timeout=120)  # noqa: S603
             if not wait_for_service(fault.service, self.config):
-                raise RuntimeError("service did not become ready")
+                # One more start before giving up: a slow first start must not leave the
+                # service down for every later seed.
+                start_service(fault.service)
+                if not wait_for_service(fault.service, self.config):
+                    raise RuntimeError("service did not become ready")
             if process_started_at(fault.service) == before:
                 raise RuntimeError("service process did not restart")
         except (OSError, subprocess.SubprocessError, RuntimeError) as error:
             self.failures.append(f"{fault.label}: {error}")
+            # The failure already fails the sweep; bring the service back so the remaining
+            # seeds still exercise it instead of piling up work nothing processes.
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                start_service(fault.service)
         else:
             self.fired.append(fault.label)
+
+
+def start_service(service: str) -> None:
+    """Start an existing container; ``start`` never recreates it with a different config."""
+    subprocess.run(  # noqa: S603
+        compose("start", service), check=True, capture_output=True, timeout=120
+    )
+
+
+def running_started_at(service: str) -> str | None:
+    """Start time of the running container, or ``None`` when an earlier fault left it down."""
+    try:
+        return process_started_at(service)
+    except RuntimeError as error:
+        if "no running container" not in str(error):
+            raise
+        return None
 
 
 def process_started_at(service: str) -> str:

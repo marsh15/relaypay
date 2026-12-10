@@ -126,6 +126,14 @@ jobs:
           uv run python -m scripts.chaos.run --mode full --seeds-list "$seeds" \
             --ops 10000 --require-invariants
 
+      - name: Save service logs
+        if: failure()
+        run: |
+          mkdir -p output/chaos
+          docker compose ps -a > output/chaos/compose-ps.txt
+          docker compose logs --no-color --timestamps --tail 5000 api poller postgres \
+            > output/chaos/compose-logs.txt 2>&1
+
       - name: Upload chaos artifacts
         if: always()
         uses: actions/upload-artifact@v4
