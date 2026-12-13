@@ -1,0 +1,13 @@
+12:26:31 baseline outbox(total|unpublished)=16|0 topic_hwm=0
+12:26:33 broker up: risk review -> 200
+12:26:39 after 5s outbox=16|0 topic_hwm=0
+12:27:01 redpanda stopped: exited
+12:27:02 broker down: risk review COMPLETE_CLEAN -> 200
+12:27:03 broker down: risk review YOUNG_DOMAIN -> 200
+12:27:04 broker down: risk review PROHIBITED_CATEGORY -> 200
+12:27:04 broker down: lost-response scenario -> SUCCEEDED
+12:27:30 after 20s down outbox=17|1
+12:27:32 poller log while down: iteration_failed=9 task_failed=0 poller_state=running
+12:27:36 redpanda started
+12:27:41 drained in 5s outbox=17|0 topic_hwm=0
+max publish_attempts among drill rows: 1

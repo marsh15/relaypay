@@ -2,6 +2,39 @@
 
 These records are conditional source-grounded hypotheses, not confirmed vulnerabilities. No severity is assigned. Deployment checks below are owner observation; do not probe live or shared services.
 
+## Status on 2026-12-13
+
+Each record was re-checked against `main` after the hardening pass (`4abeb40`), the deployment
+review (`3119586`) and the 2026-12-13 fixes. Counts: 12 fixed, 4 mitigated, 6 accepted and
+documented, 2 deployment-only. The record text below is the original 2026-11-03 snapshot.
+
+| # | Record | Status | Where |
+|---|---|---|---|
+| 1 | Login admission trusts the first forwarded address | Fixed | `3119586`; ingress drill in [evidence/2026-12-13.md](../../../evidence/2026-12-13.md) |
+| 2 | Metrics scrapes refresh database-wide gauges | Accepted | [limitations](../../../limitations.md#security-and-exposure) (`/metrics`) |
+| 3 | Dispute submission body has no size constraint | Fixed | `4abeb40` (20 MiB cap) |
+| 4 | Direct origin access can bypass edge admission | Accepted | [limitations](../../../limitations.md#security-and-exposure) (edge origin boundary) |
+| 5 | Queued webhook may stop after retry exhaustion | Accepted | [limitations](../../../limitations.md#security-and-exposure) (three delivery retries) |
+| 6 | Queue retries permanent origin responses | Fixed | 2026-12-13: permanent 4xx is acknowledged and counted as `origin_rejected` |
+| 7 | Durable Object replay admission and input gates | Deployment | Cloudflare storage semantics; the Worker is not deployed from this repository |
+| 8 | Caller-selected event IDs partition admission state | Deployment | Same; replay and rate state are never pruned (limitations) |
+| 9 | Receiver buffers webhook bodies before signature validation | Mitigated | `4abeb40` (2 MiB cap); aggregate concurrency is unbounded |
+| 10 | Inbound queue draining can delay other tasks | Fixed | `4abeb40` (25 claims per batch) |
+| 11 | Observability ports reachable outside the operator network | Fixed | `4abeb40` (production overlay binds loopback) |
+| 12 | Connector version revocation does not govern inbound admission | Accepted | [API reference](../../../api/reference.md#inbound-connector-events) |
+| 13 | Connector webhook bodies are buffered before authentication | Mitigated | `4abeb40` (2 MiB cap) |
+| 14 | Connector webhook event identity is not bound to its signature | Fixed | 2026-12-13: identical signed bytes under a new event id replay the stored event (migration 0037) |
+| 15 | Console proxy buffers POST bodies before backend admission | Mitigated | `4abeb40` (bounded read and path allowlist) |
+| 16 | Requester-controlled HTTP labels in shared metrics | Fixed | `4abeb40` (route templates, `unmatched`, `OTHER`) |
+| 17 | Unmatched paths create distinct durable usage rollups | Fixed | `4abeb40` |
+| 18 | Expiry may miss a void committed after its snapshot | Fixed | `4abeb40` (recheck under the payment lock) |
+| 19 | Portfolio metrics may expose tenant-derived values | Accepted | [limitations](../../../limitations.md#security-and-exposure) (`/metrics`) |
+| 20 | PSP callback reads the body before authentication | Mitigated | `4abeb40` (2 MiB cap) |
+| 21 | Absent category gives a non-escalated risk review | Fixed | 2026-12-13: a CRITICAL check escalates ([ADR-009 amendment](../../../adr/009-deterministic-merchant-risk-review.md)) |
+| 22 | Empty or short registrant names pass identity consistency | Fixed | 2026-12-13: names must match from the first word |
+| 23 | Pricing outliers rely on the snapshot median | Fixed | 2026-12-13: the median is computed from the observed prices |
+| 24 | Unverified model source path can suppress a hard stop | Accepted | [ADR-009 amendment](../../../adr/009-deterministic-merchant-risk-review.md) and limitations |
+
 ## Login admission trusts the first forwarded address if it reaches the API
 
 Fingerprint: `api-session-login-untrusted-xff-limiter-key`

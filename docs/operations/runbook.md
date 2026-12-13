@@ -97,7 +97,8 @@ Redpanda is a startup dependency of the poller, and the outbox publish step uses
   intact. Injected process crashes still escape immediately.
 
 `tests/unit/test_poller_scheduling.py` exercises cadence, batch failure isolation, a simulated
-publisher-construction outage, and injected crashes. It does not stop a live broker. Nothing in
+publisher-construction outage, and injected crashes. A live broker-stop drill is recorded in
+[evidence/2026-12-13.md](../evidence/2026-12-13.md). Nothing in
 this repository consumes the stream, and financial correctness does not depend on it.
 
 ## Inbound connector event backlog

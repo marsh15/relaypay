@@ -1,0 +1,33 @@
+# Local ingress fixture: production Caddyfile + production trust settings, HTTP only.
+services:
+  api:
+    environment:
+      FORWARDED_ALLOW_IPS: 172.29.241.2
+    networks: [default, ingress]
+  console:
+    networks: [default, ingress]
+  receiver:
+    networks: [default, ingress]
+  caddy:
+    profiles: !reset []
+    ports: !override
+      - "127.0.0.1:18080:80"
+    environment:
+      CADDY_DOMAIN: ":80"
+    networks:
+      ingress:
+        ipv4_address: 172.29.241.2
+  probe:
+    image: caddy:2.10.2-alpine
+    profiles: ["probe"]
+    command: ["sleep", "3600"]
+    networks:
+      ingress:
+        ipv4_address: 172.29.241.100
+
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: 172.29.241.0/24
+          ip_range: 172.29.241.128/25

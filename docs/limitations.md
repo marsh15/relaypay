@@ -26,7 +26,9 @@
   exact allowlisted bundled receiver. The dispute network keeps submissions in memory, so a restart
   loses the lookup truth for earlier submissions.
 - The "model" roles (settlement intent classification and narrative, risk findings, dispute
-  drafting) are deterministic in-process code. No external LLM is called by the application, token
+  drafting) are deterministic in-process code. A model finding's `sourcePath` is not checked
+  against where its quote occurs; a finding attributed to `html` is LOW confidence and never
+  hard-stops alone (ADR-009). No external LLM is called by the application, token
   counts are estimated as `len(prompt)/4`, and every provider is priced at zero in
   `model_invocations`. The provider fallback router and PII-tokenizing prompt handling are tested
   but have no vendor transport. `scripts/compare_live_providers.py` is the only code that calls
@@ -66,7 +68,8 @@
   Financial tasks such as `recover_provider_operations` run earlier in the same tick and do not wait
   for the broker. Ordinary batch errors are isolated and logged per task; a failure in the final
   outbox publish step does not postpone other tasks' deadlines. A simulated publisher outage is
-  covered by scheduler unit tests; a live broker-stop recovery drill is not recorded here.
+  covered by scheduler unit tests, and a live broker-stop drill on 2026-12-13 observed the same
+  behaviour ([evidence](evidence/2026-12-13.md)).
   See the [runbook](operations/runbook.md#redpanda-and-the-outbox).
 - Redpanda runs in `dev-container` mode with no data volume, in the production overlay as well.
 - Merchant webhooks support seven event types (see the API reference) to one bundled receiver. The
@@ -106,7 +109,10 @@
   of a deployed application image.
 - The API's `/metrics` endpoint and the poller's metrics port are unauthenticated. They expose
   route shapes, latencies, and counters, including connector IDs on one gauge. The API's scrape
-  endpoint is off by default and stays on the internal API connection in production.
+  endpoint is off by default and stays on the internal API connection in production. Each scrape
+  runs six counts and one connector query on the API's shared database pool. The portfolio
+  analytics gauges hold the values of the organisation and environment that last refreshed them, so
+  anyone who can read the scrape sees those values.
 - The simulators' business endpoints are unauthenticated and rely on network isolation.
   The migration job owns database migrations. Long-running services receive their required app
   database connections.
@@ -127,6 +133,9 @@
   reachable only through the edge worker, which does track replay keys. Production deployments must
   network-restrict the origin to the worker. Compose does not forward the `EDGE_*` variables to
   containers, and the Worker has no dead-letter queue and never prunes its replay and rate state.
+  A queued webhook the origin keeps failing with a timeout, rate limit, or 5xx is dropped after three
+  delivery retries (`max_retries` in `wrangler.jsonc`). A permanent 4xx origin rejection is
+  acknowledged at once and counted as `origin_rejected`.
 
 ## Operations
 
@@ -165,6 +174,10 @@
   to candidate records, 1 blocked). The needs-validation records are unresolved conditional risks,
   not confirmed findings, and carry no severity until their actor, deployment, runtime, or impact
   prerequisites are established. The blocked unit concerns effective Caddy and Uvicorn
-  forwarded-header behavior and needs an owner-observed topology; no ingress fixture was run. The
+  forwarded-header behavior; a local ingress fixture on 2026-12-13 showed spoofed forwarding
+  headers do not select the login limiter key ([evidence](evidence/2026-12-13.md)), and an
+  operator's own topology still needs its own check. On 2026-12-13 every record was re-checked:
+  12 fixed, 4 mitigated, 6 accepted and documented, and 2 depend only on deployment
+  ([status](security/audits/2026-11-03/NEEDS-VALIDATION.md#status-on-2026-12-13)). The
   audit is not a guarantee of security or proof that a deployment is safe, and it does not cover
   changes made after its snapshot.

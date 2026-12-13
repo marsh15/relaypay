@@ -1,0 +1,5 @@
+T1 via Caddy, host client, X-Forwarded-For 203.0.113.1..12: 401 401 401 401 401 401 401 401 401 401 429 429
+T2 via Caddy from probe 172.29.241.100 (different real client), after T1 exhausted host budget: 401
+T3 via Caddy console-login route /backend/api/session/login, spoofed XFF: 401 401 401 401 401 401 401 401 401 401 429 429
+T4 via Caddy, X-Real-IP + Forwarded + multi-hop XFF varied: 401 401 401 401 401 401 401 401 401 401 429 429
+T5 direct to API from untrusted peer 172.29.241.100 (bypassing Caddy), spoofed XFF: 401 401 401 401 401 401 401 401 401 401 429 429

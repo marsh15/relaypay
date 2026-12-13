@@ -35,6 +35,27 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 13, 2026 audit closure
+
+The fixes for audit records 6, 14 and 21 to 23 (migration `0037_inbound_signed_bytes_index`) were
+checked by reproducing the three CI jobs locally, each on a fresh throwaway Compose project with
+nothing else running against it:
+
+- **proof-gate** (`compose.proof.yaml`): `pytest -m "(proof or chaos) ..."` 10 passed, and
+  `make chaos` ran 20 seeds of 1,000 operations with 782 crashes and 1,464 faults, reporting 0
+  invariant violations.
+- **core-spec-gate**: `make core-spec` 115 passed.
+- **release-gate**: all 17 upgrade proofs from an empty database (`verify_m1` to `verify_m18`),
+  `alembic check` on five trees, lint, format, typecheck, API contract, SDK drift and example,
+  the backend suite (913 passed, 1 skipped), the merchant balance demo, the load check, the
+  isolated M10 to M14 gates, the evaluations, the M7 failure report and the edge checks (21 Vitest
+  tests) all passed. The console journeys were not re-run locally; no console code changed.
+
+A first attempt ran the suite against the full development stack, where the running poller and
+provider simulator consumed work the tests expected to find; three integration tests failed for
+that reason and passed on the isolated run. The broker-stop and ingress drills from the same day
+are in [evidence/2026-12-13.md](evidence/2026-12-13.md).
+
 ## December 2, 2026 v2.0.0 release
 
 All 17 migration upgrade scripts ran successfully against an isolated PostgreSQL 17.6 Compose
