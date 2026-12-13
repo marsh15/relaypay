@@ -7,6 +7,8 @@ from relaypay.risk_review.checks import (
     deterministic_checks,
     escalation_reason,
     is_hard_stop,
+    names_consistent,
+    review_escalation_reason,
     severity_band,
 )
 
@@ -119,3 +121,87 @@ def test_hard_stop_classification_set_is_exact() -> None:
         frozenset({"PROHIBITED_CATEGORY", "IMPERSONATION", "COUNTERFEIT", "GUARANTEED_RETURN"})
         == HARD_STOP_CLASSIFICATIONS
     )
+
+
+def test_every_shipped_snapshot_keeps_its_escalation_decision() -> None:
+    expected = {
+        "COMPLETE_CLEAN": None,
+        "MISSING_POLICIES": None,
+        "YOUNG_DOMAIN": "IMPERSONATION",
+        "PRICE_OUTLIER": None,
+        "SUSPICIOUS_CLAIMS": None,
+        "PROHIBITED_CATEGORY": "COUNTERFEIT",
+    }
+    for kind, reason in expected.items():
+        checks, breakdown = deterministic_checks(_snapshot(kind), now=NOW)
+        stops = [item.classification for item in checks if is_hard_stop(item.classification)]
+        assert (
+            review_escalation_reason(
+                hard_stop_classification=stops[-1] if stops else None,
+                severity=severity_band(breakdown.total),
+                checks=checks,
+            )
+            == reason
+        ), kind
+
+
+def test_absent_category_escalates_instead_of_completing() -> None:
+    snapshot = _snapshot("COMPLETE_CLEAN")
+    del snapshot["category"]
+    checks, breakdown = deterministic_checks(snapshot, now=NOW)
+    assert not any(is_hard_stop(item.classification) for item in checks)
+    assert severity_band(breakdown.total) == "LOW"
+    assert (
+        review_escalation_reason(
+            hard_stop_classification=None,
+            severity=severity_band(breakdown.total),
+            checks=checks,
+        )
+        == "CRITICAL_SEVERITY"
+    )
+
+
+@pytest.mark.parametrize(
+    ("merchant", "organization", "expected"),
+    [
+        ("Synthetic Bazaar Demo Org", "Synthetic Bazaar Demo Org", True),
+        ("Acme", "ACME Pvt. Ltd.", True),
+        ("Acme Home Goods Store", "Acme Home Goods", True),
+        ("Synthetic Bazaar Demo Org", "", False),
+        ("Synthetic Bazaar Demo Org", "   ", False),
+        ("Synthetic Bazaar Demo Org", "Bazaar", False),
+        ("Synthetic Bazaar Demo Org", "S", False),
+        ("Acme", "Acmeco Ltd", False),
+        ("Synthetic Bazaar Demo Org", None, False),
+        ("", "Acme", False),
+    ],
+)
+def test_identity_names_must_match_from_the_first_word(
+    merchant: object, organization: object, expected: bool
+) -> None:
+    assert names_consistent(merchant, organization) is expected
+
+
+def test_empty_registrant_organization_is_impersonation() -> None:
+    snapshot = _snapshot("COMPLETE_CLEAN")
+    whois = snapshot["whois"]
+    assert isinstance(whois, dict)
+    whois["registrantOrganization"] = ""
+    checks, _ = deterministic_checks(snapshot, now=NOW)
+    identity = next(item for item in checks if item.check_key == "identity_consistency")
+    assert identity.classification == "IMPERSONATION"
+
+
+@pytest.mark.parametrize("median", [None, 0, "179900", 10**12])
+def test_price_outliers_ignore_the_snapshot_median(median: object) -> None:
+    snapshot = _snapshot("PRICE_OUTLIER")
+    catalogue = snapshot["catalogue"]
+    assert isinstance(catalogue, dict)
+    if median is None:
+        del catalogue["medianPricePaise"]
+    else:
+        catalogue["medianPricePaise"] = median
+    checks, _ = deterministic_checks(snapshot, now=NOW)
+    outlier = next(item for item in checks if item.check_key == "pricing_outliers")
+    assert outlier.classification == "UNREALISTIC_CLAIM"
+    assert outlier.earned == 0

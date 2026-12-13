@@ -25,8 +25,8 @@ from relaypay.risk_review.checks import (
     ScoreBreakdown,
     claims_risk,
     deterministic_checks,
-    escalation_reason,
     is_hard_stop,
+    review_escalation_reason,
     severity_band,
 )
 from relaypay.risk_review.findings import (
@@ -353,11 +353,11 @@ def execute_review(
         )
         session.add(version)
         session.flush([version])
-        reason = None
-        if hard_stop:
-            reason = escalation_reason(hard_stop_classification, severity)
-        elif severity in {"HIGH", "CRITICAL"}:
-            reason = "CRITICAL_SEVERITY" if severity == "CRITICAL" else "HIGH_SEVERITY"
+        reason = review_escalation_reason(
+            hard_stop_classification=hard_stop_classification if hard_stop else None,
+            severity=severity,
+            checks=checks,
+        )
         if reason is not None:
             existing_escalation = session.scalar(
                 select(RiskEscalation).where(RiskEscalation.risk_review_id == review.id)

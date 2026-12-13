@@ -13,7 +13,7 @@ of an empty data volume. It does not run again.
 
 | Database | Migrator role | App role | Alembic tree | Head revision |
 | --- | --- | --- | --- | --- |
-| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0036_statement_key_index` |
+| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0037_inbound_signed_bytes_index` |
 | `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0008_statement_period_index` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
 | `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0001_commerce` |

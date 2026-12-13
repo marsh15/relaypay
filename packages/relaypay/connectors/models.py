@@ -134,6 +134,13 @@ class InboundWebhookEvent(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         CheckConstraint("octet_length(payload_sha256) = 32"),
         CheckConstraint("status IN ('PENDING', 'PROCESSING', 'PROCESSED', 'DEAD_LETTER')"),
         Index("ix_inbound_webhook_claim", "status", "next_attempt_at"),
+        # Admission looks up identical signed bytes (timestamp plus body digest) per connector.
+        Index(
+            "ix_inbound_webhook_signed_bytes",
+            "connector_id",
+            "signature_timestamp",
+            "payload_sha256",
+        ),
     )
 
     public_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)

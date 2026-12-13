@@ -171,7 +171,11 @@ prefix is accepted) keyed with `COMMERCE_CONTROL_SECRET`. Timestamps outside
 is checked before the body is parsed. Accepted bytes are stored once and processed by the poller
 ([backlog](../operations/runbook.md#inbound-connector-event-backlog)). Response `202`; a
 byte-identical replay returns `200` with `Inbound-Replayed: true`; the same provider event id with
-different bytes returns `409 WEBHOOK_EVENT_CONFLICT`. When `EDGE_ORIGIN_SIGNATURE_REQUIRED=true`
+different bytes returns `409 WEBHOOK_EVENT_CONFLICT`. The signature does not cover
+`X-Provider-Event-ID`, so the same signed timestamp and body under a different event id is also a
+replay of the stored event (`200`, `Inbound-Replayed: true`). Admission requires an `ACTIVE`
+connector and the shared secret; revoking one connector version does not withdraw inbound
+admission. When `EDGE_ORIGIN_SIGNATURE_REQUIRED=true`
 this path (like `/api/v1*`) also requires the edge origin signature.
 
 ## Inbound PSP webhooks

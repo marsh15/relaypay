@@ -103,4 +103,16 @@ describe("RelayPay edge", () => {
     await worker.queue({ messages: [{ body: { connectorId: `con_${"a".repeat(32)}`, digest, eventId: "evt-1", providerTimestamp: "1760000000", providerSignature: `v1=${"b".repeat(64)}`, traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01` }, retry, ack }] } as never, env);
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 2 }); expect(ack).not.toHaveBeenCalled(); vi.restoreAllMocks();
   });
+
+  it.each([
+    [401, "ack"], [404, "ack"], [409, "ack"], [413, "ack"],
+    [408, "retry"], [429, "retry"], [500, "retry"], [503, "retry"],
+  ])("handles origin status %i with %s", async (status, expected) => {
+    const env = environment(); const bytes = new TextEncoder().encode("{}"); const digestBytes = await crypto.subtle.digest("SHA-256", bytes); const digest = [...new Uint8Array(digestBytes)].map((v) => v.toString(16).padStart(2, "0")).join(""); await env.WEBHOOK_ARCHIVE.put(`sha256/${digest}`, bytes);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status })); const retry = vi.fn(); const ack = vi.fn();
+    await worker.queue({ messages: [{ body: { connectorId: `con_${"a".repeat(32)}`, digest, eventId: "evt-1", providerTimestamp: "1760000000", providerSignature: `v1=${"b".repeat(64)}`, traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01` }, retry, ack }] } as never, env);
+    if (expected === "ack") { expect(ack).toHaveBeenCalledOnce(); expect(retry).not.toHaveBeenCalled(); }
+    else { expect(retry).toHaveBeenCalledWith({ delaySeconds: 2 }); expect(ack).not.toHaveBeenCalled(); }
+    vi.restoreAllMocks();
+  });
 });

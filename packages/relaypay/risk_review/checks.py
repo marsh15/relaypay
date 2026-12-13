@@ -7,6 +7,8 @@ reproducible byte-for-byte; models never assign scores.
 
 from __future__ import annotations
 
+import re
+import statistics
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -187,17 +189,7 @@ def check_domain(snapshot: dict[str, object], *, now: datetime) -> list[CheckRes
             5,
         )
     )
-    merchant = identity.get("merchantName")
-    organization = whois.get("registrantOrganization")
-    consistent = (
-        isinstance(merchant, str)
-        and isinstance(organization, str)
-        and bool(merchant)
-        and (
-            merchant.casefold() in organization.casefold()
-            or organization.casefold() in merchant.casefold()
-        )
-    )
+    consistent = names_consistent(identity.get("merchantName"), whois.get("registrantOrganization"))
     results.append(
         CheckResult(
             "identity_consistency",
@@ -212,6 +204,25 @@ def check_domain(snapshot: dict[str, object], *, now: datetime) -> list[CheckRes
         )
     )
     return results
+
+
+def _name_tokens(value: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[0-9a-z]+", value.casefold()))
+
+
+def names_consistent(merchant: object, organization: object) -> bool:
+    """True when one name's words begin the other's, so "Acme" matches "Acme Pvt Ltd".
+
+    Both names must contain at least one word. A fragment from the middle of a name ("Bazaar" in
+    "Synthetic Bazaar Demo Org") or an empty name does not match.
+    """
+    if not isinstance(merchant, str) or not isinstance(organization, str):
+        return False
+    first, second = _name_tokens(merchant), _name_tokens(organization)
+    if not first or not second:
+        return False
+    shorter, longer = (first, second) if len(first) <= len(second) else (second, first)
+    return longer[: len(shorter)] == shorter
 
 
 def check_category(snapshot: dict[str, object]) -> list[CheckResult]:
@@ -293,9 +304,10 @@ def check_pricing(snapshot: dict[str, object]) -> list[CheckResult]:
             5,
         )
     )
-    median = catalogue.get("medianPricePaise")
+    # The median comes from the observed prices, never from the snapshot's own summary field.
     outliers = 0
-    if isinstance(median, int) and median > 0 and prices:
+    if prices:
+        median = statistics.median_low(prices)
         outliers = sum(1 for price in prices if price > median * PRICING_OUTLIER_FACTOR)
     results.append(
         CheckResult(
@@ -355,6 +367,24 @@ def severity_band(total: int) -> str:
 
 def is_hard_stop(classification: str) -> bool:
     return classification in HARD_STOP_CLASSIFICATIONS
+
+
+def review_escalation_reason(
+    *, hard_stop_classification: str | None, severity: str, checks: list[CheckResult]
+) -> str | None:
+    """Why a scored review escalates, or None when it can complete.
+
+    A hard stop escalates with its classification. Otherwise a HIGH or CRITICAL total escalates,
+    and so does any single deterministic check of CRITICAL severity: a check that cannot verify
+    something critical (an absent category, say) must not let a low total complete the review.
+    """
+    if hard_stop_classification is not None:
+        return escalation_reason(hard_stop_classification, severity)
+    if severity == "CRITICAL" or any(check.severity == "CRITICAL" for check in checks):
+        return "CRITICAL_SEVERITY"
+    if severity == "HIGH":
+        return "HIGH_SEVERITY"
+    return None
 
 
 def escalation_reason(classification: str, severity: str) -> str | None:

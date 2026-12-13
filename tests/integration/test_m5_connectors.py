@@ -329,16 +329,35 @@ def test_inbound_signature_replay_dedup_attempts_and_commerce_sync() -> None:
                 replay_seconds=300,
             )
         assert invalid.value.code == "INVALID_WEBHOOK_SIGNATURE"
-        failed_event, _ = accept_inbound_webhook(
+        # The signature does not cover the event identifier header, so the same signed bytes
+        # under a new identifier must replay the stored event instead of creating another.
+        renamed, renamed_replayed = accept_inbound_webhook(
             factory,
             connector_public_id=issued.connector_public_id,
-            provider_event_id=f"failed-{uuid.uuid4().hex}",
+            provider_event_id=f"renamed-{uuid.uuid4().hex}",
             timestamp_text=timestamp,
             signature=_signature(timestamp, body),
             body=body,
             secret=WEBHOOK_SECRET,
             replay_seconds=300,
         )
+        assert renamed_replayed and renamed.id == event.id
+        failed_body = json.dumps(
+            {"paymentId": payment_id, "type": "payment.refunded.v1"},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+        failed_event, failed_replayed = accept_inbound_webhook(
+            factory,
+            connector_public_id=issued.connector_public_id,
+            provider_event_id=f"failed-{uuid.uuid4().hex}",
+            timestamp_text=timestamp,
+            signature=_signature(timestamp, failed_body),
+            body=failed_body,
+            secret=WEBHOOK_SECRET,
+            replay_seconds=300,
+        )
+        assert not failed_replayed
         failed_claim = claim_inbound_webhook(factory)
         assert failed_claim is not None
 

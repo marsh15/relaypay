@@ -343,11 +343,15 @@ def accept_inbound_webhook(
         )
     digest = hashlib.sha256(body).digest()
     with factory() as session, session.begin():
+        # The row lock serialises admission per connector, so two submissions of the same
+        # signed bytes cannot both pass the signed-bytes check below.
         connector = session.scalar(
-            select(Connector).where(
+            select(Connector)
+            .where(
                 Connector.public_id == connector_public_id,
                 Connector.status == "ACTIVE",
             )
+            .with_for_update()
         )
         if connector is None:
             raise not_found("Connector")
@@ -365,6 +369,20 @@ def accept_inbound_webhook(
                     http_status=409,
                 )
             return existing, True
+        # The signature covers the timestamp and body but not the event identifier header, so
+        # the same signed message under a new identifier is a replay of the stored event.
+        same_signed_bytes = session.scalar(
+            select(InboundWebhookEvent)
+            .where(
+                InboundWebhookEvent.connector_id == connector.id,
+                InboundWebhookEvent.signature_timestamp == timestamp,
+                InboundWebhookEvent.payload_sha256 == digest,
+            )
+            .order_by(InboundWebhookEvent.created_at, InboundWebhookEvent.id)
+            .limit(1)
+        )
+        if same_signed_bytes is not None:
+            return same_signed_bytes, True
         event = InboundWebhookEvent(
             id=new_uuid(),
             public_id=new_public_id("iwe"),

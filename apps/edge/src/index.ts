@@ -129,12 +129,21 @@ async function webhook(request: Request, env: Env, connectorId: string): Promise
   return Response.json({ digest, queued: true }, { status: 202, headers: securityHeaders() });
 }
 
-async function forward(reference: WebhookReference, env: Env): Promise<boolean> {
-  const object = await env.WEBHOOK_ARCHIVE.get(`sha256/${reference.digest}`); if (!object) return false;
-  const body = await object.arrayBuffer(); if (await sha256(body) !== reference.digest) return false;
+type ForwardOutcome = "delivered" | "rejected" | "retry";
+// Origin answers that a retry cannot change: a 4xx other than timeout, too-early and rate limit.
+const RETRYABLE_CLIENT_STATUSES = new Set([408, 425, 429]);
+function forwardOutcome(status: number): ForwardOutcome {
+  if (status >= 200 && status < 300) return "delivered";
+  if (status >= 400 && status < 500 && !RETRYABLE_CLIENT_STATUSES.has(status)) return "rejected";
+  return "retry";
+}
+
+async function forward(reference: WebhookReference, env: Env): Promise<ForwardOutcome> {
+  const object = await env.WEBHOOK_ARCHIVE.get(`sha256/${reference.digest}`); if (!object) return "retry";
+  const body = await object.arrayBuffer(); if (await sha256(body) !== reference.digest) return "retry";
   const target = `/api/inbound/v1/connectors/${reference.connectorId}/events`; const headers = await originHeaders(env, "POST", target, body, reference.traceparent);
   headers.set("x-provider-event-id", reference.eventId); headers.set("x-provider-timestamp", reference.providerTimestamp); headers.set("x-provider-signature", reference.providerSignature); headers.set("content-type", "application/json");
-  try { const response = await fetch(new URL(target, env.ORIGIN_BASE_URL), { method: "POST", headers, body, redirect: "manual" }); return response.status >= 200 && response.status < 300; } catch { return false; }
+  try { const response = await fetch(new URL(target, env.ORIGIN_BASE_URL), { method: "POST", headers, body, redirect: "manual" }); return forwardOutcome(response.status); } catch { return "retry"; }
 }
 
 export default {
@@ -147,6 +156,12 @@ export default {
     return jsonError(404, "EDGE_ROUTE_NOT_FOUND", "Resource not found");
   },
   async queue(batch: MessageBatch<WebhookReference>, env: Env): Promise<void> {
-    for (const message of batch.messages) { if (await forward(message.body, env)) message.ack(); else message.retry({ delaySeconds: 2 }); }
+    for (const message of batch.messages) {
+      const outcome = await forward(message.body, env);
+      if (outcome === "retry") { message.retry({ delaySeconds: 2 }); continue; }
+      // A permanent origin rejection is acknowledged and counted rather than retried to exhaustion.
+      if (outcome === "rejected") count("relaypay_edge_webhooks_total{outcome=\"origin_rejected\"}");
+      message.ack();
+    }
   },
 } satisfies ExportedHandler<Env, WebhookReference>;
