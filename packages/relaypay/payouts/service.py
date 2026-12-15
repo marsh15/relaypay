@@ -424,6 +424,33 @@ def create_payout(
             )
 
 
+def _retry_replay(
+    session: Session,
+    principal: Principal,
+    environment_id: uuid.UUID,
+    key_digest: bytes,
+    fingerprint: Fingerprint,
+) -> CommandResult | None:
+    existing = session.scalar(
+        select(PayoutAttempt).where(
+            PayoutAttempt.organisation_id == principal.organisation_id,
+            PayoutAttempt.environment_id == environment_id,
+            PayoutAttempt.idempotency_key_digest == key_digest,
+        )
+    )
+    if existing is None:
+        return None
+    if existing.fingerprint_sha256 != fingerprint.sha256:
+        raise RelayPayError(
+            code="IDEMPOTENCY_KEY_REUSED",
+            message="The idempotency key was already used for a different request",
+            http_status=409,
+        )
+    if existing.response_bytes is None:
+        raise RuntimeError("payout retry record is missing its stored response")
+    return CommandResult(201, existing.response_bytes, True)
+
+
 def create_retry(
     factory: sessionmaker[Session],
     *,
@@ -438,23 +465,9 @@ def create_retry(
     key_digest = digest_secret(idempotency_key, key_pepper)
     with factory() as session, session.begin():
         environment = _environment(session, principal, environment_public_id)
-        existing = session.scalar(
-            select(PayoutAttempt).where(
-                PayoutAttempt.organisation_id == principal.organisation_id,
-                PayoutAttempt.environment_id == environment.id,
-                PayoutAttempt.idempotency_key_digest == key_digest,
-            )
-        )
-        if existing is not None:
-            if existing.fingerprint_sha256 != fingerprint.sha256:
-                raise RelayPayError(
-                    code="IDEMPOTENCY_KEY_REUSED",
-                    message="The idempotency key was already used for a different request",
-                    http_status=409,
-                )
-            if existing.response_bytes is None:
-                raise RuntimeError("payout retry record is missing its stored response")
-            return CommandResult(201, existing.response_bytes, True)
+        replay = _retry_replay(session, principal, environment.id, key_digest, fingerprint)
+        if replay is not None:
+            return replay
         payout = session.scalar(
             select(Payout)
             .where(
@@ -466,6 +479,11 @@ def create_retry(
         )
         if payout is None:
             raise not_found("Payout")
+        # A concurrent request with the same key may have committed while this
+        # one waited for the payout lock; replay it instead of refusing.
+        replay = _retry_replay(session, principal, environment.id, key_digest, fingerprint)
+        if replay is not None:
+            return replay
         if payout.status != "FAILED":
             raise RelayPayError(
                 code="PAYOUT_RETRY_NOT_ALLOWED",

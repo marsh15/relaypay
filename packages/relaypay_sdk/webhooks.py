@@ -13,4 +13,8 @@ def verify_webhook(
     expected = hmac.new(
         secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256
     ).hexdigest()
-    return signature.startswith("v1=") and hmac.compare_digest(signature[3:], expected)
+    # Compare bytes: compare_digest raises TypeError on non-ASCII str input,
+    # which would turn a forged header into an unhandled error.
+    return signature.startswith("v1=") and hmac.compare_digest(
+        signature[3:].encode(), expected.encode()
+    )

@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from relaypay.agent_runtime.models import (
@@ -25,6 +25,8 @@ from relaypay.settlement_intelligence.models import SettlementQuestion
 from relaypay.subscriptions.models import RecoveryCase, ScheduledRecoveryAction, SubscriptionInvoice
 
 ANALYTICS_VERSION = 1
+# Recovery cases closed before any action because no recovery was possible.
+UNRECOVERABLE_AT_INTAKE = ("NON_RETRYABLE_FAILURE", "NO_CONSENTED_ACTION")
 
 # Versioned manual handling-time baselines in minutes per completed workflow kind.
 MANUAL_TIME_BASELINE_VERSION = 1
@@ -146,6 +148,10 @@ def recovery_outcomes(
     session: Session, scope: tuple[uuid.UUID, uuid.UUID]
 ) -> tuple[Ratio, int, int]:
     organisation_id, environment_id = scope
+    # Eligible: every case recovery could act on. Failed recoveries (retries
+    # exhausted, policy expired, opted out) stay in the denominator; only cases
+    # closed at intake with no recovery possible (a hard decline or no consented
+    # action) are left out.
     eligible = (
         session.scalar(
             select(func.count())
@@ -153,7 +159,11 @@ def recovery_outcomes(
             .where(
                 RecoveryCase.organisation_id == organisation_id,
                 RecoveryCase.environment_id == environment_id,
-                RecoveryCase.status.in_(("OPEN", "SCHEDULED", "RECOVERED")),
+                ~and_(
+                    func.coalesce(RecoveryCase.termination_reason, "").in_(UNRECOVERABLE_AT_INTAKE),
+                    RecoveryCase.payment_retry_count == 0,
+                    RecoveryCase.message_count == 0,
+                ),
             )
         )
         or 0

@@ -109,7 +109,10 @@ def _coverage(conn: sqlite3.Connection, mapping: Mapping) -> tuple[str, ...]:
             "the settlement has no status column, so every settlement row counts as landed"
         )
     if mapping.settlement.kind is None or mapping.orders.kind is None:
-        notes.append("refund checks not evaluated: a kind column is needed on both sides")
+        notes.append(
+            "refund checks not evaluated: a kind column is needed on both sides, "
+            "so refund rows are matched as payments"
+        )
     return tuple(notes)
 
 

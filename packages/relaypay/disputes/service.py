@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -253,6 +254,21 @@ def read_package_for_admin(
     return package
 
 
+def _require_editable_case(session: Session, case: DisputeCase) -> None:
+    """Lock the case and refuse new drafts or packages once submission has begun.
+
+    The network already holds (or may hold) the submitted package, so the case
+    cannot return to drafting and approval.
+    """
+    session.refresh(case, with_for_update=True)
+    if case.status in {"SUBMITTING", "SUBMITTED"}:
+        raise RelayPayError(
+            code="DISPUTE_ALREADY_SUBMITTED",
+            message="The dispute case has already been submitted to the network",
+            http_status=409,
+        )
+
+
 def create_draft(
     session: Session,
     *,
@@ -300,14 +316,8 @@ def create_draft(
         supersedes_id=None if previous is None else previous.id,
     )
     if previous is not None:
-        session.execute(
-            update(DisputePackageVersion)
-            .where(
-                DisputePackageVersion.dispute_case_id == case.id,
-                DisputePackageVersion.status.in_(("FROZEN", "APPROVED")),
-            )
-            .values(status="INVALIDATED")
-        )
+        # Lock order is approval, package, case, the same as an approval
+        # decision, so a draft edit and a decision cannot deadlock.
         artifact_ids = select(DisputePackageVersion.workflow_artifact_id).where(
             DisputePackageVersion.dispute_case_id == case.id
         )
@@ -319,6 +329,17 @@ def create_draft(
             )
             .values(status="INVALIDATED")
         )
+        session.execute(
+            update(DisputePackageVersion)
+            .where(
+                DisputePackageVersion.dispute_case_id == case.id,
+                DisputePackageVersion.status.in_(("FROZEN", "APPROVED")),
+            )
+            .values(status="INVALIDATED")
+        )
+    # Checked under the case lock, last, so a submission that began meanwhile
+    # rolls the whole draft back.
+    _require_editable_case(session, case)
     case.status = "DRAFTED"
     session.add(item)
     return item
@@ -335,6 +356,7 @@ def freeze_draft(
 ) -> tuple[DisputePackageVersion, ApprovalRequest]:
     if draft.dispute_case_id != case.id or case.workflow_run_id is None:
         raise ValueError("draft and workflow must belong to the dispute case")
+    _require_editable_case(session, case)
     run = session.get(WorkflowRun, case.workflow_run_id)
     if run is None:
         raise not_found("Workflow run")
@@ -482,8 +504,11 @@ def submit_approved_package(
             if is_new_attempt
             else network.lookup(stable_key=stable_key)
         )
-    except (ConnectionError, TimeoutError):
+    except (ConnectionError, TimeoutError, httpx.HTTPError, ValueError):
+        # HTTP clients raise httpx errors and ValueError for an unreadable body;
+        # the submission may still have landed, so the outcome is ambiguous.
         observation = NetworkObservation("UNKNOWN", "NETWORK_AMBIGUOUS", b"")
+    invalidated = False
     with factory() as session, session.begin():
         persisted = session.get(DisputeSubmissionAttempt, attempt_id)
         if persisted is None:
@@ -492,16 +517,26 @@ def submit_approved_package(
         package = session.get(DisputePackageVersion, persisted.package_version_id)
         if package is not None and package.status not in {"APPROVED", "SUBMITTED"}:
             # The approval was invalidated while the network call was in
-            # flight. The observation is recorded as immutable evidence, but
-            # the package and case must not be marked SUBMITTED.
+            # flight. The observation is committed as immutable evidence
+            # before the error is raised; the package and case must not be
+            # marked SUBMITTED.
             persisted.response_code = observation.code
             persisted.response_sha256 = hashlib.sha256(observation.response_bytes).digest()
             persisted.status = "FAILED"
-            raise RelayPayError(
-                code="PACKAGE_INVALIDATED_BEFORE_SUBMISSION",
-                message="Exact package approval was invalidated before submission completed",
-                http_status=409,
-            )
+            persisted.completed_at = timestamp
+            invalidated = True
+    if invalidated:
+        raise RelayPayError(
+            code="PACKAGE_INVALIDATED_BEFORE_SUBMISSION",
+            message="Exact package approval was invalidated before submission completed",
+            http_status=409,
+        )
+    with factory() as session, session.begin():
+        persisted = session.get(DisputeSubmissionAttempt, attempt_id)
+        if persisted is None:
+            raise not_found("Dispute submission attempt")
+        case = session.get(DisputeCase, persisted.dispute_case_id)
+        package = session.get(DisputePackageVersion, persisted.package_version_id)
         persisted.response_code = observation.code
         persisted.response_sha256 = hashlib.sha256(observation.response_bytes).digest()
         if observation.status == "SUCCEEDED":

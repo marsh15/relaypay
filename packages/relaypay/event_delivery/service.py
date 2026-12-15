@@ -150,6 +150,7 @@ def _store_event(
         )
         .where(
             WebhookEndpointVersion.organisation_id == organisation_id,
+            WebhookEndpointVersion.environment_id == environment_id,
             WebhookEndpoint.status == "ACTIVE",
             WebhookEndpointVersion.active_from <= timestamp,
             or_(

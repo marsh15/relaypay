@@ -2,8 +2,10 @@ import hashlib
 import os
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from relaypay.agent_runtime.models import WorkflowDefinition
+from relaypay.analytics.service import recovery_outcomes
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
@@ -25,10 +27,40 @@ from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
 )
-from relaypay.subscriptions.service import create_invoice, create_subscription, record_opt_out
+from relaypay.subscriptions.service import (
+    create_invoice,
+    create_subscription,
+    record_opt_out,
+    terminate_case,
+)
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("connection failed"),
+        httpx.HTTPStatusError(
+            "bad status",
+            request=httpx.Request("GET", "https://example.test"),
+            response=httpx.Response(500),
+        ),
+        ValueError("invalid response"),
+    ],
+)
+def test_recovery_http_errors_are_ambiguous(error: Exception) -> None:
+    def fail() -> None:
+        raise error
+
+    observation = execution._safe_network_call(fail)
+    assert (observation.status, observation.code, observation.response_bytes) == (
+        "UNKNOWN",
+        "TRANSPORT_UNKNOWN",
+        b"",
+    )
 
 
 def _envelope(
@@ -259,6 +291,17 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
                 )
             ).all()
             assert remaining == []
+
+        # The recovered payment made the case terminal; replaying the executed
+        # action returns its recorded outcome without a second network effect.
+        replayed = execute_payment_action(
+            factory,
+            action_public_id=payment_action_id,
+            network=payments,
+            now=now + timedelta(hours=25),
+        )
+        assert replayed.status == "EXECUTED"
+        assert payments.effect_count == 1
     finally:
         engine.dispose()
 
@@ -416,5 +459,149 @@ def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
         assert batches[-1] == 0
         assert sum(batches) >= 1
         assert attempts["count"] == 1
+    finally:
+        engine.dispose()
+
+
+def _open_case(session: Session, now: datetime, name: str) -> RecoveryCase:
+    organisation = Organisation(
+        id=new_uuid(), public_id=new_public_id("org"), name=name, status="ACTIVE"
+    )
+    session.add(organisation)
+    session.flush([organisation])
+    environment = session.scalar(
+        select(Environment).where(
+            Environment.organisation_id == organisation.id,
+            Environment.environment_type == "TEST",
+        )
+    )
+    assert environment is not None
+    customer = Customer(
+        id=new_uuid(),
+        public_id=new_public_id("cus"),
+        organisation_id=organisation.id,
+        environment_id=environment.id,
+        merchant_customer_reference=f"recovery-{new_uuid().hex}",
+        display_name="Synthetic Subscriber",
+    )
+    definition = WorkflowDefinition(
+        id=new_uuid(),
+        public_id=new_public_id("wdf"),
+        organisation_id=organisation.id,
+        environment_id=environment.id,
+        name="subscription-recovery",
+        version=1,
+        definition_sha256=hashlib.sha256(b"subscription-recovery-v1").digest(),
+        definition={"steps": []},
+        status="ACTIVE",
+    )
+    session.add_all([customer, definition])
+    subscription = create_subscription(
+        session,
+        organisation_id=organisation.id,
+        environment_id=environment.id,
+        customer_public_id=customer.public_id,
+        external_id=f"subscription-{new_uuid().hex}",
+        plan_reference="monthly",
+        amount=12_500,
+        consent={"channels": ["EMAIL"], "displayName": "Synthetic Subscriber"},
+    )
+    session.flush([subscription])
+    invoice = create_invoice(
+        session, subscription=subscription, external_id=f"invoice-{new_uuid().hex}", due_at=now
+    )
+    session.flush([invoice])
+    outcome = consume_recurring_payment_failed(
+        session,
+        _envelope(
+            organisation=organisation,
+            environment=environment,
+            subscription_id=subscription.public_id,
+            invoice_id=invoice.public_id,
+            provider_attempt_id=f"provider-{new_uuid().hex}",
+            provider_code="INSUFFICIENT_FUNDS",
+            outcome="VERIFIED_FAILED",
+            occurred_at=now,
+        ),
+    )
+    assert outcome.case is not None
+    return outcome.case
+
+
+def test_recovery_batch_expires_a_case_with_no_action_left_to_run() -> None:
+    # A case whose actions have all run (or been cancelled) is never reached
+    # through a due action, so the batch must expire it once its window closes.
+    database_url = os.getenv(
+        "RELAYPAY_DATABASE_URL",
+        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
+    )
+    engine = build_engine(database_url, application_name="m12-recovery-expiry-sweep")
+    factory = build_session_factory(engine)
+    now = datetime.now(UTC)
+    try:
+        with factory() as session, session.begin():
+            case = _open_case(session, now, "Recovery expiry sweep")
+            for action in session.scalars(
+                select(ScheduledRecoveryAction).where(
+                    ScheduledRecoveryAction.recovery_case_id == case.id
+                )
+            ):
+                action.status = "CANCELLED"
+            case_id = case.id
+            expires_at = case.expires_at
+        after_window = expires_at + timedelta(minutes=1)
+        # The sweep is global and oldest-first; drain so this case is reached
+        # even on a database holding earlier runs' expired cases.
+        for _ in range(100):
+            if (
+                run_recovery_action_batch(
+                    factory,
+                    communication_network=DeterministicCommunicationNetwork(),
+                    payment_network=DeterministicRecurringPaymentNetwork(),
+                    now=after_window,
+                    limit=50,
+                )
+                == 0
+            ):
+                break
+        with factory() as session, session.begin():
+            expired = session.get(RecoveryCase, case_id)
+            assert expired is not None
+            assert expired.status == "EXPIRED"
+            assert expired.termination_reason == "POLICY_EXPIRED"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("reason", "retries", "eligible"),
+    [
+        # Recovery ran and failed: it counts against the recovery rate.
+        ("PAYMENT_RETRIES_EXHAUSTED", 3, 1),
+        ("CUSTOMER_OPT_OUT", 0, 1),
+        # A hard decline after a retry was still a recovery attempt.
+        ("NON_RETRYABLE_FAILURE", 1, 1),
+        # Closed at intake with nothing recovery could do: left out.
+        ("NON_RETRYABLE_FAILURE", 0, 0),
+    ],
+)
+def test_recovery_rate_denominator_keeps_failed_recoveries(
+    reason: str, retries: int, eligible: int
+) -> None:
+    database_url = os.getenv(
+        "RELAYPAY_DATABASE_URL",
+        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
+    )
+    engine = build_engine(database_url, application_name="m12-recovery-rate-denominator")
+    factory = build_session_factory(engine)
+    now = datetime.now(UTC)
+    try:
+        with factory() as session, session.begin():
+            case = _open_case(session, now, "Recovery rate denominator")
+            case.payment_retry_count = retries
+            terminate_case(session, case=case, reason=reason, now=now)
+            session.flush()
+            rate, _, _ = recovery_outcomes(session, (case.organisation_id, case.environment_id))
+            assert (rate.numerator, rate.denominator) == (0, eligible)
     finally:
         engine.dispose()

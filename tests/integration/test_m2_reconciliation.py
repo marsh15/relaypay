@@ -202,6 +202,27 @@ def test_statement_import_replay_conflict_and_immutable_evidence() -> None:
     engine.dispose()
 
 
+@pytest.mark.parametrize("amount", [" 12", "+12", "1_000", "١٢", "012"])
+def test_statement_parser_rejects_noncanonical_amounts(amount: str) -> None:
+    row = json.loads(_statement(datetime.now(UTC)))
+    row["items"][0]["amount"] = amount
+    with pytest.raises(RelayPayError) as raised:
+        parse_statement(json.dumps(row).encode(), "JSON")
+    assert raised.value.code == "INVALID_STATEMENT"
+    assert raised.value.message == "Statement field amount is invalid"
+
+
+def test_statement_parser_preserves_canonical_amount_behavior() -> None:
+    row = json.loads(_statement(datetime.now(UTC)))
+    row["items"][0]["amount"] = "12"
+    assert parse_statement(json.dumps(row).encode(), "JSON")[0].amount == 12
+    row["items"][0]["amount"] = "0"
+    with pytest.raises(RelayPayError) as raised:
+        parse_statement(json.dumps(row).encode(), "JSON")
+    assert raised.value.code == "INVALID_STATEMENT"
+    assert raised.value.message == "Statement field amount must be positive"
+
+
 def test_statement_parser_accepts_csv_and_rejects_duplicate_items() -> None:
     occurred_at = datetime.now(UTC)
     output = io.StringIO(newline="")

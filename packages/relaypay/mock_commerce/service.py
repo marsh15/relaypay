@@ -123,7 +123,16 @@ def synchronize_event(
                 order.status = "PAID"
         elif event_type == "refund.succeeded.v1":
             link.status = "REFUNDED"
-            order.status = "REFUNDED"
+            session.flush([link])
+            # An order paid by several links is refunded only once none is still paid.
+            still_paid = session.scalar(
+                select(func.count()).where(
+                    CommercePaymentLink.commerce_order_id == order.id,
+                    CommercePaymentLink.status == "PAID",
+                )
+            )
+            if not still_paid:
+                order.status = "REFUNDED"
         else:
             raise RelayPayError(
                 "COMMERCE_EVENT_UNSUPPORTED",

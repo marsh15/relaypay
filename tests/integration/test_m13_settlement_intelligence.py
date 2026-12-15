@@ -6,12 +6,16 @@ import pytest
 from relaypay.agent_runtime.models import WorkflowRun
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
+from relaypay.fees.models import FeeScheduleVersion
 from relaypay.identity.models import Environment, Organisation
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.models import LedgerAccount
 from relaypay.ledger.service import post_capture_journal, post_refund_journal
 from relaypay.merchant_balances.models import MerchantAccount
-from relaypay.merchant_balances.service import ensure_default_merchant_account
+from relaypay.merchant_balances.service import (
+    create_merchant_account,
+    ensure_default_merchant_account,
+)
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.settlement_intelligence.execution import run_forecast_batch
@@ -99,6 +103,10 @@ def _successful_capture(
     environment: Environment,
     amount: int,
     captured_at: datetime,
+    *,
+    fee_amount: int = 0,
+    gst_amount: int = 0,
+    merchant_account_id: uuid.UUID | None = None,
 ) -> Capture:
     terminal = hashlib.sha256(b'{"status":"SUCCEEDED"}').digest()
     with factory() as session, session.begin():
@@ -115,7 +123,7 @@ def _successful_capture(
             organisation_id=organisation.id,
             environment_id=environment.id,
             customer_id=customer.id,
-            merchant_account_id=None,
+            merchant_account_id=merchant_account_id,
             merchant_reference=f"m13-payment-{uuid.uuid4().hex}",
             amount=amount,
             currency="INR",
@@ -184,6 +192,24 @@ def _successful_capture(
             currency="INR",
             status="PROCESSING",
         )
+        if fee_amount or gst_amount:
+            schedule = FeeScheduleVersion(
+                public_id=new_public_id("fsv"),
+                organisation_id=organisation.id,
+                environment_id=environment.id,
+                merchant_account_id=payment.merchant_account_id,
+                version=1,
+                effective_from=captured_at - timedelta(days=1),
+                mdr_bps=200,
+                fixed_paise=0,
+                gst_bps=1800,
+                refund_fee_policy="RETAIN",
+            )
+            session.add(schedule)
+            session.flush([schedule])
+            capture.fee_schedule_version_id = schedule.id
+            capture.fee_amount = fee_amount
+            capture.gst_amount = gst_amount
         session.add_all([capture_operation, capture])
         session.flush()
         journal = post_capture_journal(
@@ -193,6 +219,8 @@ def _successful_capture(
             provider_operation_id=capture_operation.id,
             capture_id=capture.id,
             amount=amount,
+            fee_amount=fee_amount,
+            gst_amount=gst_amount,
         )
         capture.status = "SUCCEEDED"
         capture.captured_at = captured_at
@@ -889,5 +917,151 @@ def test_forecast_holds_a_capture_and_its_own_refund() -> None:
             ).all()
             assert sorted(item.item_type for item in items) == ["CAPTURE", "REFUND"]
             assert {item.capture_id for item in items} == {capture.id}
+    finally:
+        engine.dispose()
+
+
+def test_arrival_tomorrow_forecasts_the_net_payout() -> None:
+    # Settlement pays gross minus platform fee and GST; the arrival answer must
+    # agree with the pre-cutoff forecast instead of reporting the gross.
+    engine = build_engine(DATABASE_URL, application_name="m13-net-arrival")
+    factory = build_session_factory(engine)
+    try:
+        organisation, environment, account = _organisation(factory, "M13 net arrival")
+        now = SCENARIO_ANCHOR
+        _successful_capture(
+            factory,
+            organisation,
+            environment,
+            10_000,
+            now - timedelta(hours=2),
+            fee_amount=236,
+            gst_amount=42,
+        )
+        forecast = record_pre_cutoff_forecast_via(factory, organisation, environment, account, now)
+        numbers = _answer_numbers(
+            _ask(factory, organisation, environment, account, QUESTION_ARRIVAL, "net-1", now)[0]
+        )
+        assert numbers["expectedCaptureTotal"] == 9_722
+        assert numbers["expectedSettlement"] == 9_722
+        assert forecast.capture_total == 9_722
+    finally:
+        engine.dispose()
+
+
+def test_settlement_answers_stay_inside_the_asked_merchant() -> None:
+    # One environment can hold several merchant accounts; another merchant's
+    # captures and refunds must not reach this merchant's answers or forecast.
+    engine = build_engine(DATABASE_URL, application_name="m13-merchant-isolation")
+    factory = build_session_factory(engine)
+    try:
+        organisation, environment, account = _organisation(factory, "M13 merchant isolation")
+        with factory() as session, session.begin():
+            other = create_merchant_account(
+                session,
+                organisation_id=organisation.id,
+                environment_id=environment.id,
+                reference=f"m13-other-{uuid.uuid4().hex}",
+                name="Other merchant",
+                is_default=False,
+            )
+            other_id = other.id
+        now = SCENARIO_ANCHOR
+        own = _successful_capture(
+            factory, organisation, environment, 7_000, now - timedelta(hours=3)
+        )
+        foreign = _successful_capture(
+            factory,
+            organisation,
+            environment,
+            50_000,
+            now - timedelta(hours=3),
+            merchant_account_id=other_id,
+        )
+        _successful_refund(
+            factory, organisation, environment, foreign, 5_000, now - timedelta(hours=1)
+        )
+        unsettled = _ask(
+            factory, organisation, environment, account, QUESTION_UNSETTLED, "mi-1", now
+        )[0]
+        assert _answer_numbers(unsettled)["unsettledTotal"] == 7_000
+        refund = _answer_numbers(
+            _ask(factory, organisation, environment, account, QUESTION_REFUND, "mi-2", now)[0]
+        )
+        assert refund["refundCount"] == 0
+        forecast = record_pre_cutoff_forecast_via(factory, organisation, environment, account, now)
+        assert forecast.capture_total == 7_000
+        answer = unsettled["answer"]
+        assert isinstance(answer, dict)
+        cited = {str(item["recordId"]) for item in answer["citations"] if isinstance(item, dict)}
+        assert own.public_id in cited
+        assert foreign.public_id not in cited
+    finally:
+        engine.dispose()
+
+
+def test_same_question_on_a_later_business_date_is_answered_afresh() -> None:
+    # Answers depend on the day, so identical text replays only within one
+    # business date; a week later the question is answered from current data.
+    engine = build_engine(DATABASE_URL, application_name="m13-daily-replay")
+    factory = build_session_factory(engine)
+    try:
+        organisation, environment, account = _organisation(factory, "M13 daily replay")
+        day_one = SCENARIO_ANCHOR
+        day_two = day_one + timedelta(days=7)
+        first, first_replayed = _ask(
+            factory, organisation, environment, account, QUESTION_UNSETTLED, "day-1", day_one
+        )
+        same_day, same_day_replayed = _ask(
+            factory, organisation, environment, account, QUESTION_UNSETTLED, "day-1b", day_one
+        )
+        assert first_replayed is False
+        assert same_day_replayed is True
+        assert same_day["id"] == first["id"]
+        _successful_capture(
+            factory, organisation, environment, 12_000, day_two - timedelta(hours=1)
+        )
+        later, later_replayed = _ask(
+            factory, organisation, environment, account, QUESTION_UNSETTLED, "day-2", day_two
+        )
+        assert later_replayed is False
+        assert later["id"] != first["id"]
+        assert _answer_numbers(later)["unsettledTotal"] == 12_000
+    finally:
+        engine.dispose()
+
+
+def test_refund_cash_impact_sums_every_refund_past_the_citation_cap() -> None:
+    from relaypay.settlement_intelligence.queries import MAX_CITED_RECORDS
+
+    engine = build_engine(DATABASE_URL, application_name="m13-refund-cap")
+    factory = build_session_factory(engine)
+    try:
+        organisation, environment, account = _organisation(factory, "M13 refund cap")
+        now = SCENARIO_ANCHOR
+        count = MAX_CITED_RECORDS + 5
+        capture = _successful_capture(
+            factory, organisation, environment, count * 1_000, now - timedelta(hours=3)
+        )
+        for index in range(count):
+            _successful_refund(
+                factory,
+                organisation,
+                environment,
+                capture,
+                1_000,
+                now - timedelta(hours=2) + timedelta(seconds=index),
+            )
+        numbers = _answer_numbers(
+            _ask(factory, organisation, environment, account, QUESTION_REFUND, "cap-1", now)[0]
+        )
+        assert numbers["refundCount"] == count
+        assert numbers["refundTotal"] == count * 1_000
+        assert (
+            numbers["reducesPendingPayable"]
+            + numbers["drawsAvailablePayable"]
+            + numbers["createsReceivable"]
+            == count * 1_000
+        )
     finally:
         engine.dispose()

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -85,13 +86,16 @@ def _prepare_action(
     invoice = session.get(SubscriptionInvoice, case.invoice_id)
     if subscription is None or invoice is None:
         raise not_found("Recovery evidence")
-    if case.status in TERMINAL_CASE_STATES:
+    # Replaying an executed action returns its recorded outcome, even after that
+    # outcome (a recovered payment, say) made the case terminal or it expired.
+    executed = action.status == "EXECUTED"
+    if case.status in TERMINAL_CASE_STATES and not executed:
         raise RelayPayError(
             code="RECOVERY_CASE_TERMINAL",
             message="No action is allowed after recovery terminates",
             http_status=409,
         )
-    if now >= case.expires_at:
+    if now >= case.expires_at and not executed:
         raise RelayPayError(
             code="RECOVERY_POLICY_EXPIRED",
             message="Recovery policy window has expired",
@@ -172,8 +176,46 @@ def _safe_network_call(call: object) -> RecoveryNetworkObservation:
         if not isinstance(value, RecoveryNetworkObservation):
             raise TypeError("network returned an invalid observation")
         return value
-    except (TimeoutError, ConnectionError):
+    except (TimeoutError, ConnectionError, httpx.HTTPError, ValueError):
+        # The HTTP clients raise httpx errors (timeouts, refused connections,
+        # non-2xx) and ValueError for an unreadable body. The request may still
+        # have taken effect, so each is an ambiguous outcome for lookup later.
         return RecoveryNetworkObservation("UNKNOWN", "TRANSPORT_UNKNOWN", b"")
+
+
+def _lock_action_and_case(
+    session: Session, prepared: "PreparedAction"
+) -> tuple[ScheduledRecoveryAction, RecoveryCase]:
+    """Lock the case, then the action, so two executors record one outcome."""
+    case = session.get(RecoveryCase, prepared.case_id, with_for_update=True)
+    action = session.get(ScheduledRecoveryAction, prepared.action_id, with_for_update=True)
+    if action is None or case is None:
+        raise not_found("Recovery action")
+    return action, case
+
+
+def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int:
+    """Expire open cases past their policy window, whatever actions they still hold.
+
+    The action batch only reaches cases that have a due action, so a case whose
+    actions have all run (a message-only case, for example) would otherwise
+    stay open after its window closes.
+    """
+    cases = session.scalars(
+        select(RecoveryCase)
+        .where(
+            ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),
+            RecoveryCase.status != "REQUIRES_REVIEW",
+            RecoveryCase.expires_at <= now,
+        )
+        .order_by(RecoveryCase.expires_at, RecoveryCase.id)
+        .with_for_update(skip_locked=True)
+        .limit(limit)
+    ).all()
+    for case in cases:
+        terminate_case(session, case=case, reason="POLICY_EXPIRED", now=now)
+        case.status = "EXPIRED"
+    return len(cases)
 
 
 def execute_message_action(
@@ -189,7 +231,7 @@ def execute_message_action(
             session, action_public_id=action_public_id, expected_type="MESSAGE", now=timestamp
         )
     if prepared.mode == "COMPLETE":
-        with factory() as session:
+        with factory() as session, session.begin():
             item = session.get(ScheduledRecoveryAction, prepared.action_id)
             if item is None:
                 raise not_found("Scheduled recovery action")
@@ -208,10 +250,10 @@ def execute_message_action(
         )
     )
     with factory() as session, session.begin():
-        action = session.get(ScheduledRecoveryAction, prepared.action_id)
-        case = session.get(RecoveryCase, prepared.case_id)
-        if action is None or case is None:
-            raise not_found("Recovery action")
+        action, case = _lock_action_and_case(session, prepared)
+        if action.status == "EXECUTED":
+            # A racing executor already recorded this action's outcome.
+            return action
         record = session.scalar(
             select(CommunicationRecord).where(CommunicationRecord.scheduled_action_id == action.id)
         )
@@ -253,7 +295,7 @@ def execute_payment_action(
             now=timestamp,
         )
     if prepared.mode == "COMPLETE":
-        with factory() as session:
+        with factory() as session, session.begin():
             item = session.get(ScheduledRecoveryAction, prepared.action_id)
             if item is None:
                 raise not_found("Scheduled recovery action")
@@ -270,10 +312,10 @@ def execute_payment_action(
         )
     )
     with factory() as session, session.begin():
-        action = session.get(ScheduledRecoveryAction, prepared.action_id)
-        case = session.get(RecoveryCase, prepared.case_id)
-        if action is None or case is None:
-            raise not_found("Recovery action")
+        action, case = _lock_action_and_case(session, prepared)
+        if action.status == "EXECUTED":
+            # A racing executor already recorded this action's outcome.
+            return action
         invoice = session.get(SubscriptionInvoice, case.invoice_id)
         if invoice is None:
             raise not_found("Subscription invoice")
@@ -339,7 +381,8 @@ def run_recovery_action_batch(
     limit: int = 10,
 ) -> int:
     timestamp = now or datetime.now(UTC)
-    processed = 0
+    with factory() as session, session.begin():
+        processed = expire_recovery_cases(session, now=timestamp, limit=limit)
     while processed < limit:
         with factory() as session, session.begin():
             candidate = session.execute(

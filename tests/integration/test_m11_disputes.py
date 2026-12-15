@@ -2,6 +2,7 @@ import hashlib
 import os
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from relaypay.agent_runtime.models import WorkflowDefinition, WorkflowRun
 from relaypay.agent_runtime.workflows import decide_approval
@@ -11,6 +12,7 @@ from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.disputes.package import PackageFile
 from relaypay.disputes.service import (
     Citation,
+    NetworkObservation,
     StructuredDisputeDraft,
     create_draft,
     freeze_draft,
@@ -29,7 +31,20 @@ from sqlalchemy import select
 pytestmark = pytest.mark.integration
 
 
-def test_dispute_edit_invalidates_approval_and_ambiguous_submit_has_one_effect() -> None:
+class _HttpxLossNetwork(DeterministicDisputeNetwork):
+    """Loses the first response the way the HTTP client reports it."""
+
+    def submit(self, *, stable_key: str, package_bytes: bytes) -> NetworkObservation:
+        try:
+            return super().submit(stable_key=stable_key, package_bytes=package_bytes)
+        except TimeoutError as error:
+            raise httpx.ConnectError("synthetic connection loss") from error
+
+
+@pytest.mark.parametrize("network_type", [DeterministicDisputeNetwork, _HttpxLossNetwork])
+def test_dispute_edit_invalidates_approval_and_ambiguous_submit_has_one_effect(
+    network_type: type[DeterministicDisputeNetwork],
+) -> None:
     database_url = os.getenv(
         "RELAYPAY_DATABASE_URL",
         "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
@@ -246,8 +261,9 @@ def test_dispute_edit_invalidates_approval_and_ambiguous_submit_has_one_effect()
             )
             mark_package_approved(session, package_public_id=package.public_id, approval=approval)
             package_public_id = package.public_id
+            revised_draft_id = revised_draft.id
 
-        network = DeterministicDisputeNetwork(lose_first_response=True)
+        network = network_type(lose_first_response=True)
         first = submit_approved_package(
             factory, package_public_id=package_public_id, network=network
         )
@@ -269,5 +285,57 @@ def test_dispute_edit_invalidates_approval_and_ambiguous_submit_has_one_effect()
             assert persisted is not None and persisted.package_bytes == frozen_bytes
             assert persisted.status == "SUBMITTED"
             assert case is not None and case.status == "SUBMITTED"
+
+        # The network holds the submitted package: the case cannot go back to
+        # drafting or approval, and a refused edit changes nothing.
+        with (
+            pytest.raises(RelayPayError) as redraft,
+            factory() as session,
+            session.begin(),
+        ):
+            case = session.scalar(
+                select(DisputeCase).where(DisputeCase.organisation_id == organisation_id)
+            )
+            assert case is not None
+            create_draft(
+                session,
+                case=case,
+                draft=StructuredDisputeDraft(
+                    classification="CONTEST",
+                    confidence="LOW",
+                    missingEvidence=[],
+                    responseText="A late edit after submission must be refused.",
+                    citations=[citation],
+                ),
+                author_type="ANALYST",
+                author_user_id=maker_user_id,
+            )
+        assert redraft.value.code == "DISPUTE_ALREADY_SUBMITTED"
+        with (
+            pytest.raises(RelayPayError) as refreeze,
+            factory() as session,
+            session.begin(),
+        ):
+            case = session.scalar(
+                select(DisputeCase).where(DisputeCase.organisation_id == organisation_id)
+            )
+            stored_draft = session.get(type(revised_draft), revised_draft_id)
+            assert case is not None and stored_draft is not None
+            freeze_draft(
+                session,
+                case=case,
+                draft=stored_draft,
+                attachments=(PackageFile("delivery.txt", "text/plain", b"delivered"),),
+                signing_secret=b"synthetic-dispute-signing-secret",
+                maker_user_id=maker_user_id,
+            )
+        assert refreeze.value.code == "DISPUTE_ALREADY_SUBMITTED"
+        with factory() as session, session.begin():
+            persisted = session.scalar(
+                select(DisputePackageVersion).where(
+                    DisputePackageVersion.public_id == package_public_id
+                )
+            )
+            assert persisted is not None and persisted.status == "SUBMITTED"
     finally:
         engine.dispose()

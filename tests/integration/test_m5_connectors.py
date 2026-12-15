@@ -208,6 +208,49 @@ def test_circuit_state_is_postgresql_durable() -> None:
         engine.dispose()
 
 
+def test_commerce_order_refunds_only_after_all_paid_links_are_refunded() -> None:
+    engine = build_engine(COMMERCE_URL, application_name="m5-partial-refund-test")
+    factory = sessionmaker(bind=engine, expire_on_commit=False, autobegin=False)
+    try:
+        account_id = f"commerce_{uuid.uuid4().hex}"
+        with factory() as session, session.begin():
+            session.add(
+                CommerceAccount(
+                    public_id=account_id,
+                    name="Partial refund test",
+                    signing_secret_digest=hashlib.sha256(b"test").digest(),
+                )
+            )
+        order = create_order(
+            factory,
+            account_public_id=account_id,
+            external_reference=f"order-{uuid.uuid4().hex}",
+            total_amount=200,
+        )
+        payments = [f"pay_{uuid.uuid4().hex}" for _ in range(2)]
+        for payment in payments:
+            link_payment(
+                factory, order_public_id=order.public_id, relaypay_payment_id=payment, amount=100
+            )
+            synchronize_event(
+                factory,
+                json.dumps({"paymentId": payment, "type": "payment.captured.v1"}).encode(),
+                uuid.uuid4().hex,
+            )
+        for index, payment in enumerate(payments):
+            synchronize_event(
+                factory,
+                json.dumps({"paymentId": payment, "type": "refund.succeeded.v1"}).encode(),
+                uuid.uuid4().hex,
+            )
+            with factory() as session, session.begin():
+                current = session.get(CommerceOrder, order.id)
+                assert current is not None
+                assert current.status == ("PAID" if index == 0 else "REFUNDED")
+    finally:
+        engine.dispose()
+
+
 def test_inbound_signature_replay_dedup_attempts_and_commerce_sync() -> None:
     engine, principal, environment = _identity()
     factory = build_session_factory(engine)

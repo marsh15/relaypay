@@ -109,6 +109,10 @@ def test_webhook_verification_uses_exact_request_bytes() -> None:
     )
 
 
+def test_webhook_rejects_non_ascii_signature() -> None:
+    assert not verify_webhook(body=b"{}", timestamp="1", signature="v1=é", secret="secret")
+
+
 def test_v2_commands_use_v2_paths_idempotency_keys_and_optional_bodies() -> None:
     seen: list[tuple[str, str, str | None, bytes]] = []
 

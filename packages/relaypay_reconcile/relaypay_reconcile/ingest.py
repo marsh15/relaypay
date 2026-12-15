@@ -152,6 +152,11 @@ def _parse_row(
         mapped = _kind_of(cells[position], rule, where)
         if mapped is None:
             return None
+        # Refunds can be told apart only when both sides carry a kind. With one
+        # side untyped every row there is a payment, so this side's refunds are
+        # matched as payments too rather than reported as refunds that never landed.
+        if mapped == "refund" and (mapping.settlement.kind is None or mapping.orders.kind is None):
+            mapped = "payment"
         kind = mapped
     amount = _amount(cells[columns.amount], side.unit, where)
     fee = _optional_amount(cells, columns.fee, side.unit, where)

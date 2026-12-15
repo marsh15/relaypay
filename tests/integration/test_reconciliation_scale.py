@@ -553,6 +553,30 @@ def test_both_import_formats_accept_an_authorization_completed_after_midnight(
     assert statement_at == created_at
 
 
+def test_inline_import_replays_existing_streamed_run(factory: sessionmaker[Session]) -> None:
+    world = build_world(factory, label="stream-inline-replay")
+    when = datetime.now(UTC)
+    raw = _csv_bytes([_item(None, when=when)])
+    reference = f"replay-{uuid.uuid4().hex}"
+    imported, run, created = _import_v2(factory, world, raw, when=when, reference=reference)
+    assert created and run.algorithm_version == 2
+    with factory() as session, session.begin():
+        replay = import_statement(
+            session,
+            principal=world.admin_principal,
+            environment_public_id=world.environment_public_id,
+            provider="PAYMENT_PROVIDER",
+            source_reference=reference,
+            source_format="CSV",
+            period_start=when - timedelta(hours=1),
+            period_end=when + timedelta(hours=1),
+            raw_bytes=raw,
+        )
+        assert not replay.created
+        assert replay.statement_import.id == imported.id
+        assert replay.reconciliation_run.id == run.id
+
+
 def test_repeating_an_import_replays_and_changed_bytes_conflict(
     factory: sessionmaker[Session],
 ) -> None:

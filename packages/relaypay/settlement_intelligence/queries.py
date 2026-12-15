@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.merchant_balances.models import BalanceTransaction, SettlementItem, SettlementRun
-from relaypay.payments.models import Capture, Refund
+from relaypay.payments.models import Capture, PaymentIntent, Refund
 from relaypay.settlement_intelligence.models import (
     SettlementForecast,
     SettlementForecastItem,
@@ -146,19 +146,27 @@ def _unsettled_captures(
     *,
     max_captured_at: datetime,
     min_captured_at: datetime | None = None,
+    include_settled: bool = False,
 ) -> list[Capture]:
+    # Captures carry no merchant column; the merchant is the payment intent's.
+    # An environment can hold several merchant accounts, so every capture and
+    # refund query joins through the intent to stay inside the asked merchant.
     statement = (
         select(Capture)
-        .join(SettlementItem, SettlementItem.capture_id == Capture.id, isouter=True)
+        .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
         .where(
             Capture.organisation_id == scope.organisation_id,
             Capture.environment_id == scope.environment_id,
+            PaymentIntent.merchant_account_id == scope.merchant_account_id,
             Capture.status == "SUCCEEDED",
             Capture.captured_at <= max_captured_at,
-            SettlementItem.id.is_(None),
         )
         .order_by(Capture.captured_at, Capture.id)
     )
+    if not include_settled:
+        statement = statement.join(
+            SettlementItem, SettlementItem.capture_id == Capture.id, isouter=True
+        ).where(SettlementItem.id.is_(None))
     if min_captured_at is not None:
         statement = statement.where(Capture.captured_at > min_captured_at)
     return list(session.scalars(statement).all())
@@ -174,7 +182,12 @@ def _receivable_balance(
         BalanceTransaction.created_at <= as_of,
     )
     if since is not None:
-        statement = statement.where(BalanceTransaction.created_at > since)
+        # Receivable created since a moment: settlement runs only consume
+        # receivable, so their negative deltas are not new positions.
+        statement = statement.where(
+            BalanceTransaction.created_at > since,
+            BalanceTransaction.transaction_type != "SETTLEMENT",
+        )
     return int(session.scalar(statement) or 0)
 
 
@@ -184,9 +197,11 @@ def _succeeded_refunds(
     return list(
         session.scalars(
             select(Refund)
+            .join(PaymentIntent, PaymentIntent.id == Refund.payment_intent_id)
             .where(
                 Refund.organisation_id == scope.organisation_id,
                 Refund.environment_id == scope.environment_id,
+                PaymentIntent.merchant_account_id == scope.merchant_account_id,
                 Refund.status == "SUCCEEDED",
                 Refund.refunded_at > start,
                 Refund.refunded_at <= end,
@@ -342,10 +357,13 @@ def why_lower_settlement(
                 scope,
                 max_captured_at=cutoff,
                 min_captured_at=forecast.created_at,
+                include_settled=True,
             )
             if capture.id not in forecast_capture_ids
         ]
-        late_capture_total = sum(capture.amount for capture in late_captures)
+        # Net, like the forecast; settled ones count too, since the question
+        # is usually asked after the day's run has settled them.
+        late_capture_total = sum(capture.net_amount for capture in late_captures)
         numbers["lateCaptureTotal"] = late_capture_total
         numbers["lateCaptureCount"] = len(late_captures)
         steps.append(
@@ -460,26 +478,30 @@ def refund_cash_impact(
     creates_receivable = 0
     citations: list[Citation] = [_policy_citation(policy, window)]
     required = [policy.public_id]
-    cited_refunds = refunds[:MAX_CITED_RECORDS]
+    # Every refund counts toward the sums; only the first MAX_CITED_RECORDS are cited.
     deltas_by_journal: dict[uuid.UUID | None, list[BalanceTransaction]] = {}
-    if cited_refunds:
+    if refunds:
         for delta in session.scalars(
             select(BalanceTransaction).where(
                 BalanceTransaction.organisation_id == scope.organisation_id,
                 BalanceTransaction.environment_id == scope.environment_id,
                 BalanceTransaction.merchant_account_id == scope.merchant_account_id,
-                BalanceTransaction.journal_id.in_([refund.journal_id for refund in cited_refunds]),
+                BalanceTransaction.journal_id.in_([refund.journal_id for refund in refunds]),
                 BalanceTransaction.transaction_type == "REFUND",
             )
         ).all():
             deltas_by_journal.setdefault(delta.journal_id, []).append(delta)
-    for refund in cited_refunds:
-        citations.append(_refund_citation(refund))
-        required.append(refund.public_id)
+    for index, refund in enumerate(refunds):
+        cited = index < MAX_CITED_RECORDS
+        if cited:
+            citations.append(_refund_citation(refund))
+            required.append(refund.public_id)
         for delta in deltas_by_journal.get(refund.journal_id, []):
             reduces_pending += abs(delta.pending_delta)
             draws_available += abs(delta.available_delta)
             creates_receivable += delta.receivable_delta
+            if not cited:
+                continue
             citations.append(
                 Citation(
                     record_type="balance_transaction",
@@ -542,7 +564,8 @@ def expected_arrival_tomorrow(
     arrival = arrival_date(window, business_date)
     numbers = _policy_numbers(window)
     captures = _unsettled_captures(session, scope, max_captured_at=cutoff)
-    capture_total = sum(capture.amount for capture in captures)
+    # Settlement pays the merchant's net (gross minus platform fee and GST).
+    capture_total = sum(capture.net_amount for capture in captures)
     capture_ids = {capture.id for capture in captures}
     refunds = [
         refund

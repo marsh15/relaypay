@@ -2,6 +2,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -100,15 +101,19 @@ def _parse_time(value: object) -> datetime:
     return parsed
 
 
+_AMOUNT_TEXT = re.compile(r"[1-9][0-9]{0,17}|0")
+
+
 def _parse_row(row: dict[str, object]) -> ParsedStatementItem:
     if set(row) != _FIELDS:
         raise _invalid_statement("Statement item fields do not match the supported schema")
     amount_value = row.get("amount")
     if isinstance(amount_value, str):
-        try:
-            amount = int(amount_value)
-        except ValueError as error:
-            raise _invalid_statement("Statement field amount is invalid") from error
+        # int() would also take " 12", "+12", "1_000" and non-ASCII digits;
+        # accept plain decimal digits only, as the streamed parser does.
+        if _AMOUNT_TEXT.fullmatch(amount_value) is None:
+            raise _invalid_statement("Statement field amount is invalid")
+        amount = int(amount_value)
     elif isinstance(amount_value, int) and not isinstance(amount_value, bool):
         amount = amount_value
     else:
@@ -234,11 +239,13 @@ def import_statement(
                 message="Statement source reference is bound to different bytes",
                 http_status=409,
             )
+        # The same bytes may first have arrived through the streamed route,
+        # which runs a later algorithm version; replay the newest run either way.
         run = session.scalar(
-            select(ReconciliationRun).where(
-                ReconciliationRun.statement_import_id == existing.id,
-                ReconciliationRun.algorithm_version == RECONCILIATION_ALGORITHM_VERSION,
-            )
+            select(ReconciliationRun)
+            .where(ReconciliationRun.statement_import_id == existing.id)
+            .order_by(ReconciliationRun.algorithm_version.desc())
+            .limit(1)
         )
         if run is None:
             raise RuntimeError("statement import is missing its reconciliation run")

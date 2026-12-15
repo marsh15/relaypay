@@ -1,6 +1,7 @@
 """Each reconciliation exception kind is found, and the cases that must stay quiet stay quiet."""
 
 import csv
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -41,6 +42,20 @@ def _kinds(findings: list[dict[str, str]]) -> list[tuple[str, str, str]]:
 
 CLEAN_SETTLEMENT = ["pay_1,payment,100.00,2.36,0.42,2026-10-01,captured"]
 CLEAN_ORDERS = ["pay_1,payment,100.00,2.36,0.42,2026-10-01,captured"]
+
+
+@pytest.mark.parametrize("untyped_side", ["orders", "settlement"])
+def test_untyped_side_matches_refunds_as_payments(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], untyped_side: str
+) -> None:
+    mapping = tmp_path / "mapping.json"
+    mapping.write_text(json.dumps({untyped_side: {"kind": None}}), encoding="utf-8")
+    settlement = ["rfnd_1,refund,10.00,,,2026-10-01,captured"]
+    orders = ["rfnd_1,refund,10.00,,,2026-10-01,captured"]
+    status, findings = _run(tmp_path, settlement, orders, "--mapping", str(mapping))
+    assert status == 0
+    assert findings == []
+    assert "so refund rows are matched as payments" in capsys.readouterr().out
 
 
 def test_matching_rows_produce_no_findings_and_exit_zero(tmp_path: Path) -> None:

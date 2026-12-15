@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -495,11 +495,18 @@ def _ensure_fake_pricing(session: Session, *, provider: str, model_id: str) -> P
 
 
 def _question_digest(
-    organisation_id: uuid.UUID, environment_id: uuid.UUID, merchant_account_id: uuid.UUID, text: str
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    merchant_account_id: uuid.UUID,
+    text: str,
+    business_date: date,
 ) -> bytes:
+    # Answers depend on the day ("today", "tomorrow"), so the same text replays
+    # only within one settlement business date and is answered afresh after it.
     normalized = " ".join(text.casefold().split())
     return hashlib.sha256(
-        f"{organisation_id}:{environment_id}:{merchant_account_id}:{normalized}".encode()
+        f"{organisation_id}:{environment_id}:{merchant_account_id}:"
+        f"{business_date.isoformat()}:{normalized}".encode()
     ).digest()
 
 
@@ -521,9 +528,21 @@ def prepare_question(
             message="Question text must be between 1 and 2000 characters",
             http_status=422,
         )
-    digest = _question_digest(organisation_id, environment_id, merchant_account_id, question_text)
     try:
         with session_factory() as session, session.begin():
+            policy = ensure_default_policy(
+                session,
+                organisation_id=organisation_id,
+                environment_id=environment_id,
+                merchant_account_id=merchant_account_id,
+            )
+            digest = _question_digest(
+                organisation_id,
+                environment_id,
+                merchant_account_id,
+                question_text,
+                business_date_of(policy_window(policy), now),
+            )
             existing = session.scalar(
                 select(SettlementQuestion).where(
                     SettlementQuestion.organisation_id == organisation_id,
@@ -555,12 +574,6 @@ def prepare_question(
                     environment_public_id=environment_public_id,
                     replayed=True,
                 )
-            policy = ensure_default_policy(
-                session,
-                organisation_id=organisation_id,
-                environment_id=environment_id,
-                merchant_account_id=merchant_account_id,
-            )
             definition = _ensure_question_definition(
                 session, organisation_id=organisation_id, environment_id=environment_id
             )

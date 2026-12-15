@@ -180,12 +180,16 @@ def decide_approval(
         permission="approvals:write",
     )
     request = session.scalar(
-        select(ApprovalRequest).where(
+        select(ApprovalRequest)
+        .where(
             ApprovalRequest.public_id == request_public_id,
             ApprovalRequest.organisation_id == organisation_id,
             ApprovalRequest.environment_id == environment_id,
             ApprovalRequest.status == "PENDING",
         )
+        # The lock waits out a concurrent draft edit; PostgreSQL then re-checks
+        # PENDING, so an approval invalidated meanwhile is not found.
+        .with_for_update()
     )
     if request is None:
         raise not_found("Approval request")
