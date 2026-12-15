@@ -48,6 +48,11 @@
   their mismatches excluded from tenant-facing reads and actions. Mismatch resolution records
   notes and can link an existing compensating journal. Payment, provider, and ledger outcomes
   stay unchanged. There is no path that posts a `COMPENSATION` journal.
+- A settlement question is answered once per merchant, settlement business date and normalized
+  text. Asking the same text again on the same business date replays the first answer, even when
+  captures or refunds have landed since; the next business date answers it afresh. Changing the
+  wording, or waiting for the next business date, is the only way to get a fresh answer within a
+  day.
 - Merchant settlement and payout administration are API-first. The synthetic bank is a
   deterministic test boundary, not a real transfer rail.
 - Connector and commerce integrations are synthetic. Version health checks record connector

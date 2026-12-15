@@ -35,6 +35,34 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 15, 2026 codebase review fixes
+
+A review of the whole codebase found 20 defects, now fixed. Each has a regression test that fails
+on the previous code, except three concurrency fixes with no deterministic test: the approval
+decision row lock, the payout retry key re-check under the payout lock, and committing a dispute
+submission's evidence when its approval was invalidated mid-flight (no longer reachable, since
+drafts are refused once submission begins). The defects: settlement answers crossing merchants, reporting gross instead of net, replaying
+across business dates and capping refund sums at the citation limit; event endpoints selected
+across environments; dispute drafts accepted after submission; recovery transport errors escaping,
+executed actions failing on replay, and message-only cases never expiring; the recovery-rate
+denominator dropping failed recoveries; payout retry replays racing; lenient statement amounts;
+streamed-import replays; partial commerce refunds; one-sided refund typing in the reconcile CLI;
+and a non-ASCII webhook signature raising instead of failing. The CI jobs were reproduced locally,
+each on a fresh throwaway Compose project on an alternate port with nothing else running against
+it:
+
+- **proof-gate**: 10 passed; `make chaos` ran 20 seeds of 1,000 operations with 788 crashes and
+  1,471 faults, reporting 0 invariant violations.
+- **core-spec-gate**: `make core-spec` 115 passed.
+- **release-gate**: all 17 upgrade proofs, `alembic check` on five trees, lint, format, typecheck,
+  API contract, SDK drift and example, the backend suite (938 passed, 1 skipped), the merchant
+  balance demo, the load check, the M10 to M14 gates, the evaluations, the M7 failure report and
+  the edge checks all passed. The console journeys were not re-run locally; no console code
+  changed.
+
+The one finding only narrowed, not removed (identical settlement questions within one business
+date still replay), is in [limitations.md](limitations.md).
+
 ## December 13, 2026 audit closure
 
 The fixes for audit records 6, 14 and 21 to 23 (migration `0037_inbound_signed_bytes_index`) were
