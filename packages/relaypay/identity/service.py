@@ -133,6 +133,17 @@ def set_membership(
         .with_for_update()
     )
     action = "MEMBERSHIP_UPDATED"
+    if membership is None and principal.platform_role != "PLATFORM_ADMIN":
+        # An organisation admin may attach only a user who belongs to no organisation yet.
+        # Enrolling another tenant's user would reveal them and, with a second membership,
+        # make their console sign-in ask for an organisation. Answer as for an unknown email.
+        elsewhere = session.scalar(
+            select(OrganisationMembership.organisation_id)
+            .where(OrganisationMembership.user_id == user.id)
+            .limit(1)
+        )
+        if elsewhere is not None:
+            raise not_found("User")
     if membership is None:
         membership = OrganisationMembership(
             organisation_id=principal.organisation_id,

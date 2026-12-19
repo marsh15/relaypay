@@ -361,6 +361,8 @@ def _read_relaypay(session: Session, scope: tuple[uuid.UUID, ...] | None) -> Sys
             row.amount,
             row.status,
             _opt(row.journal_id),
+            row.fee_amount,
+            row.gst_amount,
         )
         for row in session.execute(
             select(
@@ -372,6 +374,8 @@ def _read_relaypay(session: Session, scope: tuple[uuid.UUID, ...] | None) -> Sys
                 Capture.amount,
                 Capture.status,
                 Capture.journal_id,
+                Capture.fee_amount,
+                Capture.gst_amount,
             )
             .where(org(Capture.organisation_id))
             .order_by(Capture.id)

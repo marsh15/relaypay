@@ -13,7 +13,7 @@ of an empty data volume. It does not run again.
 
 | Database | Migrator role | App role | Alembic tree | Head revision |
 | --- | --- | --- | --- | --- |
-| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0037_inbound_signed_bytes_index` |
+| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0038_request_log_id_not_unique` |
 | `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0008_statement_period_index` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
 | `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0001_commerce` |
@@ -28,6 +28,13 @@ of an empty data volume. It does not run again.
 - The one-shot migration and seed container receives the database owner URLs for the four
   databases. The API and simulators receive only the app connection they use. The poller uses
   the RelayPay and commerce app connections. The receiver uses its own schema owner.
+
+**Rolling back 0038.** Request IDs are correlation labels. Several requests can share one.
+Before downgrading to 0037, pause writers and run
+`SELECT count(*) FROM (SELECT request_id FROM request_logs GROUP BY request_id HAVING count(*) > 1) AS duplicates`.
+If the count is positive, keep 0038 and roll forward or wait for normal log retention to
+clear the duplicates. PostgreSQL refuses to restore uniqueness while duplicates remain.
+The migration leaves the rows, index and revision intact on failure.
 
 The `relaypay` revision chain is linear: `0001_foundation`, `0002_payments`, `0003_events`,
 `0004_delivery`, `0005_scenarios`, `0006_identity_environments`, `0007_reconciliation`,

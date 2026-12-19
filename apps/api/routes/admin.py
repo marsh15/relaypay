@@ -855,6 +855,9 @@ def build_admin_router(
     ) -> JSONResponse:
         """Import a CSV statement of any size: the body is streamed, never held in memory."""
         require_csrf(principal, csrf_token)
+        # Refuse non-admins before reading the body: the stream can be up to 512 MiB, so a role
+        # without import authority must not be able to make the API spool it to disk first.
+        require_organisation_admin(principal)
         with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as spool:
             sink = StreamedStatementHasher(spool)
             async for block in request.stream():

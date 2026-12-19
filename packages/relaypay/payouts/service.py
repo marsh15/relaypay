@@ -34,6 +34,7 @@ from relaypay.payouts.models import (
 )
 from relaypay.proof.crashpoints import maybe_crash
 from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.signatures import constant_time_equal
 
 
 class BankTransport(Protocol):
@@ -655,7 +656,7 @@ def _classify(
     expected_signature = hmac.new(
         signing_secret.encode(), observation.body, hashlib.sha256
     ).hexdigest()
-    signature_valid = provided is not None and hmac.compare_digest(provided, expected_signature)
+    signature_valid = provided is not None and constant_time_equal(provided, expected_signature)
     if not signature_valid:
         return BankClassification(False, False, True, False, "BANK_SIGNATURE_INVALID")
     try:
@@ -785,6 +786,10 @@ def record_bank_observation(
         if classification.ambiguous:
             attempt.status = "AMBIGUOUS"
             attempt.review_reason = classification.code
+            # A repeated ambiguous answer changes no column, so stamp the attempt explicitly:
+            # run_payout_batch serves the oldest updated_at first, and an unstamped re-poll
+            # would hold the front of the shared batch and starve every newer payout.
+            attempt.updated_at = datetime.now(UTC)
             payout.status = "REQUIRES_REVIEW"
             payout.review_reason = classification.code
             _history(

@@ -25,7 +25,7 @@ from relaypay.risk_review.service import (
 )
 from relaypay.risk_review.snapshot import DeterministicSiteSnapshotSource
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 pytestmark = pytest.mark.integration
 
@@ -398,6 +398,63 @@ def test_annotations_and_dispositions_have_scoped_permissions() -> None:
         escalation_payload = final["escalation"]
         assert isinstance(escalation_payload, dict)
         assert escalation_payload["disposition"] == "REQUEST_DOCUMENTS"
+    finally:
+        engine.dispose()
+
+
+def test_concurrent_disposition_cannot_overwrite_a_closed_escalation() -> None:
+    engine = build_engine(DATABASE_URL, application_name="m14-disposition-race")
+    factory = build_session_factory(engine)
+    try:
+        organisation, environment = _tenant(factory, "M14 disposition race")
+        review_id = str(_run(factory, organisation, environment, "SUSPICIOUS_CLAIMS")["id"])
+
+        def _load(session: Session) -> tuple[RiskReview, RiskEscalation]:
+            review = session.scalar(select(RiskReview).where(RiskReview.public_id == review_id))
+            assert review is not None
+            escalation = session.scalar(
+                select(RiskEscalation).where(RiskEscalation.risk_review_id == review.id)
+            )
+            assert escalation is not None and escalation.status == "OPEN"
+            return review, escalation
+
+        first_approver, second_approver = uuid.uuid4(), uuid.uuid4()
+        # The second approver reads the escalation while it is still open ...
+        with factory() as late, late.begin():
+            late_review, late_escalation = _load(late)
+            # ... the first approver closes it and commits ...
+            with factory() as early, early.begin():
+                early_review, early_escalation = _load(early)
+                disposition_escalation(
+                    early,
+                    escalation=early_escalation,
+                    review=early_review,
+                    disposition="REJECT_ONBOARDING",
+                    note="First approver rejects.",
+                    actor_user_id=first_approver,
+                    now=datetime.now(UTC),
+                )
+            # ... so the second approver's stale copy must not overwrite that decision.
+            with pytest.raises(RelayPayError) as error:
+                disposition_escalation(
+                    late,
+                    escalation=late_escalation,
+                    review=late_review,
+                    disposition="CLOSE_NO_ACTION",
+                    note="Second approver closes.",
+                    actor_user_id=second_approver,
+                    now=datetime.now(UTC),
+                )
+            assert error.value.code == "RISK_ESCALATION_CLOSED"
+        with factory() as session, session.begin():
+            review = session.scalar(select(RiskReview).where(RiskReview.public_id == review_id))
+            assert review is not None
+            escalation = session.scalar(
+                select(RiskEscalation).where(RiskEscalation.risk_review_id == review.id)
+            )
+            assert escalation is not None
+            assert escalation.disposition == "REJECT_ONBOARDING"
+            assert escalation.dispositioned_by_user_id == first_approver
     finally:
         engine.dispose()
 

@@ -102,7 +102,8 @@ transport error keeps the operation `PROCESSING` with backoff (`min(2^(n-2), 60)
 After five indeterminate lookups, or on invalid evidence (bad signature, schema, or mismatched
 identity), the
 operation moves to `REQUIRES_REVIEW`. An operator can then trigger one more lookup
-(`POST /api/v1/operations/{id}/retry_lookup`); the mutation is never resent. A signed,
+(`POST /api/v1/operations/{id}/retry_lookup`); the mutation is never resent, and a
+merchant repeating the command does not trigger a lookup. A signed,
 identity-bound "not found" keeps polling without counting toward that limit until
 `PROVIDER_NOT_FOUND_GRACE_SECONDS` after the recorded send. From then on it fails the operation
 with `PROVIDER_EFFECT_NOT_FOUND`, and the same rule fails never-sent payouts

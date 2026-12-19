@@ -20,7 +20,7 @@ process fail at start-up when absent.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `APP_ENV` | `development` | `development`, `test`, or `production`. Production requires an HTTPS `PUBLIC_BASE_URL`, sets `Secure` on the session cookie, and rejects development defaults for the nine secrets listed below |
+| `APP_ENV` | `development` | `development`, `test`, or `production`. Production requires an HTTPS `PUBLIC_BASE_URL`, sets `Secure` on the session cookie, and rejects development or placeholder values for the secrets listed below |
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | Public origin of the deployment. Validated as HTTPS in production |
 | `LOG_LEVEL` | `INFO` | Declared but not read anywhere in the code |
 | `SESSION_COOKIE_NAME` | `relaypay_session` | Admin session cookie name |
@@ -96,13 +96,14 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 
 ## Production validation
 
-With `APP_ENV=production`, start-up fails if `PUBLIC_BASE_URL` is not HTTPS or if any of these still
-holds its development default: `PROVIDER_SIGNING_SECRET`, `PROVIDER_CONTROL_SECRET`, `PROVIDER_WEBHOOK_SECRET`,
-`BANK_SIGNING_SECRET`, `BANK_CONTROL_SECRET`, `COMMERCE_CONTROL_SECRET`,
-`CONNECTOR_CREDENTIAL_ENCRYPTION_KEY`, `DISPUTE_PACKAGE_SIGNING_SECRET`,
-`RECEIVER_WEBHOOK_SECRET`. The session, CSRF, pepper, and `WEBHOOK_SECRET_ENCRYPTION_KEY` values
-have no default in `Settings`, but Compose supplies development values when unset, which is why
-`compose.production.yaml` requires every secret with `${VAR:?}`.
+With `APP_ENV=production`, start-up fails if `PUBLIC_BASE_URL` is not HTTPS, or if any signing,
+encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
+`IDEMPOTENCY_KEY_PEPPER`, `WEBHOOK_SECRET_ENCRYPTION_KEY`, `PROVIDER_SIGNING_SECRET`,
+`PROVIDER_CONTROL_SECRET`, `PROVIDER_WEBHOOK_SECRET`, `BANK_SIGNING_SECRET`, `BANK_CONTROL_SECRET`,
+`COMMERCE_CONTROL_SECRET`, `CONNECTOR_CREDENTIAL_ENCRYPTION_KEY`, `DISPUTE_PACKAGE_SIGNING_SECRET`,
+`RECEIVER_WEBHOOK_SECRET`, `EDGE_ORIGIN_SIGNING_SECRET`) still starts with `dev-`, `dev_` or the
+`GENERATE_` placeholder from `.env.production.example`, or is shorter than 16 characters.
+`compose.production.yaml` also requires every secret with `${VAR:?}`.
 
 ## Variables outside `Settings`
 

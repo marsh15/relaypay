@@ -94,7 +94,9 @@ authorized amount. Public identifiers are prefixed (`cus_`, `pay_`, `op_`, `cap_
 
 Command endpoints dispatch to the provider after the transaction commits. They return `200`
 with the stored terminal response when synchronous finalization succeeds, or `202` while the
-outcome remains unresolved; read the operation or payment to follow recovery.
+outcome remains unresolved; read the operation or payment to follow recovery. Repeating a
+command for an operation in `REQUIRES_REVIEW` returns its `202` envelope and changes nothing:
+only `retry_lookup` can resolve it.
 Operation status is one of `PROCESSING`, `SUCCEEDED`, `FAILED`, `REQUIRES_REVIEW`.
 
 ## Session API
@@ -118,7 +120,7 @@ layer (see `apps/api/routes/admin.py`); the table lists the permission where the
 
 | Area | Routes under `{E}` unless noted | Notes |
 | --- | --- | --- |
-| Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN` |
+| Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN`; it can attach only a user with no organisation yet (a user who belongs to another organisation answers 404 like an unknown email; a platform admin can attach them) |
 | API keys | `POST /api-keys`, `POST /api-keys/{id}/rotate`, `/versions/{n}/activate`, `/revoke`, `PATCH /api-keys/{id}/scopes` | `ORGANISATION_ADMIN`; audited |
 | Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources |
 | Payment investigation | `GET /operations/payments?status=captured` | Optional persisted status filter; cursor binds to the filter; links to payment evidence in the console |
@@ -197,8 +199,9 @@ The body is a simulator envelope, `{eventId, eventType: "effect.updated", occurr
 
 The checks run in this order, after the API body cap. The body is not parsed until the signature passes.
 
-1. All three headers present (`401 PSP_WEBHOOK_HEADERS_MISSING`).
-2. Timestamp is an integer (`401 INVALID_WEBHOOK_TIMESTAMP`).
+1. All three headers present (`401 PSP_WEBHOOK_HEADERS_MISSING`), and the event id at most 128
+   characters (`400 INVALID_WEBHOOK_EVENT_ID`).
+2. Timestamp is plain Unix-seconds digits (`401 INVALID_WEBHOOK_TIMESTAMP`).
 3. Replay window: `|now - timestamp|` is at most `PSP_WEBHOOK_REPLAY_SECONDS` (default 300, minimum
    30). The window is symmetric, so a timestamp in the future is refused too
    (`401 WEBHOOK_REPLAY_WINDOW_EXCEEDED`).
@@ -271,7 +274,7 @@ requires the matching `X-*-Control` secret header.
 
 | Service | Endpoints |
 | --- | --- |
-| provider `:8001` | `POST /v1/effects`, `GET /v1/effects/{stable_key}?account_id=`, control: `POST /control/faults`, `POST /control/chaos`, `GET /control/effects/{stable_key}/proof`, `POST /control/statements`, `POST /control/fee-terms`. Faults: `LOSE_RESPONSE`, `DECLINE`, `MALFORMED`, `UNSIGNED`, `MISMATCHED`, `PENDING`, `SLOW_RESPONSE`, `UPI_COLLECT`. `POST /control/fee-terms` (`{accountId, mdrBps, fixedPaise, gstBps}`, or only `accountId` to clear) makes later statement exports carry `feeAmount` and `taxAmount` on every successful capture, computed like RelayPay's own fee (basis points of the amount plus a fixed amount, tax on the fee, half-up); terms that differ from a merchant's schedule yield `FEE_MISMATCH` and `TAX_MISMATCH`. A chaos profile (basis points per aspect, plus `seed`) draws each decision from `sha256(seed\|stable key\|aspect)`; one-shot faults win. With `PROVIDER_WEBHOOK_URL` set, every effect pushes one signed `effect.updated` webhook; see [provider chaos and push](#provider-chaos-and-push) |
+| provider `:8001` | `POST /v1/effects`, `GET /v1/effects/{stable_key}?account_id=`, control: `POST /control/faults`, `POST /control/chaos`, `GET /control/effects/{stable_key}/proof`, `POST /control/statements`, `POST /control/statements/stream`, `POST /control/fee-terms`. The stream sends one JSON row per line and ends with `{"endOfStatement": true, "itemCount": n}`; the daily import refuses a stream without that line or with a different count, so a statement cut short by a provider error is fetched again rather than imported as whole. Faults: `LOSE_RESPONSE`, `DECLINE`, `MALFORMED`, `UNSIGNED`, `MISMATCHED`, `PENDING`, `SLOW_RESPONSE`, `UPI_COLLECT`. `POST /control/fee-terms` (`{accountId, mdrBps, fixedPaise, gstBps}`, or only `accountId` to clear) makes later statement exports carry `feeAmount` and `taxAmount` on every successful capture (null on a capture too small to bear the fee and tax), computed like RelayPay's own fee (basis points of the amount plus a fixed amount, tax on the fee, half-up); terms that differ from a merchant's schedule yield `FEE_MISMATCH` and `TAX_MISMATCH`. A chaos profile (basis points per aspect, plus `seed`) draws each decision from `sha256(seed\|stable key\|aspect)`; one-shot faults win. With `PROVIDER_WEBHOOK_URL` set, every effect pushes one signed `effect.updated` webhook; see [provider chaos and push](#provider-chaos-and-push) |
 | bank `:8003` | `POST /v1/transfers`, `GET /v1/transfers/{stable_key}`, control: `POST /control/faults` (`LOSE_RESPONSE`, `DECLINE`, `PENDING`) |
 | commerce `:8004` | control-secret protected: `POST /v1/orders`, `/v1/orders/{id}/payment-links`, `/v1/events/{id}` |
 | dispute network `:8005` | `POST /v1/submissions`, `GET /v1/submissions/{stable_key}` |

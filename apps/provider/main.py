@@ -1,5 +1,4 @@
 import asyncio
-import hmac
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -27,6 +26,7 @@ from relaypay.mock_provider.service import (
 from relaypay.mock_provider.webhooks import http_webhook_transport, push_webhook_batch
 from relaypay.observability.metrics import install_asgi_metrics
 from relaypay.observability.telemetry import instrument_fastapi
+from relaypay.signatures import constant_time_equal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -195,7 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
     ) -> Response:
         expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
-        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+        if control_secret is None or not constant_time_equal(control_secret, expected):
             raise RelayPayError(
                 code="UNAUTHENTICATED", message="Authentication required", http_status=401
             )
@@ -213,7 +213,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
     ) -> Response:
         expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
-        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+        if control_secret is None or not constant_time_equal(control_secret, expected):
             raise RelayPayError(
                 code="UNAUTHENTICATED", message="Authentication required", http_status=401
             )
@@ -227,7 +227,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
     ) -> dict[str, int | str]:
         expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
-        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+        if control_secret is None or not constant_time_equal(control_secret, expected):
             raise RelayPayError(
                 code="UNAUTHENTICATED", message="Authentication required", http_status=401
             )
@@ -249,7 +249,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
     ) -> None:
         expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
-        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+        if control_secret is None or not constant_time_equal(control_secret, expected):
             raise RelayPayError(
                 code="UNAUTHENTICATED", message="Authentication required", http_status=401
             )
@@ -267,7 +267,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
     ) -> Response:
         expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
-        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+        if control_secret is None or not constant_time_equal(control_secret, expected):
             raise RelayPayError(
                 code="UNAUTHENTICATED", message="Authentication required", http_status=401
             )
@@ -294,7 +294,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control_secret: Annotated[str | None, Header(alias="X-Provider-Control")] = None,
     ) -> StreamingResponse:
         expected = resolved.PROVIDER_CONTROL_SECRET.get_secret_value()
-        if control_secret is None or not hmac.compare_digest(control_secret, expected):
+        if control_secret is None or not constant_time_equal(control_secret, expected):
             raise RelayPayError(
                 code="UNAUTHENTICATED", message="Authentication required", http_status=401
             )

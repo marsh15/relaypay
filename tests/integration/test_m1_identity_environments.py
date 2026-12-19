@@ -393,3 +393,80 @@ def test_environment_scopes_business_keys_and_parent_references() -> None:
         )
         session.flush()
     engine.dispose()
+
+
+def test_an_organisation_admin_cannot_enrol_another_tenants_user() -> None:
+    """Attaching a user who already belongs elsewhere is refused exactly like an unknown email.
+
+    Before the fix any organisation admin could enrol any registered user: it confirmed the
+    email existed, listed the user's name, and the second membership made the user's console
+    sign-in (which sends no organisation) fail with ORGANISATION_CONTEXT_REQUIRED.
+    """
+    engine = build_engine(DATABASE_URL, application_name="m1-foreign-enrolment-test")
+    factory = build_session_factory(engine)
+
+    def user(label: str) -> User:
+        return User(
+            email_normalized=f"{label}-{uuid.uuid4().hex}@example.test",
+            display_name=f"M1 {label}",
+            password_hash=hash_password("Synthetic-M1-Foreign-Password!"),
+            platform_role="STANDARD",
+            status="ACTIVE",
+        )
+
+    try:
+        with factory() as session, session.begin():
+            attacker_org = Organisation(
+                public_id=new_public_id("org"), name="M1 attacker", status="ACTIVE"
+            )
+            victim_org = Organisation(
+                public_id=new_public_id("org"), name="M1 victim", status="ACTIVE"
+            )
+            attacker, victim, newcomer = user("attacker"), user("victim"), user("newcomer")
+            session.add_all([attacker_org, victim_org, attacker, victim, newcomer])
+            session.flush()
+            session.add_all(
+                [
+                    OrganisationMembership(
+                        organisation_id=attacker_org.id,
+                        user_id=attacker.id,
+                        role="ORGANISATION_ADMIN",
+                        status="ACTIVE",
+                    ),
+                    OrganisationMembership(
+                        organisation_id=victim_org.id,
+                        user_id=victim.id,
+                        role="DEVELOPER",
+                        status="ACTIVE",
+                    ),
+                ]
+            )
+            session.flush()
+            principal = _principal(attacker_org, attacker)
+            answers = []
+            for email in (victim.email_normalized, f"nobody-{uuid.uuid4().hex}@example.test"):
+                with pytest.raises(RelayPayError) as refused:
+                    set_membership(
+                        session, principal=principal, email=email, role="VIEWER", status="ACTIVE"
+                    )
+                answers.append((refused.value.code, refused.value.http_status))
+            assert answers[0] == answers[1] and answers[0][1] == 404
+            victim_orgs = set(
+                session.scalars(
+                    select(OrganisationMembership.organisation_id).where(
+                        OrganisationMembership.user_id == victim.id
+                    )
+                )
+            )
+            assert victim_orgs == {victim_org.id}
+            # A user who belongs to no organisation yet can still be attached.
+            joined = set_membership(
+                session,
+                principal=principal,
+                email=newcomer.email_normalized,
+                role="DEVELOPER",
+                status="ACTIVE",
+            )
+            assert joined.organisation_id == attacker_org.id
+    finally:
+        engine.dispose()

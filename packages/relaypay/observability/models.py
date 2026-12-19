@@ -24,6 +24,8 @@ class RequestLog(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         CheckConstraint("status_code BETWEEN 100 AND 599"),
         CheckConstraint("duration_ms >= 0"),
         Index("ix_request_logs_created", "created_at", "id"),
+        # Caller-chosen, so never unique: a collision must not drop another request's record.
+        Index("ix_request_logs_request_id", "request_id"),
         Index(
             "ix_request_logs_scope_created",
             "organisation_id",
@@ -32,7 +34,7 @@ class RequestLog(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ),
     )
 
-    request_id: Mapped[str] = mapped_column(String(96), unique=True, nullable=False)
+    request_id: Mapped[str] = mapped_column(String(96), nullable=False)
     organisation_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     environment_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     method: Mapped[str] = mapped_column(String(12), nullable=False)

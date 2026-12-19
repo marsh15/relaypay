@@ -25,6 +25,7 @@ from relaypay.identity.models import (
     User,
 )
 from relaypay.ids import new_uuid
+from relaypay.signatures import constant_time_equal
 
 _PASSWORD_HASHER = PasswordHasher(time_cost=3, memory_cost=65_536, parallelism=2)
 _SESSION_TTL = timedelta(hours=8)
@@ -253,7 +254,7 @@ def verify_csrf(
     if (
         record is None
         or csrf_token is None
-        or not hmac.compare_digest(
+        or not constant_time_equal(
             record.csrf_digest, _csrf_digest(record.id, csrf_token, csrf_secret)
         )
     ):
@@ -303,7 +304,7 @@ def authenticate_api_key(session: Session, *, plaintext: str, pepper: str) -> Pr
         )
     ).one_or_none()
     candidate = digest_secret(plaintext, pepper)
-    if row is None or not hmac.compare_digest(row[1].secret_digest, candidate):
+    if row is None or not constant_time_equal(row[1].secret_digest, candidate):
         raise RelayPayError(
             code="UNAUTHENTICATED", message="Authentication required", http_status=401
         )

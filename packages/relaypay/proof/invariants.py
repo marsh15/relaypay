@@ -607,8 +607,8 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
        gross (``amount``), with fee_amount >= 0, gst_amount >= 0 and net >= 0, and the
        capture's journal postings agree: the merchant's PENDING_PAYABLE_LIABILITY credit equals
        net, and any fee and GST postings equal fee_amount and gst_amount (subject: capture id).
-       Until M16, fee_amount == gst_amount == 0 and net == gross. A SUCCEEDED capture with no
-       journal is reported only under invariant 9, not here.
+       Both amounts are read from the capture row (zero without a fee schedule). A SUCCEEDED
+       capture with no journal is reported only under invariant 9, not here.
 
     8. DUPLICATE_PROVIDER_EFFECT. At most one ``ProviderEffectSnap`` per (provider_account_id,
        stable_key) (subject: stable key), and at most one journal per (journal_type,

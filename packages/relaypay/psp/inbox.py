@@ -22,6 +22,7 @@ from relaypay.errors import RelayPayError
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.psp.models import PspEvent
+from relaypay.signatures import constant_time_equal, parse_signed_timestamp
 
 SIMULATOR = "SIMULATOR"
 EVENT_ID_HEADER = "x-provider-event-id"
@@ -54,6 +55,10 @@ class VerifiedEnvelope:
     signed_at: datetime
 
 
+# PspEvent.provider_event_id is String(128); longer ids are refused before any database work.
+MAX_EVENT_ID_LENGTH = 128
+
+
 def _header(headers: Mapping[str, str], name: str) -> str | None:
     return next((value for key, value in headers.items() if key.lower() == name), None)
 
@@ -76,16 +81,21 @@ def verify_simulator_webhook(
     signature = _header(headers, SIGNATURE_HEADER)
     if not event_id or not timestamp_text or not signature:
         raise _unauthorized("PSP_WEBHOOK_HEADERS_MISSING", "Webhook authentication headers missing")
-    try:
-        signed_at = datetime.fromtimestamp(int(timestamp_text), tz=UTC)
-    except (ValueError, OverflowError) as error:
-        raise _unauthorized("INVALID_WEBHOOK_TIMESTAMP", "Webhook timestamp is invalid") from error
+    if len(event_id) > MAX_EVENT_ID_LENGTH:
+        raise RelayPayError(
+            code="INVALID_WEBHOOK_EVENT_ID",
+            message="Webhook event id is too long",
+            http_status=400,
+        )
+    signed_at = parse_signed_timestamp(timestamp_text)
+    if signed_at is None:
+        raise _unauthorized("INVALID_WEBHOOK_TIMESTAMP", "Webhook timestamp is invalid")
     if abs((now - signed_at).total_seconds()) > replay_seconds:
         raise _unauthorized(
             "WEBHOOK_REPLAY_WINDOW_EXCEEDED", "Webhook timestamp is outside the replay window"
         )
     expected = hmac.new(secret.encode(), timestamp_text.encode() + b"." + body, hashlib.sha256)
-    if not hmac.compare_digest(signature.removeprefix("v1="), expected.hexdigest()):
+    if not constant_time_equal(signature.removeprefix("v1="), expected.hexdigest()):
         raise _unauthorized("INVALID_WEBHOOK_SIGNATURE", "Webhook signature is invalid")
     try:
         envelope = SimulatorEnvelope.model_validate_json(body)

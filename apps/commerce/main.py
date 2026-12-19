@@ -1,5 +1,4 @@
 import hashlib
-import hmac
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -12,6 +11,7 @@ from relaypay.errors import RelayPayError
 from relaypay.mock_commerce.service import create_order, link_payment, synchronize_event
 from relaypay.observability.metrics import install_asgi_metrics
 from relaypay.observability.telemetry import instrument_fastapi
+from relaypay.signatures import constant_time_equal
 
 
 class OrderCreate(BaseModel):
@@ -58,7 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def authenticate(value: str | None) -> None:
         expected = resolved.COMMERCE_CONTROL_SECRET.get_secret_value()
-        if value is None or not hmac.compare_digest(value, expected):
+        if value is None or not constant_time_equal(value, expected):
             raise RelayPayError("UNAUTHENTICATED", "Authentication required", 401)
 
     @app.get("/health/live")

@@ -103,6 +103,7 @@ class Settings(BaseSettings):
         ):
             raise ValueError("EDGE_ORIGIN_SIGNING_SECRET must be replaced when enforcement is on")
         if self.APP_ENV == "production":
+            self._reject_unreplaced_secrets()
             dev_default_secrets = {
                 "PROVIDER_SIGNING_SECRET": "dev-provider-signing-secret-change-me",
                 "PROVIDER_CONTROL_SECRET": "dev-provider-control-secret-change-me",
@@ -118,6 +119,40 @@ class Settings(BaseSettings):
                 if getattr(self, field).get_secret_value() == dev_value:
                     raise ValueError(f"{field} must be replaced in production")
         return self
+
+    def _reject_unreplaced_secrets(self) -> None:
+        """Refuse development values and unedited .env.production.example placeholders."""
+
+        for field in _PRODUCTION_SECRET_FIELDS:
+            value = getattr(self, field).get_secret_value()
+            if value.startswith(("dev-", "dev_", "GENERATE_")):
+                raise ValueError(f"{field} must be replaced in production")
+            if len(value) < _PRODUCTION_SECRET_MIN_LENGTH:
+                raise ValueError(
+                    f"{field} must be at least {_PRODUCTION_SECRET_MIN_LENGTH} characters"
+                    " in production"
+                )
+
+
+# Every signing, encryption and pepper secret; database URLs carry their own credentials.
+_PRODUCTION_SECRET_FIELDS = (
+    "SESSION_SECRET",
+    "CSRF_SECRET",
+    "API_KEY_PEPPER",
+    "IDEMPOTENCY_KEY_PEPPER",
+    "WEBHOOK_SECRET_ENCRYPTION_KEY",
+    "PROVIDER_SIGNING_SECRET",
+    "PROVIDER_CONTROL_SECRET",
+    "PROVIDER_WEBHOOK_SECRET",
+    "BANK_SIGNING_SECRET",
+    "BANK_CONTROL_SECRET",
+    "COMMERCE_CONTROL_SECRET",
+    "CONNECTOR_CREDENTIAL_ENCRYPTION_KEY",
+    "DISPUTE_PACKAGE_SIGNING_SECRET",
+    "RECEIVER_WEBHOOK_SECRET",
+    "EDGE_ORIGIN_SIGNING_SECRET",
+)
+_PRODUCTION_SECRET_MIN_LENGTH = 16
 
 
 @lru_cache

@@ -26,6 +26,8 @@ from relaypay.mock_provider.models import (
 from relaypay.mock_provider.webhooks import enqueue_effect_webhook
 
 UNAVAILABLE_BODY = b'{"error":"PROVIDER_UNAVAILABLE"}'
+# Last line of a streamed statement: {"endOfStatement": true, "itemCount": <rows sent>}.
+STATEMENT_END_MARKER = "endOfStatement"
 # A UPI collect the customer approves this many seconds after it was requested, and the window
 # in which they may do so. Both are the simulator's, not RelayPay's.
 UPI_APPROVAL_SECONDS = 3
@@ -319,7 +321,14 @@ def _statement_item(effect: ProviderEffect, terms: FeeScheduleTerms | None) -> d
     if terms is not None:
         # A fee is charged on a successful capture only; every other row has no fee to claim.
         charged = effect.operation_kind == "CAPTURE" and effect.outcome == "SUCCEEDED"
-        breakdown = compute_capture_fee(effect.amount, terms) if charged else None
+        breakdown = None
+        if charged:
+            try:
+                breakdown = compute_capture_fee(effect.amount, terms)
+            except ValueError:
+                # Fee and GST would exceed this capture. Report the row without a fee rather
+                # than failing the account-wide export that every tenant's import shares.
+                breakdown = None
         item["feeAmount"] = breakdown.fee if breakdown else None
         item["taxAmount"] = breakdown.gst if breakdown else None
     return item
@@ -576,7 +585,12 @@ def stream_statement(
                 .order_by(ProviderEffect.created_at, ProviderEffect.id)
                 .execution_options(yield_per=1000)
             )
+            count = 0
             for effect in session.scalars(statement):
+                count += 1
                 yield canonical_json_bytes(_statement_item(effect, terms)) + b"\n"
+        # A stream cut short by an error looks complete to the reader, so finish with an
+        # explicit marker carrying the row count. Readers must refuse a stream without it.
+        yield canonical_json_bytes({STATEMENT_END_MARKER: True, "itemCount": count}) + b"\n"
 
     return rows()

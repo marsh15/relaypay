@@ -175,6 +175,7 @@ def consume_recurring_payment_failed(
             )
         )
         return RecoveryIntakeResult(attempt, case)
+    already_paid = invoice.status == "PAID"
     attempt = record_payment_attempt(
         session,
         invoice=invoice,
@@ -187,6 +188,16 @@ def consume_recurring_payment_failed(
     session.flush([attempt])
     if envelope.payload.outcome == "TRANSPORT_UNKNOWN":
         return RecoveryIntakeResult(attempt, None)
+    if already_paid:
+        # The invoice is settled: keep the attempt as evidence but start no recovery for it.
+        case = session.scalar(
+            select(RecoveryCase).where(
+                RecoveryCase.organisation_id == organisation.id,
+                RecoveryCase.environment_id == environment.id,
+                RecoveryCase.invoice_id == invoice.id,
+            )
+        )
+        return RecoveryIntakeResult(attempt, case)
     definition = session.scalar(
         select(WorkflowDefinition)
         .where(

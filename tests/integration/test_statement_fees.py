@@ -17,6 +17,7 @@ from relaypay.config import get_settings
 from relaypay.fees.service import create_fee_schedule_version
 from relaypay.mock_provider.models import ProviderAccount, ProviderStatementItem
 from relaypay.mock_provider.service import (
+    STATEMENT_END_MARKER,
     EffectCommand,
     apply_effect,
     configure_fee_terms,
@@ -27,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.provider.main import create_app
+from apps.worker.poller import statement_rows
 from tests.integration.test_reconciliation_scale import Op, _import_v2, _operations, _outcome, _run
 from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
@@ -142,8 +144,60 @@ def test_streamed_snapshot_matches_the_provider_export(
         )
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/x-ndjson")
-    assert response.content.count(b"\n") == 3
-    assert [json.loads(line) for line in response.iter_lines()] == json.loads(stored.body)["items"]
+    lines = [json.loads(line) for line in response.iter_lines()]
+    assert lines[-1] == {STATEMENT_END_MARKER: True, "itemCount": 3}
+    assert list(statement_rows(response.iter_lines())) == json.loads(stored.body)["items"]
+
+
+def test_a_capture_too_small_for_its_fee_does_not_break_the_shared_statement(
+    provider: sessionmaker[Session],
+) -> None:
+    """One tiny capture must not abort or truncate the account statement every tenant shares."""
+    account = f"acct_fee_{uuid.uuid4().hex[:12]}"
+    with provider() as session, session.begin():
+        session.add(
+            ProviderAccount(
+                public_id=account,
+                name="Fee poison test",
+                signing_secret_digest=hashlib.sha256(SECRET.encode()).digest(),
+            )
+        )
+    keys = [f"poison-{uuid.uuid4().hex}" for _ in range(3)]
+    for key, amount in zip(keys, (100_000, 1, 50_000), strict=True):
+        apply_effect(
+            provider,
+            command=EffectCommand(account, key, "CAPTURE", f"ref_{key}", amount, "INR"),
+            signing_secret=SECRET,
+        )
+    configure_fee_terms(
+        provider, account_public_id=account, mdr_bps=190, fixed_paise=200, gst_bps=GST_BPS
+    )
+    now = datetime.now(UTC)
+    period = dict(period_start=now - timedelta(hours=1), period_end=now + timedelta(hours=1))
+
+    stored = export_statement(
+        provider, account_public_id=account, source_reference="poison", **period
+    )
+    items = {item["stableKey"]: item for item in json.loads(stored.body)["items"]}
+    assert set(items) == set(keys)
+    assert items[keys[1]]["feeAmount"] is None and items[keys[1]]["taxAmount"] is None
+    assert items[keys[0]]["feeAmount"] == 2_100 and items[keys[2]]["feeAmount"] == 1_150
+
+    settings = get_settings().model_copy(update={"PROVIDER_WEBHOOK_URL": None})
+    payload = {
+        "accountId": account,
+        "sourceReference": "poison",
+        "periodStart": period["period_start"].isoformat(),
+        "periodEnd": period["period_end"].isoformat(),
+    }
+    with TestClient(create_app(settings)) as client:
+        response = client.post(
+            "/control/statements/stream",
+            json=payload,
+            headers={"X-Provider-Control": settings.PROVIDER_CONTROL_SECRET.get_secret_value()},
+        )
+    assert response.status_code == 200
+    assert [row["stableKey"] for row in statement_rows(response.iter_lines())] == keys
 
 
 def test_the_export_has_no_fee_columns_until_terms_are_set(

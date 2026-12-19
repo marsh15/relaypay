@@ -29,6 +29,8 @@ from relaypay.subscriptions.policy import (
 )
 
 TERMINAL_CASE_STATES = frozenset({"RECOVERED", "TERMINATED", "EXPIRED"})
+# Stable keys of scheduled recovery actions; also their recurring attempts' provider ids.
+RECOVERY_KEY_PREFIX = "recovery:"
 
 
 def create_subscription(
@@ -185,6 +187,14 @@ def record_payment_attempt(
     occurred_at: datetime,
     evidence: dict[str, object],
 ) -> RecurringPaymentAttempt:
+    if provider_attempt_id.startswith(RECOVERY_KEY_PREFIX):
+        # The recovery executor stores its own retries under this prefix in the same unique
+        # column. A reported attempt there could pre-empt a scheduled retry's key.
+        raise RelayPayError(
+            code="INVALID_PROVIDER_ATTEMPT_ID",
+            message=f"providerAttemptId must not start with {RECOVERY_KEY_PREFIX}",
+            http_status=422,
+        )
     digest = hashlib.sha256(canonical_json_bytes(evidence)).digest()
     existing = session.scalar(
         select(RecurringPaymentAttempt).where(
@@ -230,9 +240,12 @@ def record_payment_attempt(
         evidence_sha256=digest,
         occurred_at=occurred_at,
     )
-    invoice.status = "PAID" if outcome == "VERIFIED_SUCCEEDED" else "FAILED"
     if outcome == "VERIFIED_SUCCEEDED":
+        invoice.status = "PAID"
         invoice.paid_at = occurred_at
+    elif invoice.status != "PAID":
+        # A later failed or unknown attempt is recorded, but it never un-pays an invoice.
+        invoice.status = "FAILED"
     session.add(item)
     return item
 
@@ -316,7 +329,7 @@ def open_recovery_case(
                 action_type=action.action_type,
                 channel=action.channel,
                 scheduled_for=action.scheduled_for,
-                stable_key=f"recovery:{item.public_id}:action:{sequence}",
+                stable_key=f"{RECOVERY_KEY_PREFIX}{item.public_id}:action:{sequence}",
                 payload=payload,
                 payload_sha256=hashlib.sha256(canonical_json_bytes(payload)).digest(),
                 status="SCHEDULED",
@@ -398,7 +411,16 @@ def record_opt_out(
         select(RecoveryOptOut).where(RecoveryOptOut.source_event_id == source_event_id)
     )
     if existing is not None:
-        return existing
+        # source_event_id is unique across all tenants. Only the same opt-out for the same case
+        # is a replay; anything else must not skip terminating this case or reveal the other
+        # record.
+        if existing.recovery_case_id == case.id and existing.channel == channel:
+            return existing
+        raise RelayPayError(
+            code="EVENT_REPLAY_CONFLICT",
+            message="Opt-out event id is already recorded for a different case or channel",
+            http_status=409,
+        )
     if channel not in {"ALL", "EMAIL", "WHATSAPP", "IN_APP"}:
         raise ValueError("unsupported opt-out channel")
     item = RecoveryOptOut(

@@ -75,6 +75,61 @@ def test_actual_api_uses_bounded_route_and_method_keys(monkeypatch: pytest.Monke
             session.execute(delete(RequestLog).where(RequestLog.request_id.startswith(prefix)))
 
 
+def test_reused_request_id_does_not_drop_another_requests_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 0.0)
+    settings = get_settings()
+    engine = build_engine(
+        settings.RELAYPAY_DATABASE_URL.get_secret_value(),
+        application_name="relaypay-m7-request-id-collision-test",
+    )
+    factory = build_session_factory(engine)
+    request_id = f"req_collision_{uuid.uuid4().hex}"
+    route = f"/m7-collision/{uuid.uuid4().hex}"
+    try:
+        # An anonymous caller registers the id first; a tenant then sends the same id.
+        record_request(
+            factory,
+            request_id=request_id,
+            organisation_id=None,
+            environment_id=None,
+            method="GET",
+            route=route,
+            status_code=401,
+            duration_ms=1,
+            retention=settings.REQUEST_LOG_RETENTION,
+        )
+        tenant = uuid.uuid4()
+        record_request(
+            factory,
+            request_id=request_id,
+            organisation_id=tenant,
+            environment_id=None,
+            method="POST",
+            route=route,
+            status_code=200,
+            duration_ms=2,
+            retention=settings.REQUEST_LOG_RETENTION,
+        )
+        with factory() as session, session.begin():
+            logs = list(
+                session.scalars(select(RequestLog).where(RequestLog.request_id == request_id))
+            )
+            assert {row.organisation_id for row in logs} == {None, tenant}
+            tenant_rollups = session.scalar(
+                select(func.sum(UsageRollup.request_count)).where(
+                    UsageRollup.route == route,
+                    UsageRollup.scope_key == f"{tenant}:none",
+                )
+            )
+            assert tenant_rollups == 1
+            session.execute(delete(RequestLog).where(RequestLog.request_id == request_id))
+            session.execute(delete(UsageRollup).where(UsageRollup.route == route))
+    finally:
+        engine.dispose()
+
+
 def test_request_metadata_is_bounded_and_rolls_up_without_sensitive_material(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

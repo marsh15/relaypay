@@ -1,5 +1,4 @@
 import hashlib
-import hmac
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -17,6 +16,7 @@ from relaypay.mock_bank.service import (
 )
 from relaypay.observability.metrics import install_asgi_metrics
 from relaypay.observability.telemetry import instrument_fastapi
+from relaypay.signatures import constant_time_equal
 
 
 class TransferRequest(BaseModel):
@@ -92,7 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         payload: FaultRequest,
         control_secret: Annotated[str | None, Header(alias="X-Bank-Control")] = None,
     ) -> Response:
-        if control_secret is None or not hmac.compare_digest(
+        if control_secret is None or not constant_time_equal(
             control_secret, resolved.BANK_CONTROL_SECRET.get_secret_value()
         ):
             raise RelayPayError(
@@ -110,7 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def signing_digest(
         control_secret: Annotated[str | None, Header(alias="X-Bank-Control")] = None,
     ) -> dict[str, str]:
-        if control_secret is None or not hmac.compare_digest(
+        if control_secret is None or not constant_time_equal(
             control_secret, resolved.BANK_CONTROL_SECRET.get_secret_value()
         ):
             raise RelayPayError(

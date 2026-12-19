@@ -17,16 +17,17 @@ def _settings(app_env: str = "test") -> Settings:
         CSRF_SECRET="c" * 32,
         API_KEY_PEPPER="a" * 32,
         IDEMPOTENCY_KEY_PEPPER="i" * 16,
-        WEBHOOK_SECRET_ENCRYPTION_KEY="synthetic-key",
+        WEBHOOK_SECRET_ENCRYPTION_KEY="synthetic-webhook-key",
         PROVIDER_SIGNING_SECRET="provider-signing",
         PROVIDER_CONTROL_SECRET="provider-control",
         PROVIDER_WEBHOOK_SECRET="provider-webhook-test",
         RECEIVER_WEBHOOK_SECRET="receiver-webhook",
-        BANK_SIGNING_SECRET="bank-signing",
-        BANK_CONTROL_SECRET="bank-control",
+        BANK_SIGNING_SECRET="bank-signing-test",
+        BANK_CONTROL_SECRET="bank-control-test",
         COMMERCE_CONTROL_SECRET="commerce-control",
         CONNECTOR_CREDENTIAL_ENCRYPTION_KEY="connector-encryption",
         DISPUTE_PACKAGE_SIGNING_SECRET="dispute-package-signing",
+        EDGE_ORIGIN_SIGNING_SECRET="edge-origin-signing-test",
     )
 
 

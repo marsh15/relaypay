@@ -35,6 +35,49 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 19, 2026 security audit fixes
+
+A full security audit of `b7c8002` (sandboxed, source-first, with local bounded checks) led to
+15 fixes. Each has a regression test that fails on the previous code. The fixes:
+
+- Merchant command replay no longer finalizes a provider operation held in `REQUIRES_REVIEW`.
+- An opt-out replay is accepted only for the same recovery case and channel.
+- A late failure event no longer turns a `PAID` invoice into `FAILED`.
+- A risk escalation is re-read under a row lock before it is disposed.
+- `X-Request-ID` is no longer globally unique in `request_logs` (migration 0038). A caller could
+  otherwise pre-claim another request's id and drop its log and usage record.
+- A streamed statement import checks the organisation-admin role before reading the body.
+- A deeply nested statement returns 422 instead of crashing the parser.
+- PSP and connector inbound events refuse event ids over 128 characters and malformed timestamps.
+- Signature comparisons no longer raise on non-ASCII input.
+- Production settings refuse placeholder and short secrets.
+- The proof snapshot reads each capture's fee and GST.
+- A capture too small for its fee no longer breaks the shared provider statement. The streamed
+  statement ends with a row-count marker, and the daily import refuses a stream without it.
+- Payout attempts the bank keeps answering ambiguously no longer hold the front of the shared
+  dispatch batch.
+- One failing subscription recovery action no longer stops the batch for every tenant, and
+  reported attempt ids cannot take the `recovery:` keys the executor uses.
+- An organisation admin can no longer enrol a user who belongs to another organisation.
+
+The CI jobs were reproduced locally on the working tree, each on a fresh throwaway Compose project
+on an alternate port:
+
+- **proof-gate**: 10 passed. `make chaos` ran 20 seeds of 1,000 operations with 787 crashes and
+  1,467 faults, and reported 0 invariant violations.
+- **core-spec-gate**: `make core-spec` 115 passed.
+- **release-gate**: everything passed:
+  - all 17 upgrade proofs, plus the new 0038 upgrade and rollback check
+  - `alembic check` on all five trees
+  - lint, format, typecheck, API contract, and SDK drift and example
+  - the backend suite (996 passed, 1 skipped)
+  - the merchant balance demo and the load check
+  - the M10 to M14 gates, the evaluations and the M7 failure report
+  - the edge checks, including a clean `npm audit` after the lockfile updates
+
+  The console checks and journeys were not re-run locally. No console source changed; its lockfile
+  only moved `semver` to patched releases, and GitHub CI runs the console jobs.
+
 ## December 15, 2026 codebase review fixes
 
 A review of the whole codebase found 20 defects, now fixed. Each has a regression test that fails

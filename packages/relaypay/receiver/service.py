@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from relaypay.receiver.models import ReceivedEvent
+from relaypay.signatures import constant_time_equal
 
 
 class ReceiverValidationError(ValueError):
@@ -47,7 +48,7 @@ def receive_event(
     expected = hmac.new(
         secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256
     ).hexdigest()
-    if not signature.startswith("v1=") or not hmac.compare_digest(signature[3:], expected):
+    if not signature.startswith("v1=") or not constant_time_equal(signature[3:], expected):
         raise ReceiverValidationError("invalid signature")
     try:
         payload: Any = json.loads(body)
@@ -76,7 +77,7 @@ def receive_event(
     )
     if existing is None:
         raise RuntimeError("receiver dedup row disappeared")
-    if not hmac.compare_digest(existing.event_sha256, digest):
+    if not constant_time_equal(existing.event_sha256, digest):
         raise ReceiverContradictionError("event bytes contradict the stored event")
     existing.delivery_count += 1
     existing.last_received_at = now

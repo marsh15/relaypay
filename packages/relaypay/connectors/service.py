@@ -26,6 +26,7 @@ from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit, require_organisation_admin
 from relaypay.ids import new_public_id, new_uuid
+from relaypay.signatures import constant_time_equal, parse_signed_timestamp
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +308,10 @@ def record_connector_result(
     )
 
 
+# InboundWebhookEvent.provider_event_id is String(128).
+MAX_INBOUND_EVENT_ID_LENGTH = 128
+
+
 def accept_inbound_webhook(
     factory: sessionmaker[Session],
     *,
@@ -320,14 +325,19 @@ def accept_inbound_webhook(
     now: datetime | None = None,
 ) -> tuple[InboundWebhookEvent, bool]:
     resolved_now = now or datetime.now(UTC)
-    try:
-        timestamp = datetime.fromtimestamp(int(timestamp_text), tz=UTC)
-    except (ValueError, OverflowError) as exc:
+    if not provider_event_id or len(provider_event_id) > MAX_INBOUND_EVENT_ID_LENGTH:
+        raise RelayPayError(
+            code="INVALID_WEBHOOK_EVENT_ID",
+            message="Webhook event id is missing or too long",
+            http_status=400,
+        )
+    timestamp = parse_signed_timestamp(timestamp_text)
+    if timestamp is None:
         raise RelayPayError(
             code="INVALID_WEBHOOK_TIMESTAMP",
             message="Webhook timestamp is invalid",
             http_status=401,
-        ) from exc
+        )
     if abs((resolved_now - timestamp).total_seconds()) > replay_seconds:
         raise RelayPayError(
             code="WEBHOOK_REPLAY_WINDOW_EXCEEDED",
@@ -335,7 +345,7 @@ def accept_inbound_webhook(
             http_status=401,
         )
     expected = hmac.new(secret.encode(), timestamp_text.encode() + b"." + body, hashlib.sha256)
-    if not hmac.compare_digest(signature.removeprefix("v1="), expected.hexdigest()):
+    if not constant_time_equal(signature.removeprefix("v1="), expected.hexdigest()):
         raise RelayPayError(
             code="INVALID_WEBHOOK_SIGNATURE",
             message="Webhook signature is invalid",

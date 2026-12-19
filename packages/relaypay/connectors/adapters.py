@@ -5,6 +5,7 @@ import httpx
 
 from relaypay.connectors.protocols import ConnectorError, ConnectorRequest
 from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.signatures import constant_time_equal
 
 
 class SignedHTTPConnectorAdapter:
@@ -66,7 +67,7 @@ class SignedHTTPConnectorAdapter:
         expected = hmac.new(
             self.signing_secret.encode(), observation.body, hashlib.sha256
         ).hexdigest()
-        return hmac.compare_digest(signature, expected)
+        return constant_time_equal(signature, expected)
 
     def classify(self, observation: ProviderObservation | None) -> ConnectorError | None:
         if observation is None or observation.status_code >= 500:

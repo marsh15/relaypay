@@ -65,7 +65,7 @@ class PreparedOperation:
     stable_key: str
     request_bytes: bytes
     already_sent: bool
-    terminal: bool
+    terminal: bool  # nothing to dispatch: finished, or held in REQUIRES_REVIEW
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +150,10 @@ def prepare_first_send(
         if operation is None:
             raise RuntimeError("provider operation is missing after command initiation")
         if operation.status in {"SUCCEEDED", "FAILED"}:
+            return PreparedOperation(operation.id, operation.stable_provider_key, b"", True, True)
+        if operation.status == "REQUIRES_REVIEW":
+            # Quarantined until an organisation admin calls retry_lookup. A merchant command
+            # replay reaches this point too, and must not send or look up on the admin's behalf.
             return PreparedOperation(operation.id, operation.stable_provider_key, b"", True, True)
         if operation.last_sent_at is not None:
             if operation.provider_request_bytes is None:

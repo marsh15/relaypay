@@ -132,6 +132,17 @@ def test_unknown_stable_key_is_kept_as_unmatched(factory: sessionmaker[Session])
             lambda h, b: ({k: v for k, v in h.items() if k != "X-Provider-Signature"}, b),
             "PSP_WEBHOOK_HEADERS_MISSING",
         ),
+        # compare_digest(str, str) raised TypeError (a 500) on non-ASCII input.
+        (lambda h, b: ({**h, "X-Provider-Signature": "v1=\u00e9"}, b), "INVALID_WEBHOOK_SIGNATURE"),
+        # datetime.fromtimestamp raised an uncaught OSError for values like 2**62.
+        (
+            lambda h, b: ({**h, "X-Provider-Timestamp": str(2**62)}, b),
+            "INVALID_WEBHOOK_TIMESTAMP",
+        ),
+        (
+            lambda h, b: ({**h, "X-Provider-Timestamp": "+" + h["X-Provider-Timestamp"]}, b),
+            "INVALID_WEBHOOK_TIMESTAMP",
+        ),
     ],
 )
 def test_unauthenticated_input_is_refused_before_it_is_parsed(
@@ -145,6 +156,16 @@ def test_unauthenticated_input_is_refused_before_it_is_parsed(
 
     assert (refused.value.code, refused.value.http_status) == (code, 401)
     assert _count(factory, headers["X-Provider-Event-Id"]) == 0
+
+
+def test_over_long_event_id_is_refused_before_storage(factory: sessionmaker[Session]) -> None:
+    event_id = "evt_" + "x" * 125  # 129 characters; the column holds 128
+    headers, body = signed_event(
+        {"stableKey": "authorize:pay_x", "outcome": "SUCCEEDED"}, event_id=event_id
+    )
+    with pytest.raises(RelayPayError) as refused:
+        _accept(factory, headers, body)
+    assert (refused.value.code, refused.value.http_status) == ("INVALID_WEBHOOK_EVENT_ID", 400)
 
 
 def test_stale_signed_event_is_refused(factory: sessionmaker[Session]) -> None:

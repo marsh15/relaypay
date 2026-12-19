@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.signatures import constant_time_equal
 
 ProviderAction = Literal[
     "FINALIZE_SUCCESS",
@@ -98,7 +99,7 @@ def _signature_valid(observation: ProviderObservation, signing_secret: str) -> b
     expected = hmac.new(
         signing_secret.encode("utf-8"), observation.body, hashlib.sha256
     ).hexdigest()
-    return supplied is not None and hmac.compare_digest(supplied, expected)
+    return supplied is not None and constant_time_equal(supplied, expected)
 
 
 def _classify_not_found(

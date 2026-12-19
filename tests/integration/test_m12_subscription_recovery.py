@@ -22,7 +22,11 @@ from relaypay.subscriptions.intake import (
     RecurringPaymentFailedEnvelope,
     consume_recurring_payment_failed,
 )
-from relaypay.subscriptions.models import RecoveryCase, ScheduledRecoveryAction
+from relaypay.subscriptions.models import (
+    RecoveryCase,
+    ScheduledRecoveryAction,
+    SubscriptionInvoice,
+)
 from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
@@ -203,13 +207,35 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
                 )
             )
             assert opted_out_action is not None
-            record_opt_out(
+            opt_out_event_id = new_public_id("bev")
+            first_opt_out = record_opt_out(
                 session,
                 case=opted_out.case,
-                source_event_id=new_public_id("bev"),
+                source_event_id=opt_out_event_id,
                 channel="ALL",
                 received_at=now,
             )
+            # The same opt-out replays; a reused event id for another case or channel is a
+            # conflict, so it can neither skip terminating that case nor reveal this record.
+            assert (
+                record_opt_out(
+                    session,
+                    case=opted_out.case,
+                    source_event_id=opt_out_event_id,
+                    channel="ALL",
+                    received_at=now,
+                ).public_id
+                == first_opt_out.public_id
+            )
+            with pytest.raises(RelayPayError) as reused:
+                record_opt_out(
+                    session,
+                    case=opted_out.case,
+                    source_event_id=opt_out_event_id,
+                    channel="EMAIL",
+                    received_at=now,
+                )
+            assert (reused.value.code, reused.value.http_status) == ("EVENT_REPLAY_CONFLICT", 409)
             opted_out_action_id = opted_out_action.public_id
 
             recovered_invoice = create_invoice(
@@ -249,6 +275,8 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
                 item.public_id for item in actions if item.action_type == "PAYMENT_RETRY"
             )
             recovered_case_id = recovered.case.id
+            recovered_invoice_id = recovered_invoice.id
+            scope = (organisation.id, environment.id, subscription.public_id)
 
         blocked_network = DeterministicCommunicationNetwork()
         with pytest.raises(RelayPayError) as blocked:
@@ -302,6 +330,31 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
         )
         assert replayed.status == "EXECUTED"
         assert payments.effect_count == 1
+
+        # A later failed attempt for the paid invoice is kept as evidence, but it must not
+        # un-pay the invoice or start another recovery.
+        with factory() as session, session.begin():
+            late_org = session.get(Organisation, scope[0])
+            late_env = session.get(Environment, scope[1])
+            paid_invoice = session.get(SubscriptionInvoice, recovered_invoice_id)
+            assert late_org is not None and late_env is not None and paid_invoice is not None
+            assert paid_invoice.status == "PAID"
+            late = consume_recurring_payment_failed(
+                session,
+                _envelope(
+                    organisation=late_org,
+                    environment=late_env,
+                    subscription_id=scope[2],
+                    invoice_id=paid_invoice.public_id,
+                    provider_attempt_id=f"provider-{new_uuid().hex}",
+                    provider_code="INSUFFICIENT_FUNDS",
+                    outcome="VERIFIED_FAILED",
+                    occurred_at=now + timedelta(hours=26),
+                ),
+            )
+            assert late.case is not None and late.case.id == recovered_case_id
+            assert late.case.status == "RECOVERED"
+            assert paid_invoice.status == "PAID" and paid_invoice.paid_at is not None
     finally:
         engine.dispose()
 

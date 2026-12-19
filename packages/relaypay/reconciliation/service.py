@@ -153,7 +153,9 @@ def parse_statement(raw_bytes: bytes, source_format: str) -> list[ParsedStatemen
     if source_format == "JSON":
         try:
             document = json.loads(text)
-        except json.JSONDecodeError as error:
+        except (json.JSONDecodeError, RecursionError) as error:
+            # A body nested a few hundred thousand levels deep exhausts the parser's recursion
+            # limit; it is malformed input, not a server error.
             raise _invalid_statement("Statement JSON is malformed") from error
         if not isinstance(document, dict) or set(document) != {"items"}:
             raise _invalid_statement("Statement JSON must contain only an items array")

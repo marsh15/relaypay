@@ -1,4 +1,6 @@
 import hashlib
+import logging
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -21,6 +23,8 @@ from relaypay.subscriptions.models import (
 from relaypay.subscriptions.network import RecoveryNetworkObservation
 from relaypay.subscriptions.policy import classify_provider_code
 from relaypay.subscriptions.service import TERMINAL_CASE_STATES, terminate_case
+
+logger = logging.getLogger(__name__)
 
 
 class CommunicationNetwork(Protocol):
@@ -383,6 +387,9 @@ def run_recovery_action_batch(
     timestamp = now or datetime.now(UTC)
     with factory() as session, session.begin():
         processed = expire_recovery_cases(session, now=timestamp, limit=limit)
+    # Each action runs at most once per batch. An action that stays AMBIGUOUS or fails would
+    # otherwise be selected again at the head of the queue and use up the whole batch.
+    attempted: set[uuid.UUID] = set()
     while processed < limit:
         with factory() as session, session.begin():
             candidate = session.execute(
@@ -392,6 +399,7 @@ def run_recovery_action_batch(
                     ScheduledRecoveryAction.status.in_(("SCHEDULED", "AMBIGUOUS", "EXECUTING")),
                     ScheduledRecoveryAction.scheduled_for <= timestamp,
                     ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),
+                    ScheduledRecoveryAction.id.not_in(attempted),
                 )
                 .order_by(
                     ScheduledRecoveryAction.scheduled_for,
@@ -411,6 +419,7 @@ def run_recovery_action_batch(
         if candidate is None:
             break
         public_id, action_type = action.public_id, action.action_type
+        attempted.add(action.id)
         try:
             if action_type == "MESSAGE":
                 execute_message_action(
@@ -432,6 +441,15 @@ def run_recovery_action_batch(
             # own transaction rolled back untouched. Consume a batch slot for
             # the skip: terminal and expired cases are excluded by the next
             # selection, so this is bounded and the batch keeps moving.
+            processed += 1
+            continue
+        except Exception:
+            # One action's failure (an unexpected network answer, a constraint violation) is
+            # that action's alone: its transaction rolled back, so record the failure and let
+            # every other tenant's due actions run. It is retried on a later batch.
+            logger.exception(
+                "subscription_recovery_action_failed", extra={"action_public_id": public_id}
+            )
             processed += 1
             continue
         processed += 1

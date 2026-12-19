@@ -385,6 +385,17 @@ def test_invalid_evidence_enters_review_and_admin_can_only_retry_status_lookup(
             == 0
         )
 
+    # A merchant command replay (new Idempotency-Key, payments:write only) dispatches again.
+    # It must not look the operation up: only the admin retry_lookup path may resolve review.
+    lookups_before = invalid_transport.lookup_count
+    _dispatch(factory, organisation_id, operation_id, invalid_transport)
+    assert invalid_transport.lookup_count == lookups_before
+    with factory() as session, session.begin():
+        operation = session.scalar(
+            select(ProviderOperation).where(ProviderOperation.public_id == operation_id)
+        )
+        assert operation is not None and operation.status == "REQUIRES_REVIEW"
+
     claim = claim_specific_operation(
         factory,
         organisation_id=organisation_id,

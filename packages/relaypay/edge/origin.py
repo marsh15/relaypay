@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from relaypay.config import Settings
 from relaypay.errors import RelayPayError
+from relaypay.signatures import constant_time_equal
 
 _HEX_64 = re.compile(r"^[0-9a-f]{64}$")
 _NONCE = re.compile(r"^[0-9a-f]{32}$")
@@ -69,7 +70,7 @@ def verify_origin_request(request: Request, body: bytes, settings: Settings) -> 
         or not _HEX_64.fullmatch(supplied_digest)
         or not _HEX_64.fullmatch(signature)
         or not _TRACEPARENT.fullmatch(traceparent)
-        or not hmac.compare_digest(actual_digest, supplied_digest)
+        or not constant_time_equal(actual_digest, supplied_digest)
     ):
         raise _rejected()
     target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
@@ -82,7 +83,7 @@ def verify_origin_request(request: Request, body: bytes, settings: Settings) -> 
         body_sha256=actual_digest,
         traceparent=traceparent,
     )
-    if not hmac.compare_digest(signature, expected):
+    if not constant_time_equal(signature, expected):
         raise _rejected()
     return traceparent
 

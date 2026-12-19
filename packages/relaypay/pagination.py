@@ -8,6 +8,7 @@ from typing import Any
 
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.signatures import constant_time_equal
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +79,7 @@ def decode_cursor(
         payload = _b64decode(payload_token)
         signature = _b64decode(signature_token)
         expected = hmac.digest(secret.encode(), payload, "sha256")
-        if not hmac.compare_digest(signature, expected):
+        if not constant_time_equal(signature, expected):
             raise invalid_cursor()
         document: Any = json.loads(payload)
         if (

@@ -21,6 +21,7 @@ from relaypay.event_delivery.delivery import HTTPWebhookTransport, run_delivery_
 from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.identity.rate_limit import prune_rate_limit_state
 from relaypay.mock_commerce.service import synchronize_event
+from relaypay.mock_provider.service import STATEMENT_END_MARKER
 from relaypay.observability.metrics import observe_worker_task, start_worker_metrics_server
 from relaypay.observability.telemetry import configure_tracing
 from relaypay.payments.expiry import expire_authorizations
@@ -239,13 +240,35 @@ def _import_daily_statements(factory: sessionmaker[Session], settings: Settings)
             timeout=30.0,
         ) as response:
             response.raise_for_status()
-            for line in response.iter_lines():
-                item = json.loads(line)
-                if not isinstance(item, dict):
-                    raise ValueError("Provider statement row must be an object")
-                yield item
+            yield from statement_rows(response.iter_lines())
 
     return run_daily_statement_import(factory, fetch=fetch)
+
+
+def statement_rows(lines: Iterator[str]) -> Iterator[dict[str, object]]:
+    """Yield streamed statement rows, refusing a stream that lacks its end marker.
+
+    A provider error after the 200 response ends the body early but cleanly, so only the
+    marker and its row count show the statement is whole. Raising here stops the daily import
+    before it records the day, so the next run fetches it again.
+    """
+    count = 0
+    ended = False
+    for line in lines:
+        if ended:
+            raise ValueError("Provider statement has rows after its end marker")
+        item = json.loads(line)
+        if not isinstance(item, dict):
+            raise ValueError("Provider statement row must be an object")
+        if STATEMENT_END_MARKER in item:
+            if item.get(STATEMENT_END_MARKER) is not True or item.get("itemCount") != count:
+                raise ValueError("Provider statement end marker does not match the rows sent")
+            ended = True
+            continue
+        count += 1
+        yield item
+    if not ended:
+        raise ValueError("Provider statement ended before its end marker")
 
 
 _RUNNERS = {

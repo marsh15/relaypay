@@ -565,6 +565,9 @@ def disposition_escalation(
     actor_user_id: uuid.UUID,
     now: datetime,
 ) -> RiskEscalation:
+    # Re-read under a row lock: a caller's copy may predate a concurrent approver's commit,
+    # and the closed-state check must see that commit rather than overwrite it.
+    session.refresh(escalation, with_for_update=True)
     if escalation.status == "DISPOSITIONED":
         raise RelayPayError(
             code="RISK_ESCALATION_CLOSED",

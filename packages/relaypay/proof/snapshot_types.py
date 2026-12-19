@@ -176,8 +176,8 @@ class CaptureSnap:
     amount: int  # gross
     status: str
     journal_id: str | None
-    fee_amount: int = 0  # populated by M16
-    gst_amount: int = 0  # populated by M16
+    fee_amount: int = 0  # captures.fee_amount
+    gst_amount: int = 0  # captures.gst_amount
 
 
 @dataclass(frozen=True, slots=True)

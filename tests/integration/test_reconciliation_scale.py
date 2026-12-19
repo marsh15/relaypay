@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from relaypay.config import Settings
 from relaypay.errors import RelayPayError
-from relaypay.identity.models import User
+from relaypay.identity.models import OrganisationMembership, User
 from relaypay.mock_provider.models import (
     ProviderAccount,
     ProviderEffect,
@@ -607,15 +607,8 @@ def test_repeating_an_import_replays_and_changed_bytes_conflict(
     assert conflict.value.code == "STATEMENT_SOURCE_CONFLICT"
 
 
-def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
-    factory: sessionmaker[Session],
-) -> None:
-    world = build_world(factory, label="recon-http")
-    with factory() as session, session.begin():
-        user = session.get(User, world.admin_principal.user_id)
-        assert user is not None
-        email = user.email_normalized
-    settings = Settings(
+def _http_settings() -> Settings:
+    return Settings(
         APP_ENV="test",
         RELAYPAY_DATABASE_URL=DATABASE_URL,
         PROVIDER_DATABASE_URL=(
@@ -633,6 +626,17 @@ def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
         PROVIDER_CONTROL_SECRET="scale-provider-control-test",
         RECEIVER_WEBHOOK_SECRET="scale-receiver-webhook-test",
     )
+
+
+def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
+    factory: sessionmaker[Session],
+) -> None:
+    world = build_world(factory, label="recon-http")
+    with factory() as session, session.begin():
+        user = session.get(User, world.admin_principal.user_id)
+        assert user is not None
+        email = user.email_normalized
+    settings = _http_settings()
     when = datetime.now(UTC)
     raw = _csv_bytes([_item(None, when=when) for _ in range(50)])
     path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports/stream"
@@ -666,3 +670,47 @@ def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
     assert first.json()["algorithmVersion"] == 2 and first.json()["runStatus"] == "PENDING"
     assert replay.status_code == 200 and replay.json() == first.json()
     assert changed.status_code == 409
+
+
+def test_http_streamed_import_refuses_non_admins_before_reading_the_body(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The route used to spool the whole body (up to 512 MiB) before the role check ran, so any
+    # session member with a CSRF token could make the API write it to disk before the 403.
+    world = build_world(factory, label="recon-http-role")
+    with factory() as session, session.begin():
+        user = session.get(User, world.admin_principal.user_id)
+        assert user is not None
+        email = user.email_normalized
+    when = datetime.now(UTC)
+    path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports/stream"
+    params = {
+        "sourceReference": f"http-role-{uuid.uuid4().hex}",
+        "periodStart": (when - timedelta(hours=1)).isoformat(),
+        "periodEnd": (when + timedelta(hours=1)).isoformat(),
+    }
+    with TestClient(create_app(_http_settings())) as client:
+        login = client.post(
+            "/api/session/login",
+            json={"email": email, "password": "Synthetic-World-Admin-Password!"},
+        )
+        assert login.status_code == 200, login.text
+        with factory() as session, session.begin():
+            session.execute(
+                update(OrganisationMembership)
+                .where(OrganisationMembership.user_id == world.admin_principal.user_id)
+                .values(role="DEVELOPER")
+            )
+
+        def spooling_is_forbidden(*_: object, **__: object) -> None:
+            raise AssertionError("the body was spooled before the role check")
+
+        monkeypatch.setattr(tempfile, "SpooledTemporaryFile", spooling_is_forbidden)
+        refused = client.post(
+            path,
+            params=params,
+            headers={"X-CSRF-Token": login.json()["csrfToken"], "Content-Type": "text/csv"},
+            content=_csv_bytes([_item(None, when=when)]),
+        )
+
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "FORBIDDEN"

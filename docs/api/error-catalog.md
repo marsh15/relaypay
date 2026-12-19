@@ -88,6 +88,8 @@ On admin routes that take an `Idempotency-Key`, a missing key is `VALIDATION_ERR
 | `RESOURCE_NOT_SUPPORTED` | 404 | Resource name not on the generic admin list allowlist |
 | `DELIVERY_NOT_TERMINAL` | 409 | Replay of a delivery that is not `DELIVERED` or `DEAD_LETTER` |
 | `INVALID_WEBHOOK_TIMESTAMP`, `WEBHOOK_REPLAY_WINDOW_EXCEEDED`, `INVALID_WEBHOOK_SIGNATURE` | 401 | Inbound event failed authentication |
+| `INVALID_WEBHOOK_EVENT_ID` | 400 | Inbound event id header is missing or longer than 128 characters |
+| `INVALID_PROVIDER_ATTEMPT_ID` | 422 | A reported recurring payment attempt id starts with `recovery:`, which is reserved for the recovery executor's own retries |
 | `WEBHOOK_EVENT_CONFLICT` | 409 | Same provider event id with different bytes |
 | `EVENT_CONTAINS_PII`, `EVENT_DIGEST_MISMATCH`, `EVENT_EVIDENCE_TOO_DEEP`, `UNSUPPORTED_EVENT` | 422 | Business-event intake (dispute and recurring-payment failure) rejected the evidence |
 | `EVENT_REPLAY_CONFLICT` | 409 | Event ID is already bound to a different organisation, environment, or payload digest. A replay whose event has no matching dispute case or recurring attempt in the caller's scope also returns this |
