@@ -47,10 +47,11 @@ _FIELDS = {
 }
 
 
-# One worker tick advances each claimed streamed run by this many 50,000-row chunks, and claims
-# no further run once this much time has passed, so other periodic tasks keep running.
-WORKER_CHUNKS_PER_RUN = 1
-WORKER_TIME_BUDGET_SECONDS = 5.0
+# A worker tick matches streamed runs in chunks of this many rows and hands a run back once this
+# much time has passed, so other periodic tasks keep running. A 50,000-row API chunk can take tens
+# of seconds on a small host; a tick overruns its budget by at most one worker chunk.
+WORKER_CHUNK_ORDINALS = 5_000
+WORKER_TIME_BUDGET_SECONDS = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -673,6 +674,8 @@ def process_reconciliation_claim(
     claim: ReconciliationClaim,
     *,
     max_chunks: int | None = None,
+    deadline: float | None = None,
+    chunk_ordinals: int | None = None,
 ) -> bool:
     # scale.py builds on this module's result types, so it is imported here to avoid a cycle.
     from relaypay.reconciliation.scale import (
@@ -689,8 +692,14 @@ def process_reconciliation_claim(
             )
         if algorithm_version == STREAM_ALGORITHM_VERSION:
             # Chunked runs commit as they go, so they cannot share algorithm 1's single transaction.
+            sizing = {} if chunk_ordinals is None else {"chunk_ordinals": chunk_ordinals}
             return complete_chunked_reconciliation(
-                factory, claim.run_id, claim.lease_token, yield_after_chunks=max_chunks
+                factory,
+                claim.run_id,
+                claim.lease_token,
+                yield_after_chunks=max_chunks,
+                deadline=deadline,
+                **sizing,
             )
         with factory() as session, session.begin():
             return _complete_reconciliation(session, claim)
@@ -719,17 +728,18 @@ def run_reconciliation_batch(
     *,
     limit: int = 10,
     lease_seconds: int = 30,
-    chunks_per_run: int = WORKER_CHUNKS_PER_RUN,
     time_budget_seconds: float = WORKER_TIME_BUDGET_SECONDS,
+    chunk_ordinals: int = WORKER_CHUNK_ORDINALS,
 ) -> int:
-    """Advance due runs within one worker tick's budget.
+    """Advance due runs within one worker tick's time budget; returns the runs advanced.
 
     The poller runs every task in one loop, so a whole streamed run here would stall recovery,
-    payouts and deliveries for every tenant. Each claimed chunked run advances at most
-    ``chunks_per_run`` chunks and then yields its lease; no run is claimed twice in a batch;
-    and no new run is claimed once ``time_budget_seconds`` have passed. Later ticks resume.
+    payouts and deliveries for every tenant. Streamed runs are matched in ``chunk_ordinals``-row
+    chunks; once ``time_budget_seconds`` have passed, the current run saves its progress and
+    yields its lease, and no further run is claimed. No run is claimed twice in a batch. Each
+    claimed run advances at least one chunk, so every run makes progress. Later ticks resume.
     """
-    completed = 0
+    advanced = 0
     seen: set[uuid.UUID] = set()
     deadline = time.monotonic() + time_budget_seconds
     for _ in range(limit):
@@ -739,9 +749,11 @@ def run_reconciliation_batch(
         if claim is None:
             break
         seen.add(claim.run_id)
-        if process_reconciliation_claim(factory, claim, max_chunks=chunks_per_run):
-            completed += 1
-    return completed
+        if process_reconciliation_claim(
+            factory, claim, deadline=deadline, chunk_ordinals=chunk_ordinals
+        ):
+            advanced += 1
+    return advanced
 
 
 def _workflow_note(note: str) -> str:

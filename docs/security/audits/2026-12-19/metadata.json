@@ -1,0 +1,71 @@
+{
+  "run_id": "run-3",
+  "repo": "relaypay",
+  "target": "~/myprojects/relaypay",
+  "source_ref": {
+    "commit": "b7c8002852d8b018f0be15535c94fb03c4397878",
+    "dirty": false,
+    "snapshot": "snapshot (git archive of the commit, read-only)"
+  },
+  "profile": "standard",
+  "scope_paths": [
+    "."
+  ],
+  "budget": {
+    "max_agent_invocations": 60,
+    "spent": 60,
+    "reserved": {
+      "recon": 4,
+      "post_wave_critic": 1,
+      "final_clean_critic": 1,
+      "verifier_min": 1
+    }
+  },
+  "execution_policy": "sandboxed-source-and-local-only",
+  "sandbox": {
+    "runner": "tools/sandbox_run.py",
+    "image": "relaypay-api:latest (prebuilt locally, no fetch)",
+    "network": "none, or internal-only docker network relaypay-audit-net with a throwaway postgres (auditdb)",
+    "filesystem": "read-only root and read-only snapshot mount; writes only to agents/<id>/scratch, a 64 MiB disk image",
+    "limits": "memory 768m (no swap), 1 cpu, 128 pids, fsize 16 MiB, nofile 256, wall clock <= 600 s",
+    "environment": "image ENV plus an explicit allowlist (HOME, PYTHONPATH, PYTHONDONTWRITEBYTECODE, DB URLs with dummy dev credentials)"
+  },
+  "promotion": "tools/promote.py (descriptor-relative no-follow procedure; 1 MiB per file, 4 MiB per agent)",
+  "companion_files": [],
+  "prior_runs": [
+    "docs/security/audits/2026-11-03 (run-2, standard, commit 41f3774)"
+  ],
+  "shared_file_owner": "parent",
+  "delegation": "Codex GPT-6.1 Terra, reasoning effort high, via T3 delegate_task; at most 2 concurrent",
+  "second_opinion": "Codex CLI security review of 41f3774..b7c8002",
+  "run_status": "incomplete",
+  "sandbox_changes": [
+    "2026-12-17: scratch changed from 64 MiB disk images (externally detached) to a plain directory mounted read-only in the container; container writes only to a 64 MiB tmpfs /tmp"
+  ],
+  "deviations": [
+    {
+      "phase": "3 and 5",
+      "decision": "Batch candidates by subsystem: several candidates per fresh verifier (3-4 each), each verifier never hunted any candidate in its batch, one exactly-one-object result file per candidate; Phase 5 uses different fresh agents from Phase 3 for every record.",
+      "reason": "Budget of 60 invocations (35 spent after wave 1 + critic) cannot fund one Phase 3 and one Phase 5 agent per candidate (20 wave-1 candidates alone would need 40). Batching keeps independence (no verifier sees another's conclusion; no hunter verifies its own candidate) within budget and Claude Pro capacity.",
+      "recorded": "2026-12-19T20:35+05:30"
+    },
+    {
+      "phase": "3",
+      "decision": "Phase 3 verification of wave-1/2 candidates started while the last wave-3 hunter and the final critics were pending.",
+      "reason": "Concurrency slot free; verifying existing candidates does not depend on later coverage results. Any wave-3 or critic-driven candidates get their own verifier batch before findings.json is written.",
+      "recorded": "2026-12-19"
+    },
+    {
+      "phase": "3 and 5",
+      "decision": "After claudeAgent_1 hit its 5-hour limit (p3-v07 and p5-v01 failed with no output), p3-v07 is rerun and the remaining Phase 5 records are packed into two batches (p5-v01 with 13 records, p5-v02 with the rest) to stay inside the 60-invocation budget; failed invocations count as spent.",
+      "reason": "Strict 60-invocation budget; 3 invocations left after the two failures.",
+      "recorded": "2026-12-20T17:05+05:30"
+    }
+  ],
+  "coverage_early_stop": {
+    "after_wave": 3,
+    "reason": "Post-wave-3 critic proposed 4 missing units and 1 reassignment; the remaining budget (7 of 60) is needed for candidate validation (Phase 3) and record verification (Phase 5). Per HUNTING.md the accepted work is recorded as deferred and disclosed; the final-clean critic was not run, so coverage is not claimed complete.",
+    "deferred_units": 5
+  },
+  "incomplete_reason": "phase5_material_replacement_without_budget: Phase 5 verifier p5-v02 proposed material replacements for apps/communication_network/main.py:unauthenticated-unbound-recovery-effects (narrowed impact, added LOOKUP-mode trace step) and relaypay/worker-ambiguous-item-monopolises-oldest-first-batch (dropped payout scope; changed title, root cause and evidence). The 60-invocation budget was spent, so no fresh verifier could check them; both records were removed from findings.json and their ledger units remain unresolved candidates. Coverage also stopped early (5 deferred units, final-clean critic not run)."
+}

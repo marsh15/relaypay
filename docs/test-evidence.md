@@ -37,6 +37,9 @@ seller reconciliation sample at desktop and 320px widths.
 
 ## December 19, 2026 security audit fixes
 
+The [remediation report](evidence/2026-12-19.md) covers the later reconciliation worker
+change, the second local CI run and the outstanding review records.
+
 A full security audit of `b7c8002` (sandboxed, source-first, with local bounded checks) led to
 15 fixes. Each has a regression test that fails on the previous code. The fixes:
 

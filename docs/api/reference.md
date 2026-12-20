@@ -151,7 +151,7 @@ runStatus, algorithmVersion: 2, sha256}`, or `200` with the same body when the s
 `sourceReference` and bytes are sent again; different bytes under a known reference are `409
 STATEMENT_SOURCE_CONFLICT`.
 
-Streamed imports are matched by algorithm 2 in chunks of 50,000 ordinals, resumable after a crash. The worker advances each run by about one chunk per tick and claims no new run after 5 seconds, so a large import finishes over several ticks instead of holding up recovery, payouts and deliveries for every tenant.
+Streamed imports are matched by algorithm 2 in chunks of 50,000 ordinals, resumable after a crash. The worker matches streamed runs in 5,000-row chunks and hands a run back once a two-second tick budget is spent, so a large import finishes over several ticks instead of holding up recovery, payouts and deliveries for every tenant.
 It reports the algorithm-1 mismatch types plus `FEE_MISMATCH` and `TAX_MISMATCH` (the statement's
 fee or tax differs from what RelayPay charged at capture) and `TIMING` (the statement time is more
 than a day from when RelayPay recorded the operation). Algorithm-1 runs stay readable and keep

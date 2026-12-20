@@ -1,0 +1,2246 @@
+[
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "admin-streamed-statement-import-spools-body-before-role-check",
+    "title": "Streamed statement import spools and hashes the whole body before the organisation-admin check",
+    "description": "POST /api/admin/v1/environments/{id}/statement-imports/stream accepts any authenticated session principal with a CSRF token, including DEVELOPER, OPERATIONS_ANALYST and APPROVER members who cannot import statements. The handler streams the full request body, up to 512 MiB, into a SpooledTemporaryFile (rolls to disk after 8 MiB) and hashes it; require_organisation_admin runs only afterwards inside import_streamed_statement, which then returns 403. Source confirms the ordering (admin.py:858-860 before scale.py:173 via the load() call). The hunter's sandbox run showed a DEVELOPER session's 12 MiB upload fully consumed and spooled before the 403, while an unauthenticated request consumed zero bytes. The attacker pays the bytes sent (no amplification) and the same spool is available to a legitimate organisation admin, so the finding is the reachable disk and connection use for lower-role members; whether that exhausts shared temp space is a deployment fact.",
+    "claimed_root_cause": "The role check lives inside the service function called after spooling; get_principal authenticates only the session, and the streaming-route exemption in BodyLimitMiddleware removes the generic 2 MiB cap so the 512 MiB cap is the only bound before authorisation.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 844,
+        "scope": "post_streamed_statement_import",
+        "description": "Accepts any session principal; only require_csrf runs before the body is read."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/body_limit.py",
+        "line": 84,
+        "scope": "BodyLimitMiddleware.__call__",
+        "description": "Streaming route passes the body through uncapped except for a declared Content-Length over 512 MiB."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/reconciliation/scale.py",
+        "line": 96,
+        "scope": "StreamedStatementHasher.write",
+        "description": "Each block is hashed and written to the spool until the 512 MiB total is exceeded."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/reconciliation/scale.py",
+        "line": 173,
+        "scope": "import_streamed_statement",
+        "description": "require_organisation_admin is evaluated only here, after the spool is complete, so a non-admin is rejected with 403 after the disk write."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/api/routes/admin.py",
+        "line": 858,
+        "description": "SpooledTemporaryFile(max_size=8 MiB) is filled from request.stream() before any role check."
+      },
+      {
+        "file": "packages/relaypay/identity/service.py",
+        "line": 22,
+        "description": "require_organisation_admin requires kind SESSION and role ORGANISATION_ADMIN but is not applied in the route or dependency."
+      },
+      {
+        "file": "apps/api/main.py",
+        "line": 256,
+        "description": "get_principal authenticates the session cookie only and does not check the membership role."
+      },
+      {
+        "file": "packages/relaypay/reconciliation/scale.py",
+        "line": 54,
+        "description": "MAX_STREAMED_BYTES is 512 MiB, the only bound on a non-admin caller's spool."
+      },
+      {
+        "file": "agents/w1-h13/artifacts/evidence/stream-preauth-spool.txt",
+        "line": 1,
+        "description": "Hunter sandbox output (not re-run by this verifier; the ordering was confirmed from source): DEVELOPER session got 403 only after 12582912 bytes were consumed and spooled to disk; unauthenticated request consumed 0 bytes."
+      }
+    ],
+    "blockers": [
+      "Capacity, filesystem type and quota of the API container's temporary directory, and whether it is shared with other services, are deployment facts absent from compose.yaml and compose.production.yaml.",
+      "Uvicorn worker count, upstream connection limits and any ingress body-size or timeout policy in front of /api/* are not source-visible; the Caddyfile sets none.",
+      "The 16 MiB sandbox file-size ceiling prevented demonstrating real temp-space exhaustion."
+    ],
+    "validation_plan": {
+      "local": "In a disposable stack, log in as a DEVELOPER member and POST a few MiB, then a larger CSV, to the stream route while watching the API container's temp usage; expect 403 only after the upload completes. Re-run after moving require_organisation_admin ahead of request.stream() and confirm the 403 arrives with no spooled bytes.",
+      "deployment": "An owner should check the API container's temp-directory size and quota, uvicorn worker and connection limits, and any ingress request-body limit for /api/admin/v1/environments/*/statement-imports/stream, and decide whether concurrent lower-role uploads can exhaust shared temp space."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "api-session-login-unbounded-preauth-argon2-work",
+    "title": "Unauthenticated login admits unbounded concurrent 64 MiB Argon2 work on the shared API process",
+    "description": "POST /api/session/login needs no authentication. After body validation it passes only a process-local FixedWindowRateLimiter (10 requests per client address per 60 s, in-memory, soft 10,000-key cap) and then runs one Argon2id verification (time 3, memory 65,536 KiB, parallelism 2) for every admitted request, including unknown e-mails (dummy hash), inside a pooled database session shared with the merchant API. Nothing bounds concurrent verifications, total logins across addresses or per-account attempts. In the sandbox I measured +64 MiB per concurrent verification (1: +64 MiB; 3: +192 MiB, 1.51 s versus 0.35 s on one CPU), and the hunter's 6-way run grew wall time to 27.7 s. The development compose file gives the API container 1 CPU and 512 MiB and the production overlay does not override it. One address can therefore admit 10 simultaneous logins, about 640 MiB of hash memory on top of a roughly 115 MiB resident baseline, and the request thread pool and database pool (default 5 plus 10 overflow) do not obviously cap that below 10. That points to an OOM-kill or multi-second stall of the one API process that also serves merchant payment commands. The effect was not observed because the container limit, ingress limits and IPv6 reachability are deployment facts and no cgroup-limited run was possible. The same root cause covers many-address budgets. Running the burst against a real deployment is not part of validation.",
+    "claimed_root_cause": "The login handler spends memory-hard hashing and a pooled database connection before authentication, and its only admission control is a per-address fixed-window counter; there is no cap on concurrent hash work, no global login budget, no address-prefix aggregation and no per-account throttle.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/main.py",
+        "line": 349,
+        "scope": "login",
+        "description": "Unauthenticated POST /api/session/login; body needs only a well-formed e-mail and a password of valid length."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/main.py",
+        "line": 351,
+        "scope": "login",
+        "description": "FixedWindowRateLimiter.check keyed by request.client.host (10 per 60 s per address); a different address string is a fresh budget."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/identity/rate_limit.py",
+        "line": 33,
+        "scope": "FixedWindowRateLimiter.check",
+        "description": "Process-local per-key deque; the 10,000-key cap only prunes expired keys and never rejects admission."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/main.py",
+        "line": 352,
+        "scope": "login",
+        "description": "A pooled session and transaction (shared with merchant routes) is opened and held through issue_session."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/identity/security.py",
+        "line": 117,
+        "scope": "issue_session",
+        "description": "verify_password runs Argon2id (64 MiB each) for the real hash, or the dummy hash at line 111 for an unknown e-mail, on every admitted request."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/identity/security.py",
+        "line": 29,
+        "description": "PasswordHasher(time_cost=3, memory_cost=65_536, parallelism=2): 64 MiB per verification."
+      },
+      {
+        "file": "agents/p3-v01/artifacts/evidence/argon-concurrency.txt",
+        "line": 2,
+        "description": "Independent sandbox run: resident memory grows 64 MiB for one verification and 192 MiB for three concurrent ones; wall time 0.35 s then 1.51 s on one CPU."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 47,
+        "description": "x-service-defaults limits every service, including the API, to 1 CPU and 512M; compose.production.yaml does not override it."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 98,
+        "description": "Login rate limits are documented as per API process; no concurrency or global login bound is documented."
+      }
+    ],
+    "blockers": [
+      "The effective memory and CPU limit and resident baseline of the deployed API container are not source-visible (compose sets 512M and 1 CPU) and no OOM-kill or stall was observed under that cgroup.",
+      "Whether the production ingress accepts IPv6 clients or applies connection, rate or concurrency limits before the login route is not established, which sets how many distinct address budgets one actor can use.",
+      "Actual concurrency reaching the hash is bounded by the server thread pool and database pool in the deployed configuration, which was not observed."
+    ],
+    "validation_plan": {
+      "local": "In an isolated container with the compose limits (512 MiB, 1 CPU) and a dummy database, start the API with production settings, send exactly 10 simultaneous well-formed invalid-credential logins from one address, and record peak container memory, whether the process is OOM-killed, and /health/live latency during the burst. Stop after the first observation.",
+      "deployment": "The owner should confirm the API container memory and CPU limits and baseline, whether Caddy listens on IPv6 and what per-address or concurrency limits apply to /backend/api/session/login, and review container restart and OOM telemetry. Do not generate login bursts against a live deployment."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "apps/edge/src/index.ts:preauth-key-prefix-rate-budget-exhaustion",
+    "title": "Edge per-minute budget is charged to the unauthenticated API-key prefix before the secret is checked",
+    "description": "In the optional edge Worker, any request under /api/v1/ whose Bearer value matches the key-shape regex (rpk_<test|live_like>_<8 base32>.<20-128 URL-safe chars>) is admitted against a Durable Object named by the text before the first dot. The secret is never verified at the edge. The coordinator increments that prefix's 60-per-minute counter (EDGE_RATE_LIMIT in wrangler.jsonc) and returns 429 EDGE_RATE_LIMITED once the counter reaches the limit. Origin authentication happens later and a 401 does not refund the counter. The replay key and timestamp that admit() requires are caller-supplied headers, so distinct replay keys are trivial to generate. Two consequences follow if the Worker fronts the API. (a) A party who knows a merchant's key prefix but not its secret can spend that merchant's per-minute edge allowance with garbage secrets and make genuine edge-routed calls return 429. (b) Cycling prefixes gives an anonymous caller unlimited fresh budgets, so the edge window gives no protection against anonymous volume. The origin GCRA limiter counts only authenticated requests (docs/limitations.md:103), so this is an edge-only accounting difference. Both the per-key-prefix edge window (docs/limitations.md:105, docs/operations/cloudflare-edge.md:8) and the Worker's optional, non-deployed status are documented. Source refutation attempts did not break the trace. No route in the snapshot returns public_prefix after key creation, so a non-holder learns it only from the key holder's own handling of the key (logs, tickets, shared config). That weakens exploitability for half (a) but does not remove it. The Worker is not deployed from this repository, and no Node or Durable Object runtime is available in the sandbox. The counter behaviour is therefore judged from source only.",
+    "claimed_root_cause": "Edge admission accounting runs before credential verification and names its quota owner (the Durable Object) by an attacker-chosen, non-secret identifier, the API-key prefix, so unauthenticated traffic consumes the allowance of the principal that prefix identifies.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/edge/src/index.ts",
+        "line": 155,
+        "scope": "default fetch handler",
+        "description": "Any request whose path starts with /api/v1/ is routed to synchronous() without authentication."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/edge/src/index.ts",
+        "line": 96,
+        "scope": "synchronous",
+        "description": "The Bearer value is only shape-tested against API_KEY (line 95); the tenant becomes key.split('.')[0], and admit() is called at line 97 before the body is read or any credential is checked."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/edge/src/index.ts",
+        "line": 86,
+        "scope": "admit",
+        "description": "The Durable Object named by the tenant string is called with the caller-supplied replay key and timestamp and the configured limit."
+      },
+      {
+        "kind": "sink",
+        "file": "apps/edge/src/index.ts",
+        "line": 74,
+        "scope": "TenantCoordinator.fetch",
+        "description": "When rate:<minute> has reached the limit the coordinator returns 429 EDGE_RATE_LIMITED. Each admitted call increments the counter at lines 75-77 whether or not the origin later rejects the key."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/edge/src/index.ts",
+        "line": 23,
+        "description": "The API_KEY regex checks shape only; any 8-character base32 prefix and any 20-128 character secret pass."
+      },
+      {
+        "file": "packages/relaypay/identity/security.py",
+        "line": 291,
+        "description": "The origin authenticates by exact public_prefix lookup plus digest compare, after the Worker has already charged the counter."
+      },
+      {
+        "file": "apps/edge/wrangler.jsonc",
+        "line": 9,
+        "description": "EDGE_RATE_LIMIT is 60 per minute in the checked-in local proof configuration."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 103,
+        "description": "States the origin limiter counts only requests that authenticated; line 105 states the optional edge Worker adds its own per-key-prefix per-minute window."
+      },
+      {
+        "file": "docs/operations/cloudflare-edge.md",
+        "line": 3,
+        "description": "The Worker is optional, a local/CI proof, and not deployed by this repository."
+      }
+    ],
+    "blockers": [
+      "Whether the Worker is deployed in front of /api/v1, and whether the origin is reachable only through it, are deployment facts not visible in source.",
+      "Whether a non-holder can learn a victim's key prefix is a deployment and operating-practice fact; no route in the snapshot returns public_prefix after key creation.",
+      "Any Cloudflare rate-limiting or WAF rule that bounds anonymous request volume per source, and the deployed EDGE_RATE_LIMIT value, are outside the repository.",
+      "No Node or Durable Object emulator is available in the sandbox (the sandbox runs Python only), so the coordinator counter cannot be exercised locally."
+    ],
+    "validation_plan": {
+      "local": "In an environment with a Workers/Durable Object emulator and dummy identities: create the TenantCoordinator named for one dummy prefix, send EDGE_RATE_LIMIT admit calls with distinct replay keys and a wrong secret, then send one more for the same prefix with a different dummy secret and confirm 429 EDGE_RATE_LIMITED from the coordinator without the origin being contacted; confirm a different prefix is admitted. Do not exceed limit plus one request.",
+      "deployment": "Owner confirms whether the Worker fronts /api/v1, the effective EDGE_RATE_LIMIT, any per-source Cloudflare rate rule, and where key prefixes appear outside the owning organisation (logs, dashboards, support tooling). Do not send test traffic to live tenants."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "apps/edge/src/index.ts:queue-exhausted-retries-drop-accepted-webhook",
+    "title": "Edge acknowledges webhooks with 202 but drops them after three fixed 2-second retries, with no dead-letter queue or re-drive",
+    "description": "The Worker answers 202 to a connector webhook once the body is archived in R2 and a reference is queued. This happens before the origin authenticates or stores the event, and the sender therefore has no reason to resend. The queue consumer maps origin timeouts, 5xx, 408, 425 and 429 and any fetch exception to a retry, and calls message.retry({delaySeconds: 2}). The checked-in consumer config sets max_retries 3 and names no dead_letter_queue. Cloudflare Queues discards a message once its retries are exhausted unless a dead-letter queue is configured, so a correctly signed event that meets roughly six to eight seconds of origin unavailability or rate limiting is lost to the pipeline. The archived bytes stay in R2, but nothing in the repository re-drives them. The origin deduplicates by connector and event ID, so a re-drive would be safe. Permanent 4xx responses are now acknowledged and counted rather than retried (index.ts:135-139, 163), so the earlier retry-permanent-4xx lead is closed. The repository documents the remaining behaviour as accepted (docs/limitations.md:140-142; NEEDS-VALIDATION.md row 5). The delivery guarantee is a deployment property: wrangler.jsonc is a local proof configuration for a Worker that is not deployed from this repository, so the effective retry count, delay, dead-letter queue, retention and any operator re-drive process are unknown. Whether the sender retries after a 202 is also unknown. Severity is limited by the fact that the loss needs an origin outage longer than the retry window, so this is a reliability and resilience concern rather than a directly attacker-controlled flaw. Source refutation attempts did not break the trace. No Queues emulator is available in the sandbox, which runs Python only.",
+    "claimed_root_cause": "Edge acknowledgement is decoupled from origin acceptance, but the consumer's retry budget is a fixed 2 s x 3 with no backoff, dead-letter queue or archive re-drive, so terminal queue behaviour silently discards accepted events.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/edge/src/index.ts",
+        "line": 110,
+        "scope": "webhook",
+        "description": "A POST matching the connector events path is shape-checked, admitted, archived by SHA-256 digest, queued (line 124) and answered 202 (line 129) before any origin interaction."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/edge/src/index.ts",
+        "line": 141,
+        "scope": "forward",
+        "description": "The consumer re-reads the archive, verifies the digest, signs the origin request and maps the origin status through forwardOutcome (lines 135-139): 2xx delivered, other 4xx rejected, everything else including a fetch exception or a missing archive object retry."
+      },
+      {
+        "kind": "sink",
+        "file": "apps/edge/src/index.ts",
+        "line": 161,
+        "scope": "queue",
+        "description": "A retry outcome calls message.retry({delaySeconds: 2}); with max_retries 3 and no dead_letter_queue in wrangler.jsonc line 16, the platform discards the message after the retries are exhausted."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/edge/wrangler.jsonc",
+        "line": 16,
+        "description": "The consumer is configured with max_batch_size 10, max_batch_timeout 1 and max_retries 3; the queues block names no dead_letter_queue."
+      },
+      {
+        "file": "apps/edge/src/index.ts",
+        "line": 129,
+        "description": "The sender receives 202 as soon as the reference is queued."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 140,
+        "description": "States the Worker has no dead-letter queue and that a queued webhook the origin keeps failing is dropped after three delivery retries (continues at line 141)."
+      },
+      {
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 359,
+        "description": "The origin deduplicates by connector and provider event ID and returns the stored row for identical bytes, so a re-drive of archived bytes would be idempotent."
+      }
+    ],
+    "blockers": [
+      "The effective queue consumer settings (retry count and delay, dead-letter queue, message retention) of any real deployment are not in the repository; wrangler.jsonc is a local proof configuration and the Worker is not deployed from this repository.",
+      "Whether connector senders retry after a 202, and whether an operator process re-drives archived R2 objects, is not source-visible.",
+      "No Node or Queues emulator is available in the sandbox (Python only), so the discard behaviour cannot be exercised locally."
+    ],
+    "validation_plan": {
+      "local": "In an environment with the Node toolchain and a Queues/R2 emulator and dummy data: run the consumer against a dummy origin that returns 503 for about ten seconds, queue one synthetic reference, and observe that the message is discarded after the third retry while its R2 object remains. Then repeat with a dead_letter_queue configured to confirm the message lands there.",
+      "deployment": "Owner inspects the deployed consumer's max_retries, retry delay, dead_letter_queue and retention, and any scheduled job that re-drives sha256/ archive objects. Compare the count of 202 webhook responses with origin inbound_webhook_events rows over a past origin outage. Generate no traffic."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "apps/edge/src/index.ts:webhook-event-id-do-cardinality",
+    "title": "Unauthenticated webhook admission creates a new coordinator, queue message and archive object per caller-chosen event ID, with no aggregate bound or cleanup",
+    "description": "If the Worker fronts the connector webhook route, any caller can POST to /api/inbound/v1/connectors/con_<32 hex>/events with a shape-valid connector ID (existence is not checked), a unique x-provider-event-id, a fabricated v1=<64 hex> signature, up to 1 MiB of body, and the two caller-chosen edge admission headers x-relaypay-edge-replay-key (16-128 URL-safe characters) and x-relaypay-edge-timestamp (within the replay window), without which admit() rejects the request with 400 EDGE_REPLAY_KEY_REQUIRED or 401 EDGE_REPLAY_WINDOW_EXCEEDED. The edge never verifies the provider signature or the connector. The per-minute budget is a counter in a Durable Object named `${connectorId}:${eventId}`, so each new event ID yields a fresh 60-per-minute budget and a newly created coordinator that persists a rate:<minute> key. Neither the coordinator nor wrangler.jsonc prunes anything, and the repository documents that the Worker never prunes its replay and rate state (docs/limitations.md:140). Each request also writes a content-addressed R2 object sha256/<digest>. The object is only reused when the body bytes are identical, so retained R2 growth needs distinct bodies, but the object is never deleted. It then enqueues a reference, and the consumer later makes an origin request that is rejected 401 (acked as rejected). Per-request size is capped at 1 MiB by readBoundedBody and the origin has its own provider HMAC, timestamp window and event/bytes dedupe, so no forged event is accepted. The impact is limited to cost and capacity: Durable Object, R2 and Queue usage on the operator's account, plus origin work shared with legitimate webhooks. The edge has no per-connector, per-source or aggregate bound in source. The route's public reachability, Cloudflare WAF or rate rules, account quotas and any R2 lifecycle rule are deployment facts outside the repository. The Worker is not deployed from this repository (docs/operations/cloudflare-edge.md:3). The prior lead is recorded as a deployment item (NEEDS-VALIDATION.md row 8). Source refutation attempts did not break the trace, and no Node or Workers emulator is available in the sandbox.",
+    "claimed_root_cause": "Edge admission state (coordinator selection, archive key, queue reference) is keyed on values the caller chooses before any provider authentication, and neither the Worker nor its configuration imposes an aggregate cap, pruning or lifecycle on that state.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/edge/src/index.ts",
+        "line": 154,
+        "scope": "default fetch handler",
+        "description": "A POST matching /api/inbound/v1/connectors/con_<32 hex>/events is routed to webhook() with no authentication."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/edge/src/index.ts",
+        "line": 113,
+        "scope": "webhook",
+        "description": "Only the event ID, provider timestamp and v1= signature header shapes are regex-checked; the body is buffered up to 1 MiB (line 114) and admit() is called with `${connectorId}:${eventId}` at line 116. admit() at line 116 additionally requires caller-supplied x-relaypay-edge-replay-key (line 85) and x-relaypay-edge-timestamp (checked in the coordinator at line 69); neither is secret."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/edge/src/index.ts",
+        "line": 86,
+        "scope": "admit",
+        "description": "getByName(tenant) creates or reuses a Durable Object whose 60-per-minute budget is private to that name, so every new event ID gets a fresh budget."
+      },
+      {
+        "kind": "sink",
+        "file": "apps/edge/src/index.ts",
+        "line": 122,
+        "scope": "webhook",
+        "description": "The body is written to R2 under sha256/<digest> (retained) and a reference is queued at line 124; nothing deletes either."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/edge/src/index.ts",
+        "line": 77,
+        "description": "The coordinator persists a minute-bucket counter for every new name and has no alarm or deletion."
+      },
+      {
+        "file": "apps/edge/src/index.ts",
+        "line": 111,
+        "description": "The only connector and event checks at the edge are regular-expression shape tests (lines 111-113)."
+      },
+      {
+        "file": "apps/edge/wrangler.jsonc",
+        "line": 13,
+        "description": "The archive bucket is declared with no lifecycle rule in the repository; the queue consumer forwards every reference (line 16)."
+      },
+      {
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 338,
+        "description": "The provider HMAC is first verified at the origin, so unauthenticated bodies are archived and forwarded before rejection."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 140,
+        "description": "States the Worker has no dead-letter queue and never prunes its replay and rate state."
+      }
+    ],
+    "blockers": [
+      "Whether the Worker route is attached to a publicly reachable hostname with the coordinator, R2 bucket and queue bindings is not source-visible; the Worker is not deployed from this repository.",
+      "Cloudflare WAF or rate-limiting rules, account quotas, R2 lifecycle rules and Durable Object storage limits that would bound aggregate growth are outside the repository.",
+      "Meaningful shared impact (cost, origin capacity during a spike) cannot be measured without the deployed topology, and load tests are prohibited.",
+      "No Node or Workers emulator is available in the sandbox (Python only)."
+    ],
+    "validation_plan": {
+      "local": "With a Workers emulator and dummy data, send ten requests, each with a distinct event ID, a distinct small body, a fresh x-relaypay-edge-replay-key and a current x-relaypay-edge-timestamp, under one dummy connector ID, and confirm ten coordinators, ten R2 objects and ten queue messages are created with no per-connector cap and that each origin forward is rejected 401. Do not exceed that count.",
+      "deployment": "Owner inspects the deployed route attachment, any zone rate-limit or WAF rule on /api/inbound/v1/connectors/*, the R2 bucket lifecycle policy, and Durable Object and R2 usage metrics for objects that match no inbound_webhook_events row. Do not probe the endpoint."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "compose.yaml/grafana-builtin-admin-default-credentials-with-anonymous-viewer",
+    "title": "Grafana keeps the built-in admin account on its default password while only the login form is disabled",
+    "description": "The observability profile runs grafana/grafana:13.1.0 with anonymous Viewer on and GF_AUTH_DISABLE_LOGIN_FORM=true, and sets no GF_SECURITY_ADMIN_PASSWORD and no GF_AUTH_BASIC_ENABLED override. Hiding the login form does not by itself disable HTTP basic auth for the built-in admin user, whose password is the vendor default unless overridden, so a principal who can reach the port may authenticate as Admin over the API and add datasources aimed at internal hosts (the provisioned Prometheus datasource is editable:false, but new ones can be created). The behaviour of the pinned image is not source-visible and cannot be run here (no Grafana image or network in the sandbox), so this is unverified. Reachability is also a deployment fact: compose.yaml publishes 3001 on all interfaces for the optional profile, and compose.production.yaml rebinds to 127.0.0.1:3001. The dashboards read only aggregate relaypay_* series, so the anonymous Viewer exposure itself is low sensitivity; the claimed escalation is the default admin credential.",
+    "claimed_root_cause": "Anonymous-Viewer hardening is done by hiding the login form only; the admin credential is left at the image default and basic auth is not disabled.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "compose.yaml",
+        "line": 392,
+        "scope": "grafana ports",
+        "description": "3001:3000 is published on all interfaces in the base compose file (observability profile)."
+      },
+      {
+        "kind": "propagation",
+        "file": "compose.yaml",
+        "line": 385,
+        "scope": "grafana environment",
+        "description": "Anonymous Viewer is on and the login form is disabled; no admin password or basic-auth override is set."
+      },
+      {
+        "kind": "propagation",
+        "file": "compose.production.yaml",
+        "line": 97,
+        "scope": "grafana ports override",
+        "description": "Production rebinds to 127.0.0.1:3001, reducing reachability but not changing credentials."
+      },
+      {
+        "kind": "sink",
+        "file": "infra/observability/grafana/provisioning/datasources/prometheus.yaml",
+        "line": 8,
+        "scope": "datasource url",
+        "description": "The provisioned datasource proxies to http://prometheus:9090 from the Grafana container; an Admin could add datasources for other hosts on the compose network."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "compose.yaml",
+        "line": 385,
+        "description": "GF_AUTH_ANONYMOUS_ENABLED, GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer and GF_AUTH_DISABLE_LOGIN_FORM=true are the only Grafana auth settings."
+      },
+      {
+        "file": "docs/security/audits/2026-11-03/NEEDS-VALIDATION.md",
+        "line": 265,
+        "description": "Prior lead on observability host ports covered exposure and port binding, not Grafana credentials."
+      },
+      {
+        "file": "infra/observability/grafana/provisioning/datasources/prometheus.yaml",
+        "line": 10,
+        "description": "Datasource is provisioned editable:false."
+      }
+    ],
+    "blockers": [
+      "Whether grafana/grafana:13.1.0 accepts basic auth for the built-in admin account at its default password with the login form disabled is not source-visible; it must be observed on a throwaway local instance.",
+      "Whether any lower-trust principal can reach port 3001 (host users, tunnels, reverse proxies, base compose on a reachable host) is a deployment fact."
+    ],
+    "validation_plan": {
+      "local": "On an owner-controlled disposable Grafana 13.1.0 container started with the same GF_* variables and no network exposure, request /api/user with basic auth for the built-in admin account and the vendor default password and check whether an Admin identity is returned; then confirm that GF_SECURITY_ADMIN_PASSWORD plus GF_AUTH_BASIC_ENABLED=false removes the path.",
+      "deployment": "Owner confirms whether the observability profile runs in any shared environment, which interfaces expose 3001, and that the admin password was rotated or basic auth disabled there."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "connectors/inbound-signature-not-bound-to-connector",
+    "title": "Signed connector webhook bytes are admitted again by every other ACTIVE connector",
+    "description": "The inbound HMAC covers only '<timestamp>.' plus the body, keyed with the one global COMMERCE_CONTROL_SECRET. The connector id (path) and event id (header) are outside it. The 2026-12-13 replay fix (migration 0037) returns the stored event for identical signed bytes, but its lookup is filtered by connector.id. The same signed timestamp and body posted to a second ACTIVE connector, including one owned by another organisation, therefore inserts a new PENDING event owned by that connector's organisation. The worker hands only the bytes and provider event id to mock_commerce.synchronize_event, which selects the payment link by relaypay_payment_id alone and sets PAID or REFUNDED with no applied-event or ordering record, so a replayed capture applied after a refund would set the link back to PAID. Source confirms the admission gap, and I could not run the commerce effect (no commerce database in the sandbox). The attack needs a valid signed message that the actor does not hold the secret to mint. Nothing in source lets a tenant or any other lower-trust principal obtain one: signatures are not stored or returned by any API, and a tenant can only create connectors. The shared-secret holder can already apply any event directly through the commerce control endpoint (apps/commerce/main.py POST /v1/events/{id}). The candidate is therefore only an escalation for a party that can observe or re-send in-window signed traffic (proxy, log, queue or archive reader). Whether such a party exists is a deployment fact. Expected severity if the fact holds is low: bounded to a 300 s window, commerce state only, no ledger or money movement.",
+    "claimed_root_cause": "Authenticity (global HMAC over timestamp and body) and replay deduplication (per connector) are scoped differently, and the commerce handler has no event-level idempotency or ordering, so the 0037 same-signed-message control does not hold across connectors.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/inbound.py",
+        "line": 15,
+        "scope": "post_event",
+        "description": "Unauthenticated POST; connector id from the path, event id, timestamp and signature from headers, body read, the global secret passed in."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 337,
+        "scope": "accept_inbound_webhook",
+        "description": "HMAC over timestamp and body only; connector id and event id are not in the MAC."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 352,
+        "scope": "accept_inbound_webhook",
+        "description": "Connector chosen by path id and status ACTIVE only; connectors are ACTIVE from creation (service.py:93)."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 377,
+        "scope": "accept_inbound_webhook",
+        "description": "Signed-bytes dedupe is filtered by connector.id, so a different connector finds no match and a new PENDING event row is inserted (line 386-396)."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/worker/poller.py",
+        "line": 131,
+        "scope": "_process_inbound_webhooks",
+        "description": "Claimed event passes only payload and provider event id to synchronize_event, not the connector or organisation."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/mock_commerce/service.py",
+        "line": 98,
+        "scope": "synchronize_event",
+        "description": "Payment link selected by relaypay_payment_id alone; link set to PAID (line 112) or REFUNDED (line 125) with no ordering or applied-event guard."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 373,
+        "description": "Comment and predicate show the dedupe is deliberately per connector and only keyed on timestamp and body digest."
+      },
+      {
+        "file": "docs/api/reference.md",
+        "line": 169,
+        "description": "Documents the shared secret and the unsigned event id; says nothing about cross-connector admission."
+      },
+      {
+        "file": "apps/commerce/main.py",
+        "line": 106,
+        "description": "POST /v1/events/{event_id} already lets a holder of the same shared secret apply any event, so the secret holder gains nothing from the replay."
+      },
+      {
+        "file": "packages/relaypay/mock_commerce/service.py",
+        "line": 112,
+        "description": "payment.captured.v1 sets PAID regardless of a prior REFUNDED state."
+      }
+    ],
+    "blockers": [
+      "Who can observe or re-send a valid signed connector request inside the 300 s window (ingress or proxy capture, logs, Worker R2 archive and queue readers) is not visible in source; the actor holds no secret, so without such a position the candidate has no attacker.",
+      "The commerce database effect (capture replayed after refund) was not run because the sandbox has no commerce database.",
+      "Whether the real commerce producer binds events to one connector or enforces ordering is outside the repository."
+    ],
+    "validation_plan": {
+      "local": "In a throwaway fixture with a dummy commerce database and two dummy connectors in different organisations, admit a signed capture to connector A, a signed refund to A, and process both; then post the identical capture bytes with the same timestamp to connector B within 300 s, run the poller handler, and record the link and order status. Then bind the connector id into the MAC, or dedupe on (timestamp, digest) globally, and confirm B returns a replay (200, Inbound-Replayed). Stop after the observation.",
+      "deployment": "The owner should state who can read or re-send commerce-to-RelayPay requests inside 300 s (reverse proxy and access logs, Cloudflare R2 archive and Queue permissions, any shared network segment) and whether the commerce sender targets more than one connector id."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "edge-origin-boundary-excludes-api-v2-merchant-commands",
+    "title": "Edge origin signature boundary does not cover /api/v2 merchant money commands",
+    "description": "Source confirms the guard predicate lists only /api/v1 and /api/inbound/v1, the Worker routes only /api/v1/ and connector events, and Caddy proxies /api/* straight to the API, so an unsigned /api/v2 capture is accepted even when EDGE_ORIGIN_SIGNATURE_REQUIRED is on. That is not an unauthorised operation or disclosure. The v2 routes use the same merchant_principal: Bearer API-key authentication, then the same per-key GCRA limiter at the origin, org and environment taken from the key record, scope checks and the Idempotency-Key command path. The edge origin signature is an optional admission and bypass-prevention layer (documented as opt-in, a local/CI proof, not deployed, fronting /api/v1 and connector webhooks), and docs/limitations.md already states that production must network-restrict the origin to the Worker. In that documented deployment /api/v2 is unreachable from outside, so there is no bypass. In a deployment with the origin reachable the same direct access already applies to every /api/v1 route when the flag is off, and on the flag-on path the only thing a valid-key holder skips is the Worker's per-key-prefix rate and replay admission, which the origin repeats with its own limiter and idempotency. No principal gains authority, data or state it could not reach with the same key. This is a coverage inconsistency (hardening: v2 neither guarded nor served by the Worker), not a security defect.",
+    "claimed_root_cause": "The guarded-prefix predicate and the Worker route table were not extended to /api/v2, so the effective edge policy on v2 is weaker than on v1.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "infra/caddy/Caddyfile",
+        "line": 13,
+        "scope": "ingress /api/*",
+        "description": "Caddy proxies every /api/* path to the API, including /api/v2."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/edge/src/index.ts",
+        "line": 155,
+        "scope": "Worker fetch route table",
+        "description": "Worker serves only /api/v1/ and connector events; other paths return 404, so v2 never carries an edge signature."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/edge/origin.py",
+        "line": 103,
+        "scope": "install_edge_origin_boundary",
+        "description": "guarded is true only for /api/v1 and /api/inbound/v1, so v2 skips verify_origin_request."
+      },
+      {
+        "kind": "sink",
+        "file": "apps/api/routes/payments_v2.py",
+        "line": 92,
+        "scope": "post_capture (and authorize, void)",
+        "description": "v2 command is served after merchant_principal: API-key auth, origin GCRA limiter, scope check and idempotency, with no edge signature requirement."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/api/routes/payments.py",
+        "line": 71,
+        "description": "merchant_principal, used by v2 through deps.principal, calls _enforce_rate_limit, the origin per-key GCRA limiter, after API-key authentication."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 135,
+        "description": "States the edge boundary is opt-in and that production must network-restrict the origin to the Worker; the origin keeps no replay store by design."
+      },
+      {
+        "file": "docs/operations/cloudflare-edge.md",
+        "line": 3,
+        "description": "Documents the Worker as fronting synchronous /api/v1 traffic and connector webhooks only, as a local/CI proof not deployed by the repository."
+      },
+      {
+        "file": "apps/api/routes/payments_v2.py",
+        "line": 43,
+        "description": "v2 commands take the same IdempotencyKeyDep and scope checks as v1, so tenant, scope and replay controls do not depend on the edge."
+      }
+    ],
+    "reason": "No lower-trust actor obtains an unauthorised operation: the API key already authorises these commands, and the skipped Worker admission is a duplicate of controls the origin enforces. The edge layer is documented as optional and as only fronting /api/v1; under its documented network-restricted deployment /api/v2 is not reachable, and otherwise the same direct-origin exposure exists for every route. Treat as a hardening note (add /api/v2 to the guard and Worker, or document the exclusion), not a finding."
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "identity/service.py:set_membership-global-user-enrolment",
+    "title": "Organisation admin can enrol any existing user of another tenant, locking them out of console login and disclosing their identity",
+    "description": "PUT /api/admin/v1/memberships passes the caller's organisation and a caller-chosen role to set_membership, which looks the target up by e-mail in the global users table with no organisation predicate and inserts an ACTIVE membership in the caller's organisation. No invitation, consent or platform-admin check applies. An ORGANISATION_ADMIN of any tenant can therefore (1) tell registered from unregistered e-mails (404 versus 200), (2) read the foreign user's e-mail and display name in GET /api/admin/v1/memberships, and (3) give that user a second ACTIVE membership that only the attacker's organisation can change. issue_session refuses a login with more than one ACTIVE membership and no organisationId (409 ORGANISATION_CONTEXT_REQUIRED), and the console login form posts only e-mail and password, so the target can no longer sign in through the console (the API login with organisationId still works). I reproduced steps 1-3 in the sandbox against the migrated throwaway database with dummy tenants. The console behaviour comes from reading login-form.tsx, not from running it. Lockout of a PLATFORM_ADMIN user follows from the same code path but was not exercised.",
+    "root_cause": "set_membership trusts the caller's organisation for the membership row but resolves the user from the global, tenant-less users table and treats 'organisation admin' as enough authority to attach a user owned elsewhere. issue_session then counts that membership in the single-membership rule, so one tenant's write changes another tenant's login behaviour.",
+    "intended_behavior": "An organisation administrator should manage only users who belong to the organisation or have accepted an invitation to it. Adding an account that exists elsewhere should need the user's acceptance or a platform operator, an unknown and a foreign e-mail should be indistinguishable, and a second membership must not block the user's sign-in.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 755,
+        "scope": "put_membership",
+        "description": "Session plus CSRF request with {email, role, status} is passed straight to set_membership."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/identity/service.py",
+        "line": 124,
+        "scope": "set_membership",
+        "description": "After require_organisation_admin, the user is selected by normalised e-mail from the global users table with no organisation predicate; a missing user gives 404, an existing foreign user continues."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/identity/service.py",
+        "line": 137,
+        "scope": "set_membership",
+        "description": "No membership exists in the caller's organisation, so an ACTIVE OrganisationMembership with the caller-chosen role is inserted."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/routes/admin.py",
+        "line": 741,
+        "scope": "get_memberships",
+        "description": "The membership list returns the foreign user's e-mail and display name to the caller."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/identity/security.py",
+        "line": 137,
+        "scope": "issue_session",
+        "description": "More than one ACTIVE membership and no organisationId is refused with ORGANISATION_CONTEXT_REQUIRED (409); the console login posts only e-mail and password."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "agents/p3-v01/artifacts/evidence/identity-membership.txt",
+        "line": 4,
+        "description": "Independent run: unknown e-mail gives RESOURCE_NOT_FOUND; org A's admin enrols the org B user (OK, VIEWER); org A's list shows the victim's e-mail and display name; the victim's login without organisationId then returns ORGANISATION_CONTEXT_REQUIRED 409 and succeeds only with org B's id."
+      },
+      {
+        "file": "packages/relaypay/identity/service.py",
+        "line": 124,
+        "description": "Global user lookup by casefolded e-mail with no organisation binding."
+      },
+      {
+        "file": "packages/relaypay/identity/models.py",
+        "line": 58,
+        "description": "users.email_normalized is globally unique, so the e-mail is a cross-tenant key and users are not tenant-owned."
+      },
+      {
+        "file": "apps/console/app/login/login-form.tsx",
+        "line": 21,
+        "description": "Console login body contains only e-mail and password; no organisationId is sent."
+      },
+      {
+        "file": "apps/api/routes/admin.py",
+        "line": 179,
+        "description": "MembershipUpdate accepts any e-mail string and any membership role, with no invitation field."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Attacker holds a valid ORGANISATION_ADMIN session in any organisation and a CSRF token."
+      },
+      {
+        "kind": "data_state",
+        "description": "Attacker knows the target's e-mail; the target has exactly one ACTIVE membership elsewhere and no membership in the attacker's organisation."
+      },
+      {
+        "kind": "system_configuration",
+        "description": "The target signs in through the console, whose login form sends no organisationId; API login with organisationId still works."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "ORGANISATION_ADMIN of organisation A, a different tenant from the victim.",
+      "payloads": [
+        "set_membership(session, principal=<org A ORGANISATION_ADMIN SESSION>, email='nobody-<tag>@example.test', role='VIEWER', status='ACTIVE')",
+        "set_membership(session, principal=<org A ORGANISATION_ADMIN SESSION>, email='v-<tag>@example.test', role='VIEWER', status='ACTIVE')  # user whose only membership is org B",
+        "issue_session(session, email='v-<tag>@example.test', password=<victim password>)  # no organisation_public_id"
+      ],
+      "instructions": [
+        "In the sandbox with the throwaway migrated database, create dummy organisations A and B, an admin in A and a VIEWER user whose only membership is B; confirm the victim logs in without an organisation id.",
+        "As org A's admin call set_membership for an unknown e-mail, then for the victim's e-mail, then list org A's memberships.",
+        "Repeat the victim login without organisationId and then with org B's id. Stop."
+      ],
+      "observed_result": "Unknown e-mail: RESOURCE_NOT_FOUND 404. Victim e-mail: OK, role VIEWER. Org A's membership list contains the victim's e-mail, display name 'Victim Display Name', VIEWER, ACTIVE. Victim login before: OK; after, without organisationId: ORGANISATION_CONTEXT_REQUIRED 409; with org B's id: OK."
+    },
+    "remediation": {
+      "strategy": "Stop letting an organisation admin attach arbitrary global users: require the user's acceptance (an invitation row) or PLATFORM_ADMIN for a user who has no membership in the caller's organisation, and return the same neutral answer for unknown and foreign e-mails. Also let sign-in succeed for a multi-organisation user (return the allowed organisations after the password check, or add an organisation selector to the console form) so a second membership cannot block login. Add regression tests that an org A admin enrolling a user whose only membership is org B is refused and leaves B's login unchanged, and that unknown and foreign e-mails are indistinguishable.",
+      "code_changes": [
+        {
+          "file_name": "packages/relaypay/identity/service.py",
+          "fixed_code": "    user = session.scalar(select(User).where(User.email_normalized == email.strip().casefold()))\n    membership = None if user is None else session.scalar(\n        select(OrganisationMembership)\n        .where(\n            OrganisationMembership.organisation_id == principal.organisation_id,\n            OrganisationMembership.user_id == user.id,\n        )\n        .with_for_update()\n    )\n    if membership is None and principal.platform_role != \"PLATFORM_ADMIN\":\n        # Org admins manage existing members only; unknown and foreign e-mails get one answer.\n        raise RelayPayError(code=\"FORBIDDEN\", message=\"Permission denied\", http_status=403)\n    if user is None:\n        raise not_found(\"User\")"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Needs an ORGANISATION_ADMIN session, which every onboarded tenant has, and the target's e-mail; the attack is a single authenticated PUT."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Persistent loss of console sign-in for a chosen user that only the attacker's organisation can undo, plus cross-tenant disclosure of registration status and display name. No tenant data or money access was observed, and API login with organisationId still works."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The membership insert, listing and 409 login behaviour were reproduced against the real service functions on a migrated database with dummy tenants. The console form was read from source and not executed (no Node runtime)."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "mock_provider/signed-not-found-no-freshness-replay",
+    "title": "Provider signed NOT_FOUND carries no freshness binding and could be replayed as proof of absence",
+    "description": "The provider simulator answers GET /v1/effects/{stable_key} for an unknown key with a 404 body {accountId, outcome:NOT_FOUND, stableKey} signed by HMAC-SHA256 over the body bytes only. The body has no timestamp, nonce or per-request value. RelayPay's _classify_not_found accepts any byte-identical copy whose signature verifies and whose (accountId, stableKey) matches as VERIFIED_NOT_FOUND. Once PROVIDER_NOT_FOUND_GRACE_SECONDS have passed since last_sent_at, record_lookup_observation records VERIFIED_NOT_FOUND_FINAL and the operation finalizes FAILED (ADR-011). A copy captured before the effect existed would therefore still be accepted later if it could be injected into the RelayPay-to-provider response, and RelayPay would fail an operation the provider actually executed. Stable keys have the form authorize:/capture:/void:<payment public id>, so a merchant can obtain a signed 404 for its own keys from the unauthenticated lookup. No source-visible path lets a merchant or any other principal place such a copy in RelayPay's lookup response. Exploitation needs an on-path or intermediary position on the RelayPay-to-provider hop (plain HTTP http://provider:8001 in compose.production.yaml). Whether any principal holds that position is a deployment fact. The provider is a synthetic simulator, and ADR-011 says a real PSP adapter must set its own grace window. I confirmed from source that the body is unbound and that the validator performs no freshness check. The injection precondition is not observable from the snapshot. Reconciliation (MISSING_INTERNAL_TRANSACTION) is documented as the detective control.",
+    "claimed_root_cause": "mock_provider.service.signature signs only the response body, so a signed absence answer stays valid indefinitely. provider_operations.validation._classify_not_found checks only the signature and the (accountId, stableKey) pair, and ADR-011 makes the first verified not-found after the grace period terminal.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/provider/main.py",
+        "line": 182,
+        "scope": "lookup",
+        "description": "Unauthenticated GET /v1/effects/{stable_key}?account_id= returns a signed 404 NOT_FOUND for an unknown key of a known account."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/mock_provider/service.py",
+        "line": 388,
+        "scope": "lookup_effect",
+        "description": "_reply signs not_found_body(account, key) with PROVIDER_SIGNING_SECRET; the body and signature contain no timestamp, nonce or effect state."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/provider_operations/validation.py",
+        "line": 104,
+        "scope": "_classify_not_found",
+        "description": "Accepts a 404 whose HMAC verifies and whose identity pair matches and returns VERIFIED_NOT_FOUND with no freshness check."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/provider_operations/service.py",
+        "line": 363,
+        "scope": "record_lookup_observation",
+        "description": "After PROVIDER_NOT_FOUND_GRACE_SECONDS since last_sent_at the attempt becomes VERIFIED_NOT_FOUND_FINAL and the operation finalizes FAILED."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/mock_provider/service.py",
+        "line": 73,
+        "description": "signature() is HMAC-SHA256 over the body bytes only."
+      },
+      {
+        "file": "packages/relaypay/provider_operations/validation.py",
+        "line": 89,
+        "description": "_signature_valid recomputes the same body-only HMAC and compares it with compare_digest."
+      },
+      {
+        "file": "docs/adr/011-signed-not-found-is-proof-of-absence.md",
+        "line": 1,
+        "description": "Accepted design: a verified not-found after the grace period is terminal proof of absence; the stated consequence names provider-side loss and reconciliation detection, not replay."
+      },
+      {
+        "file": "compose.production.yaml",
+        "line": 9,
+        "description": "PROVIDER_BASE_URL is http://provider:8001, plain HTTP with no TLS or mTLS configured in source."
+      }
+    ],
+    "blockers": [
+      "Source does not show any principal who can sit on or inject into the RelayPay-to-provider HTTP response path. The merchant and webhook entrypoints have no route that supplies a lookup response, so the realistic attacker is a compromised container or proxy on the internal network.",
+      "It is not established whether any real PSP adapter would reuse this body-only signature scheme; only the synthetic simulator signs NOT_FOUND here.",
+      "ADR-011 does not say whether the owner accepts or compensates for replayed absence answers beyond reconciliation."
+    ],
+    "validation_plan": {
+      "local": "In the throwaway DB with a fake transport, create a sent operation whose provider effect is SUCCEEDED, set last_sent_at older than the grace period, feed record_lookup_observation a stored signed NOT_FOUND captured earlier, and show the operation goes FAILED. This shows the validator behaviour only, not the injection position. Do not contact any live provider.",
+      "deployment": "Owner should confirm which containers and proxies can reach or sit between api/worker and provider:8001 and whether the hop crosses any untrusted element. If a real PSP adapter is planned, confirm its absence answers carry a timestamp or request-bound value or run over authenticated TLS."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "mock_provider/statement-fee-valueerror-truncates-account-export",
+    "title": "A tiny successful capture makes the shared provider statement raise and silently truncates the daily import for other tenants",
+    "description": "When provider fee terms are set (POST /control/fee-terms, off by default), the simulator computes a fee for every SUCCEEDED CAPTURE row in the account-wide statement. compute_capture_fee raises ValueError whenever fee plus GST exceeds the captured amount (for example fixedPaise=200 against a 1 paise capture). A merchant key with payments:write can create such a capture, because PositivePaise only requires amount > 0, capture is bounded only by the authorization, and the single shared PROVIDER_ACCOUNT_ID records the effect. POST /control/statements then fails for any period containing that effect. The streaming export (POST /control/statements/stream) used by the daily import has already sent 200 and the earlier rows, so the generator raises mid-iteration and the response ends with a clean chunked terminator. The poller's fetch reads the shortened body as complete, run_daily_statement_import imports the partial per-environment CSVs and records a StatementImport for the day, and the omitted rows of other tenants (those created after the poison effect) are not re-fetched. Reconciliation then reports them as missing provider transactions, and genuine mismatches in those rows are hidden. I reproduced the service ValueError, the one-row-then-raise generator and the 200 response with a terminating chunk on the real provider ASGI app with the DB session faked. Source shows the poller and schedule consume the stream with no completeness check. I did not run the final import step against a database.",
+    "root_cause": "_statement_item calls compute_capture_fee with no handling of its documented ValueError. The provider streams after committing a 200 status, with no end-of-stream marker or count. The importer treats a clean EOF as completeness and records the day as imported. Fee terms and capturable amounts are not constrained against each other.",
+    "intended_behavior": "The export and stream should either represent every successful capture in the period or fail visibly (non-2xx, an aborted connection or an explicit trailer the importer checks). One effect's fee computation should never remove or poison other tenants' statement rows.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/payments_v2.py",
+        "line": 92,
+        "scope": "post_capture",
+        "description": "A merchant key with payments:write posts a capture of 1 paise; the amount only has to satisfy PositivePaise (gt=0)."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/payments/service.py",
+        "line": 521,
+        "scope": "initiate_capture",
+        "description": "The capture is accepted when 0 < amount <= authorized amount; nothing relates the amount to provider fee terms."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/mock_provider/service.py",
+        "line": 140,
+        "scope": "apply_effect",
+        "description": "The provider records a SUCCEEDED CAPTURE effect on the shared provider account."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/mock_provider/service.py",
+        "line": 322,
+        "scope": "_statement_item",
+        "description": "With fee terms set, compute_capture_fee runs for every successful capture with no try/except; calculator.py:42 raises ValueError when fee + GST exceeds the amount."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/mock_provider/service.py",
+        "line": 567,
+        "scope": "stream_statement.rows",
+        "description": "The generator, ordered by created_at, raises after earlier rows were already streamed; apps/provider/main.py:292 wraps it in a StreamingResponse with no trailer or abort."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/reconciliation/schedule.py",
+        "line": 207,
+        "scope": "run_daily_statement_import",
+        "description": "The poller fetch (apps/worker/poller.py:228) ends cleanly on the shortened body. _import_partitions imports whatever rows arrived and records StatementImport for the day, so later tenants' rows are not re-imported."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/fees/calculator.py",
+        "line": 42,
+        "description": "ValueError('fee and GST exceed the captured amount') is the specified behaviour for a negative net."
+      },
+      {
+        "file": "apps/provider/main.py",
+        "line": 92,
+        "description": "FeeTermsRequest allows fixedPaise >= 0 with no upper bound and no relation to the smallest capturable amount."
+      },
+      {
+        "file": "packages/relaypay/reconciliation/schedule.py",
+        "line": 156,
+        "description": "An environment with a StatementImport for the day's source_reference is treated as done and not fetched again."
+      },
+      {
+        "file": "agents/p3-v03/artifacts/evidence/c4-stream-wire.txt",
+        "line": 1,
+        "description": "Independent sandbox run (--net none): export_statement raises ValueError, stream_statement yields 1 row then raises, the real provider app answers 200 with one NDJSON row and a 0\\r\\n\\r\\n terminator, and httpx reads 1 row without error. With fee terms cleared all 3 rows stream."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Any merchant API key with payments:write in any organisation that shares the provider account (one PROVIDER_ACCOUNT_ID is used)."
+      },
+      {
+        "kind": "system_configuration",
+        "description": "Provider fee terms are set on the shared account through POST /control/fee-terms (off by default, per docs/limitations.md) with values where fee + GST can exceed a small capture, for example fixedPaise > 0."
+      },
+      {
+        "kind": "system_configuration",
+        "description": "AUTO_STATEMENT_IMPORT_ENABLED=true for the daily import path (default false); the direct POST /control/statements failure needs only the fee terms."
+      },
+      {
+        "kind": "data_state",
+        "description": "The tiny capture falls inside the exported UTC day; rows created after it in created_at order are the ones dropped."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A merchant tenant with an ordinary payments:write API key that can degrade other tenants' reconciliation data.",
+      "payloads": [
+        "POST /api/v2/payment_intents with amount 1, authorize, then POST /api/v2/payment_intents/{id}/capture with {\"amount\":1}",
+        "Local fixture: fee terms mdr 190 bps, fixed 200 paise, gst 1800 bps; effects capture 100000, capture 1, capture 50000"
+      ],
+      "instructions": [
+        "Run scratch/c4_wire.py (copy of the hunter's check_stream_wire.py) through sandbox_run.py --net none; the provider DB session is faked and everything else is the real snapshot code.",
+        "Observe export_statement raising ValueError, stream_statement yielding one row then raising, and a 200 chunked response ending cleanly after one row."
+      ],
+      "observed_result": "export_statement: ValueError, nothing persisted. stream_statement: 1 row then ValueError. Real provider ASGI app on loopback: 200, one NDJSON row of three effects, terminating chunk present, httpx reads one row with no error. With fee terms cleared, all 3 rows stream."
+    },
+    "remediation": {
+      "strategy": "Make fee derivation total and make truncation detectable. In _statement_item, catch ValueError and emit the row with null fee and tax rather than raising. Validate fee terms in configure_fee_terms against the smallest capturable amount. Have stream_statement end with a count or sentinel line (or abort the connection on error), and make the daily importer fail and record nothing for the day unless the sentinel and count match.",
+      "code_changes": [
+        {
+          "file_name": "packages/relaypay/mock_provider/service.py",
+          "fixed_code": "try:\n    breakdown = compute_capture_fee(effect.amount, terms) if charged else None\nexcept ValueError:\n    breakdown = None  # represent the row without a fee instead of aborting the account-wide export\n# stream_statement: after the last row, yield canonical_json_bytes({\"endOfStatement\": count}) + b\"\\n\""
+        },
+        {
+          "file_name": "apps/worker/poller.py",
+          "fixed_code": "# in fetch(): count rows and require the final {\"endOfStatement\": n} record with n == rows, else raise so run_daily_statement_import records nothing for the day"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Needs non-default simulator fee terms and the optional daily import (both off by default), plus a tenant capture of a very small amount."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "One merchant action silently drops other tenants' rows from one day's statement import and records the day as done, producing false mismatches and hiding real ones. This is limited to the synthetic provider statement and reconciliation data; no balances or ledger entries change."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "medium",
+      "reason": "Source path traced and the wire behaviour reproduced on the real provider ASGI app, but the provider DB session was faked and the final StatementImport write was not run."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "packages/relaypay/observability/record-request-client-request-id-global-unique-collision",
+    "title": "Caller-chosen X-Request-ID under a global UNIQUE constraint suppresses another request's usage record",
+    "description": "The API stores each request's X-Request-ID, which the caller chooses, in request_logs.request_id, a globally UNIQUE column. When the id already exists, the INSERT raises IntegrityError, the shared transaction that also carries the usage_rollups upsert is rolled back, and the middleware logs and discards the exception. Any caller, including an unauthenticated one, can pre-register ids that another tenant is expected to send, or reuse one id, so the colliding requests leave no request_logs row and no rollup increment. Reproduced locally at the record_request level with dummy principals: an anonymous record followed by a dummy tenant's record with the same id raised IntegrityError and left the tenant 0 request_logs and 0 usage_rollups; the same happened between two dummy tenants. The middleware path was read from source, not run end to end.",
+    "root_cause": "request_id is caller-controlled (safe_request_id accepts any [A-Za-z0-9_-]{1,96} string) but is the sole unique key of request_logs, with no organisation or environment in the key, and the log insert and rollup upsert share one transaction, so a key collision discards both.",
+    "intended_behavior": "Every recorded request yields one request_logs row and one usage rollup increment regardless of the identifier the caller supplies, and one caller's identifier cannot affect another tenant's records.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/main.py",
+        "line": 187,
+        "scope": "security_headers middleware",
+        "description": "request_id = safe_request_id(request.headers.get('X-Request-ID')) takes the caller's value."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/body_limit.py",
+        "line": 232,
+        "scope": "safe_request_id",
+        "description": "Returns any string matching [A-Za-z0-9_-]{1,96} unchanged, so the id is fully caller-chosen and predictable."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/main.py",
+        "line": 237,
+        "scope": "record_request call",
+        "description": "Runs for every path except health, metrics and the preview path, including unauthenticated and unmatched requests."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/observability/models.py",
+        "line": 35,
+        "scope": "RequestLog.request_id",
+        "description": "unique=True with no organisation or environment column in the key; migration 0012 creates the same UniqueConstraint."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/observability/service.py",
+        "line": 45,
+        "scope": "record_request",
+        "description": "The request_logs INSERT and the usage_rollups upsert share one transaction; a duplicate request_id raises IntegrityError and rolls back both; main.py:250 only logs the failure."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/observability/models.py",
+        "line": 35,
+        "description": "Global UNIQUE on a caller-supplied value."
+      },
+      {
+        "file": "apps/api/main.py",
+        "line": 250,
+        "description": "The exception is logged and dropped, so the request completes with no record."
+      },
+      {
+        "file": "docs/api/reference.md",
+        "line": 11,
+        "description": "States that the inbound X-Request-ID is echoed, so callers are expected to supply their own ids."
+      },
+      {
+        "file": "packages/relaypay/observability/service.py",
+        "line": 44,
+        "description": "scope_key and the rollup upsert are in the same session.begin() block as the log insert, so they roll back together."
+      },
+      {
+        "file": "agents/p3-v06/artifacts/evidence/request-log-collision-and-window.txt",
+        "line": 1,
+        "description": "Independent sandbox run: CHECK1 and CHECK1b show IntegrityError with 0 request_logs and 0 usage_rollups for the second principal."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "None is needed to pre-claim an id; the caller only needs to reach any recorded API path."
+      },
+      {
+        "kind": "data_state",
+        "description": "Suppressing another tenant's record needs that tenant to send a guessable client-chosen X-Request-ID, or a retry that reuses one; suppressing the caller's own later requests needs nothing."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Any HTTP caller able to send an X-Request-ID header to the API.",
+      "payloads": [
+        "X-Request-ID: order-<tag>-0001, sent first as an anonymous caller and then reused for a dummy tenant"
+      ],
+      "instructions": [
+        "In the sandbox against the throwaway database, call record_request with organisation None and request_id order-<tag>-0001.",
+        "Call record_request again with the same request_id for a dummy organisation and environment.",
+        "Count that organisation's request_logs and usage_rollups rows."
+      ],
+      "observed_result": "The second call raised IntegrityError and the dummy organisation had 0 request_logs rows and 0 usage_rollups rows; repeating with two dummy tenants gave the same result (evidence/request-log-collision-and-window.txt, CHECK1 and CHECK1b)."
+    },
+    "remediation": {
+      "strategy": "Stop using the caller's id as a unique key: make request_logs.request_id non-unique (or scope it by organisation and environment), or store a server-generated unique id alongside it. Make the log insert not abort the rollup, for example INSERT ... ON CONFLICT DO NOTHING for the log or a separate transaction for the rollup. Add a regression test that two record_request calls with the same request_id leave a log row and a rollup increment each."
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Anonymous and trivial for self-suppression; suppressing another tenant depends on that tenant using predictable or reused request ids."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Loses per-request metadata and usage counts for the colliding requests; no money, authentication or audit_records effect."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "medium",
+      "reason": "The collision and rollback were reproduced locally at the record_request level and the code path was read from source, but the HTTP middleware was not run end to end."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "packages/relaypay/observability/record-request-shared-retention-ring-unauth-eviction",
+    "title": "Unauthenticated traffic can push other tenants' raw request-log rows out of the single global retention window",
+    "description": "Every non-excluded request, including unauthenticated and unmatched ones, writes a request_logs row, and a 1% coin flip then deletes every row beyond the newest REQUEST_LOG_RETENTION (default 10000, minimum 100) across all tenants. Enough anonymous requests therefore remove other tenants' rows from the raw 'usage' and 'operational-metrics' lists. Reproduced locally with retention 100 and the prune probability forced to 1.0: a dummy tenant's 6 rows dropped to 0 after 105 anonymous writes, while its usage_rollups total (6) survived. The tenant-visible loss is limited to the raw recent-request list, since the durable hourly rollups are kept, and docs/configuration.md describes the cap as approximate and global, so impact is low and the open question is attacker cost.",
+    "claimed_root_cause": "Retention and pruning use one global window ordered by created_at with no per-tenant or per-scope quota and no separation of anonymous from authenticated traffic; the per-request write happens before any authentication or rate limit.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/main.py",
+        "line": 229,
+        "scope": "security_headers middleware",
+        "description": "Any request outside health, metrics and the preview path is persisted, authenticated or not."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/main.py",
+        "line": 237,
+        "scope": "record_request call",
+        "description": "run_in_threadpool is awaited before the response is returned, on the shared SQLAlchemy pool."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/observability/service.py",
+        "line": 87,
+        "scope": "prune branch",
+        "description": "With probability 0.01 deletes every request_logs row beyond OFFSET retention, ordered by created_at across all tenants."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/operations/service.py",
+        "line": 105,
+        "scope": "usage and operational-metrics resources",
+        "description": "Tenant reads of request_logs return only the rows that survived the global window."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/config.py",
+        "line": 90,
+        "description": "REQUEST_LOG_RETENTION default 10000 (ge=100), one window for the whole table."
+      },
+      {
+        "file": "packages/relaypay/observability/service.py",
+        "line": 42,
+        "description": "Anonymous requests are recorded under scope anonymous:none and share the same ring."
+      },
+      {
+        "file": "docs/configuration.md",
+        "line": 92,
+        "description": "The cap is documented as approximate and enforced by probabilistic pruning."
+      },
+      {
+        "file": "agents/p3-v06/artifacts/evidence/request-log-collision-and-window.txt",
+        "line": 1,
+        "description": "Independent sandbox run, CHECK2: tenant rows 6 -> 0 after 105 anonymous writes with retention 100; rollup total 6 survives."
+      }
+    ],
+    "blockers": [
+      "Edge Worker, WAF or Caddy admission limits for unauthenticated traffic are not source-visible, so the attacker cost of roughly REQUEST_LOG_RETENTION requests is unknown.",
+      "The deployed REQUEST_LOG_RETENTION value and the real request_logs turnover rate are not source-visible.",
+      "Whether tenants depend on the raw usage and operational-metrics lists as retained history, rather than a recent-activity view backed by the durable rollups, is a product decision not visible in source."
+    ],
+    "validation_plan": {
+      "local": "Already reproduced at the record_request level in the sandbox with retention 100 and a forced prune. A full-stack check would run the app against an isolated database with REQUEST_LOG_RETENTION=100, create two dummy tenants' rows, send about 150 unauthenticated requests over HTTP and list the tenants' usage resource, then stop; no load generation.",
+      "deployment": "An owner should check ingress and edge configuration for per-IP or global admission limits on unauthenticated /api paths, the configured REQUEST_LOG_RETENTION, and the observed request_logs turnover rate with read-only queries."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "packages/relaypay/observability/refresh-operational-gauges-unbounded-connector-series",
+    "title": "Tenant-created connectors grow API gauge series and per-scrape work without bound once /metrics is enabled",
+    "description": "An organisation administrator can create connectors without any count limit (one per new reference). When OBSERVABILITY_ENABLED is true, each /metrics scrape selects every connector row across all tenants and sets three gauge series per connector public id on the process-wide registry; series are never removed. Heap and the exposition body grow linearly with the total connector count. Independent sandbox check: about 2.26 KB of gauge heap and about 0.31 KB of exposition per connector at 500, 2000 and 4000 connectors, and a repeat pass over the same ids added no further series. At the 512M container limit in compose.yaml roughly 200k connectors would be needed by extrapolation, which was not run. The scrape endpoint is off by default and not on the public ingress path, and docs/limitations.md already documents the unauthenticated scrape and its connector query, so this is a bounded-hardening candidate whose decisive facts are deployment facts.",
+    "claimed_root_cause": "refresh_operational_gauges selects all connector rows with no limit and uses the tenant-created connector public id as a gauge label value, so tenant-driven cardinality accumulates in a shared process-wide registry; connector creation has no per-organisation cap.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 1125,
+        "scope": "post_connector_version",
+        "description": "An authenticated ORGANISATION_ADMIN session creates a connector version; a new reference creates a new Connector row."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/connectors/service.py",
+        "line": 60,
+        "scope": "create_connector_version",
+        "description": "Only require_organisation_admin gates creation; no per-organisation or per-environment connector count limit."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/observability/service.py",
+        "line": 150,
+        "scope": "refresh_operational_gauges",
+        "description": "SELECT Connector.public_id, circuit_state with no WHERE or LIMIT across all tenants, then three labelled gauge sets per row."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/observability/metrics.py",
+        "line": 142,
+        "scope": "circuit_state Gauge",
+        "description": "Three labelled series per connector id are kept for the life of the process and rendered on every scrape."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/api/main.py",
+        "line": 320,
+        "description": "/metrics returns 404 unless OBSERVABILITY_ENABLED, then refreshes gauges on every scrape."
+      },
+      {
+        "file": "packages/relaypay/config.py",
+        "line": 87,
+        "description": "OBSERVABILITY_ENABLED defaults to False."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 48,
+        "description": "Service memory limit 512M with restart unless-stopped."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 115,
+        "description": "The unauthenticated scrape endpoint, connector IDs on one gauge and the connector query are documented; the scrape is off by default and internal in production."
+      },
+      {
+        "file": "agents/p3-v06/artifacts/evidence/connector-gauge-growth.txt",
+        "line": 1,
+        "description": "Independent sandbox run: linear growth of about 2.26 KB heap and about 0.31 KB exposition per connector, no further growth on a second pass over the same ids."
+      }
+    ],
+    "blockers": [
+      "OBSERVABILITY_ENABLED is False by default; its deployed value, who can reach /metrics and the scrape cadence are not source-visible.",
+      "The deployed API memory limit, restart policy, any per-tenant connector quota and any admin-route rate limit outside the repository are not source-visible.",
+      "The tens-to-hundreds of thousands of connectors needed to exhaust memory were not created locally (stress is prohibited)."
+    ],
+    "validation_plan": {
+      "local": "Insert a few thousand dummy connectors for a dummy organisation in the throwaway database, call refresh_operational_gauges once and record query time, series count and render size, then stop at the growth curve; gauge growth alone is already measured.",
+      "deployment": "An owner should confirm whether OBSERVABILITY_ENABLED is true in any shared deployment, the API container memory limit, any per-organisation connector quota, and the current connector row count per organisation with a read-only COUNT query."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "packages/relaypay/payouts/service.py:run_payout_batch-ambiguous-attempts-head-of-line",
+    "title": "Payout dispatch re-polls AMBIGUOUS attempts first with no lease or backoff, so enough non-terminal attempts can starve every tenant's new payouts",
+    "description": "run_payout_batch selects PREPARED and AMBIGUOUS attempts across all organisations ordered by updated_at ascending with LIMIT 25 (the poller passes no organisation filter). Re-dispatching an AMBIGUOUS attempt is lookup-only (last_sent_at is set), and a repeated ambiguous classification re-assigns the same attempt status, review_reason and payout status, so no UPDATE is emitted and onupdate updated_at does not advance; evidence and history rows are inserts only. The verifier confirmed each step in source; SENT attempts, by contrast, are lease-stamped in claim_stale_sent_attempts. The oldest 25 persistently ambiguous attempts therefore occupy every batch ahead of newer PREPARED payouts of other tenants. A local reproduction on the throwaway database could not be run by the verifier (the database host did not resolve in two sandbox attempts), so the hunter's recorded run (25 AMBIGUOUS attempts of one dummy tenant, another tenant's PREPARED payout not dispatched in three batches) is source-consistent but not independently reproduced. The decisive missing fact is a lower-trust trigger: a signed PENDING answer persists indefinitely, but the simulator produces PENDING only through a control-secret fault directive, tenant-controlled beneficiary references are length-aligned between API (128) and bank (128), and other ambiguous classes (transport, mismatch, not-found) either resolve at the not-found grace or follow an infrastructure fault. Without a tenant-reachable way to hold 25 attempts non-terminal this is ordinary pending-payout load and a fairness defect rather than an attacker-induced shared-availability effect.",
+    "claimed_root_cause": "The non-terminal retry set (AMBIGUOUS) is selected by a global ORDER BY updated_at with a fixed LIMIT, and repeating an unchanged ambiguous classification never changes the row, so the oldest unresolved attempts keep the batch slots while PREPARED work waits behind them.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/worker/poller.py",
+        "line": 100,
+        "scope": "_dispatch_payouts (scheduled every 1.0 s)",
+        "description": "The single poller calls run_payout_batch for all organisations with the default limit 25 and no organisation filter."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/payouts/service.py",
+        "line": 1060,
+        "scope": "run_payout_batch",
+        "description": "Selects attempts with status PREPARED or AMBIGUOUS ordered by (updated_at, id) limit 25; AMBIGUOUS attempts get no lease, backoff or updated_at bump."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/payouts/service.py",
+        "line": 593,
+        "scope": "prepare_attempt_send",
+        "description": "An attempt with last_sent_at set returns a lookup-only PreparedAttempt without modifying the row."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/payouts/service.py",
+        "line": 785,
+        "scope": "record_bank_observation",
+        "description": "An ambiguous result assigns the same AMBIGUOUS attempt status, review_reason and REQUIRES_REVIEW payout status, so no column changes."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/model_mixins.py",
+        "line": 20,
+        "scope": "UpdatedAtMixin.updated_at",
+        "description": "updated_at changes only on an emitted UPDATE, so the same oldest ambiguous attempts sort first on every tick and displace newer PREPARED attempts."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/payouts/service.py",
+        "line": 1004,
+        "description": "claim_stale_sent_attempts leases SENT attempts through updated_at and SKIP LOCKED; there is no equivalent for AMBIGUOUS attempts."
+      },
+      {
+        "file": "packages/relaypay/payouts/models.py",
+        "line": 159,
+        "description": "uq_payout_attempts_active limits one active attempt per payout; the count of ambiguous attempts is bounded only by a tenant's payouts and balance."
+      },
+      {
+        "file": "packages/relaypay/mock_bank/service.py",
+        "line": 128,
+        "description": "The simulator produces PENDING only through a fault directive set with the bank control secret."
+      },
+      {
+        "file": "agents/p3-v07/artifacts/evidence/c4-payout-ambiguous-head-of-line.txt",
+        "line": 1,
+        "description": "Verifier attempt: sandbox database host did not resolve (two attempts); this check is unavailable and is not counted as evidence of the effect."
+      }
+    ],
+    "blockers": [
+      "Source does not show whether a lower-trust organisation administrator can make the real or simulated bank answer non-terminally (pending, signature or response mismatch, transport failure) for at least 25 of their own payouts; the simulator only does so through a control-secret fault directive.",
+      "The verifier could not re-run the local database reproduction (database host unresolvable in the sandbox); the starvation shape rests on source reading plus the hunter's recorded run.",
+      "Whether documented bank semantics let a tenant-initiated payout stay pending long enough is an owner/bank-integration fact."
+    ],
+    "validation_plan": {
+      "local": "In the approved sandbox with the throwaway database available, create N ambiguous attempts for dummy tenant A (signed PENDING fake bank), one PREPARED payout for dummy tenant B, call run_payout_batch(limit=N) several times and confirm B stays PREPARED; then confirm a lease/next-attempt bump or PREPARED-first ordering lets B dispatch in the first batch.",
+      "deployment": "Owner checks the bank integration documentation or sandbox for whether a tenant-initiated payout can stay pending for long periods, and inspects payout_attempts in AMBIGUOUS older than a few minutes with their organisation distribution. Do not generate load against a deployed bank or poller."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "relaypay.provider_operations.dispatch_operation:merchant-replay-bypasses-review-lookup-gate",
+    "title": "Merchant command replay re-runs the provider lookup on a REQUIRES_REVIEW operation and finalizes it, bypassing the organisation-admin retry_lookup gate",
+    "description": "docs/architecture.md says an operation in REQUIRES_REVIEW waits for an operator to call POST /api/v1/operations/{id}/retry_lookup (session, CSRF, require_organisation_admin, claim_specific_operation(require_review=True)). The merchant command routes do not honour that quarantine. A payments:write API key can send authorize, capture, void or refund with a fresh Idempotency-Key for a resource whose operation is parked in REQUIRES_REVIEW. initiate_* attaches the new key to the existing operation and _operation_envelope returns 202 for every status other than SUCCEEDED/FAILED. dispatch_after_commit then calls dispatch_operation. prepare_first_send returns already_sent for a sent operation, a provider lookup runs with lease_token=None (so no lease or status check), and a verified signed success goes through apply_recorded_outcome to finalize_verified_attempt. The operation, authorization and payment move REQUIRES_REVIEW -> SUCCEEDED -> authorised with no operator action. I reproduced this on the throwaway database using the authorize path. The capture, refund and void routes share dispatch_after_commit and the same service layer by source reading, and I did not run them. Finalization still needs signed provider evidence that matches the operation identity, so no unverified money moves. The loss is the human-review step and the ADMIN_LOOKUP actor trail (the operation is finalized with actor_type REQUEST), and the effect is limited to the caller's own tenant and environment.",
+    "root_cause": "_operation_envelope treats every non-SUCCEEDED/FAILED operation as in flight (202). dispatch_operation, prepare_first_send and record_lookup_observation exclude only terminal states and skip the lease check when lease_token is None. REQUIRES_REVIEW is excluded only in claim_due_operations (the recovery worker) and claim_specific_operation(require_review=True) (admin retry_lookup), never on the merchant command path.",
+    "intended_behavior": "Per docs/architecture.md, only the recovery worker (PROCESSING operations) and an organisation admin through retry_lookup (REQUIRES_REVIEW operations) trigger provider lookups. A merchant replay of a command whose operation is in REQUIRES_REVIEW should return the current review envelope without dispatching a lookup.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/payments.py",
+        "line": 238,
+        "scope": "post_authorize (capture, refund and v2 void use the same dispatch_after_commit)",
+        "description": "A merchant API key with payments:write submits the command with a new Idempotency-Key."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/payments/service.py",
+        "line": 409,
+        "scope": "initiate_authorization",
+        "description": "The existing Authorization is found, its operation is locked, and the new key is attached to it via _attach_key; the operation envelope is returned."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/payments/service.py",
+        "line": 248,
+        "scope": "_operation_envelope",
+        "description": "Any status other than SUCCEEDED or FAILED, including REQUIRES_REVIEW, returns a 202 envelope."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/routes/payments.py",
+        "line": 113,
+        "scope": "dispatch_after_commit",
+        "description": "A 202 result triggers dispatch_operation for the operation id."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/provider_operations/service.py",
+        "line": 154,
+        "scope": "prepare_first_send",
+        "description": "Only SUCCEEDED/FAILED short-circuit; a sent operation in REQUIRES_REVIEW is returned as already_sent and goes to the lookup branch."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/provider_operations/service.py",
+        "line": 299,
+        "scope": "record_lookup_observation",
+        "description": "The lease check is skipped when lease_token is None, as dispatch_operation passes; only terminal states return early."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/provider_operations/service.py",
+        "line": 541,
+        "scope": "dispatch_operation -> apply_recorded_outcome -> finalize_verified_attempt",
+        "description": "Verified signed evidence finalizes the operation, posts the ledger and transitions the payment with no review gate."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/api/main.py",
+        "line": 432,
+        "description": "retry_provider_lookup requires CSRF, require_organisation_admin and claim_specific_operation(require_review=True), the intended gate."
+      },
+      {
+        "file": "packages/relaypay/provider_operations/recovery.py",
+        "line": 212,
+        "description": "require_review is enforced only in claim_specific_operation; no equivalent status check exists on the merchant dispatch path."
+      },
+      {
+        "file": "docs/architecture.md",
+        "line": 104,
+        "description": "Documents that an operator triggers one more lookup for REQUIRES_REVIEW operations."
+      },
+      {
+        "file": "agents/p3-v03/artifacts/evidence/c1-review-replay.txt",
+        "line": 1,
+        "description": "Independent sandbox run on the throwaway DB: REQUIRES_REVIEW operation became SUCCEEDED and the payment authorised after a fresh-key replay (200 SUCCEEDED, one extra provider lookup, attempts 1 -> 2)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Valid merchant API key with payments:write for the same organisation and environment as the operation."
+      },
+      {
+        "kind": "data_state",
+        "description": "A sent provider operation currently in REQUIRES_REVIEW (invalid or mismatched evidence, five indeterminate lookups, pending deadline exceeded, or apply failure)."
+      },
+      {
+        "kind": "third_party_dependency",
+        "description": "The provider must answer the lookup with signed evidence matching the operation identity for finalization to occur."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Merchant integrator holding a payments:write API key and no operator session.",
+      "payloads": [
+        "POST /api/v1/payment_intents/{id}/authorize with header Idempotency-Key: <new value> and body {} (same shape for capture, refunds and v2 void)"
+      ],
+      "instructions": [
+        "Run scratch/review_replay.py with sandbox_run.py --net db and RELAYPAY_DATABASE_URL set to the throwaway auditdb.",
+        "It creates a dummy org and payment, authorizes against a fake provider whose reply is lost, parks the operation with mark_operation_for_review, then calls initiate_authorization with a fresh key followed by dispatch_operation, as the route does."
+      ],
+      "observed_result": "Operation REQUIRES_REVIEW (INVALID_EVIDENCE) -> SUCCEEDED, authorization SUCCEEDED, payment created -> authorised, attempts 1 -> 2, one provider lookup, and no retry_lookup call."
+    },
+    "remediation": {
+      "strategy": "On the merchant dispatch path, send or look up only when operation.status == PROCESSING (in prepare_first_send or dispatch_after_commit). Let _operation_envelope keep returning the review envelope for REQUIRES_REVIEW, and leave lookups for that state to claim_specific_operation(require_review=True). Add a regression test that a fresh-key replay of a REQUIRES_REVIEW operation performs no provider lookup and leaves its status unchanged until retry_lookup."
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any payments:write key can do it once one of its operations is in review; no race is needed, but the operation must already be in REQUIRES_REVIEW."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Finalization still needs signed, identity-matched provider evidence, so no unverified money moves and only the caller's own tenant is touched. The loss is the human review decision and its ADMIN_LOOKUP audit attribution."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Source path traced end to end, and the outcome reproduced independently in the sandbox against the throwaway database with the real service functions."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "relaypay/proof/snapshot.py:capture-snapshot-omits-fee-gst-fields",
+    "title": "Money-invariant snapshot drops capture fee and GST fields (verification-tool defect, no security boundary crossed)",
+    "description": "The mechanical claim holds in the snapshot source. _read_relaypay builds CaptureSnap from a select of Capture id, public_id, payment_intent_id, authorization_id, provider_operation_id, amount, status and journal_id only. CaptureSnap.fee_amount and gst_amount keep their default of 0 ('populated by M16'). _fee_split_mismatch then expects net == gross and fee == gst == 0 for every capture, so a correct fee-bearing capture reports FEE_SPLIT_MISMATCH, and a capture row whose fee fields disagree with its journal is never compared. This is a correctness defect in an offline verification harness. It is not a security vulnerability: capture_snapshot and check_invariants are called only from tests and the proof harness (tests/unit/*, PROVENANCE.md), and no merchant, operator, webhook or counterparty principal can reach them. No tenant data is exposed or modified, and no payment, ledger or fee computation in the runtime paths uses the snapshot.",
+    "claimed_root_cause": "snapshot.py _read_relaypay omits Capture.fee_amount and Capture.gst_amount from its select, and CaptureSnap keeps zero defaults written for 'until M16'.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "packages/relaypay/proof/snapshot.py",
+        "line": 67,
+        "scope": "capture_snapshot",
+        "description": "Entry is the proof harness, called from tests and chaos tooling; there is no lower-trust principal."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/proof/snapshot.py",
+        "line": 354,
+        "scope": "_read_relaypay",
+        "description": "CaptureSnap is built from a select that omits fee_amount and gst_amount."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/proof/snapshot_types.py",
+        "line": 170,
+        "scope": "CaptureSnap",
+        "description": "fee_amount and gst_amount default to 0."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/proof/invariants.py",
+        "line": 197,
+        "scope": "_fee_split_mismatch",
+        "description": "Expectations derive from the zero defaults and are compared with the real journal postings, which yields false violations on fee-bearing captures."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/payments/models.py",
+        "line": 326,
+        "description": "Capture stores fee_amount and gst_amount, which the snapshot never reads."
+      },
+      {
+        "file": "packages/relaypay/proof/snapshot.py",
+        "line": 374,
+        "description": "The capture select ends at Capture.journal_id with no fee columns."
+      },
+      {
+        "file": "PROVENANCE.md",
+        "line": 48,
+        "description": "The only non-test reference to check_invariants, in proof documentation; no runtime caller (a grep of the snapshot found callers only under tests/)."
+      }
+    ],
+    "reason": "The defect is real but fails the security bar. The entrypoint is not a lower-trust interface, no authorization, tenant-isolation, money-movement or data-exposure boundary is crossed, and the hunter's own record says it is not an attacker path. The effect is false alarms and a blind spot in test evidence, and it can be handled as an ordinary bug: read Capture.fee_amount and Capture.gst_amount in the snapshot and add a fee-bearing integration test. I did not re-run the hunter's local check because the verdict rests on source and caller analysis, not on a disputed observation."
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "relaypay/risk_review/checks:naive-whois-created-at-aborts-review",
+    "title": "A timezone-naive WHOIS createdAt aborts risk scoring and leaves the review PENDING with no escalation",
+    "description": "check_domain subtracts a parsed createdAt from an aware 'now' but catches only ValueError. A valid ISO date or datetime without an offset ('2014-03-02', '2014-03-02T00:00:00') raises TypeError, the scoring transaction rolls back, and because prepare_review already committed a PENDING review shell, the next request with the same snapshot is treated as a replay and returns the PENDING review without retrying. No hard-stop finding, escalation or event is written for that snapshot even when it is a PROHIBITED_CATEGORY site. Phase 3 verifier reproduced this end to end locally with an injected snapshot source: first call raised TypeError, stored review PENDING with 0 versions/findings/escalations, and the replay returned PENDING unchanged; an offset-aware value, 'garbage' and a missing value did not fail. The blocker is provenance: the only in-repo snapshot source emits 'Z'-suffixed fixtures behind a closed site_ref Literal, so a lower-trust party influencing whois.createdAt is not established. Shares the PENDING-shell replay half of its root cause with the broader candidate risk-review-execute-aborts-leaving-pending-shell-on-snapshot-content; this candidate is the naive-timestamp trigger only.",
+    "claimed_root_cause": "Incomplete exception handling around datetime arithmetic (checks.py:160-162, only ValueError caught for a naive/aware subtraction) combined with replay logic that never re-executes a committed PENDING review (service.py:127-137, 223).",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 2359,
+        "scope": "post_risk_review",
+        "description": "Operator POST fetches the snapshot from the configured service, prepares a PENDING review and executes it."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 246,
+        "scope": "execute_review",
+        "description": "deterministic_checks runs inside the write transaction, after the PENDING shell was committed by prepare_review."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/risk_review/checks.py",
+        "line": 160,
+        "scope": "check_domain",
+        "description": "datetime.fromisoformat accepts naive strings; line 161 subtracts the result from an aware now and raises TypeError, which the except ValueError at line 162 does not catch."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 223,
+        "scope": "execute_review",
+        "description": "A later call finds the committed PENDING shell, sets replayed=True and returns it unchanged, so no hard stop or escalation is ever produced."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/risk_review/checks.py",
+        "line": 162,
+        "description": "except ValueError does not catch the TypeError from aware-minus-naive subtraction."
+      },
+      {
+        "file": "packages/relaypay/risk_review/snapshot.py",
+        "line": 18,
+        "description": "SiteSnapshot validates snapshot as an arbitrary dict[str, object]; no field-level validation of whois.createdAt."
+      },
+      {
+        "file": "apps/merchant_site/main.py",
+        "line": 28,
+        "description": "Fixtures all use 'Z'-suffixed createdAt and site_ref is a closed Literal, so no in-repo source emits a naive value."
+      },
+      {
+        "file": "agents/p3-v05/artifacts/evidence/stuck-pending.txt",
+        "line": 1,
+        "description": "Phase 3 reproduction: naive createdAt '2014-03-02' and '2014-03-02T00:00:00' raise TypeError on a PROHIBITED_CATEGORY snapshot and the replay returns PENDING with 0 versions, findings and escalations; '...+05:30' and 'garbage' escalate normally."
+      }
+    ],
+    "blockers": [
+      "Lower-trust control of whois.createdAt is not established: the only in-repo snapshot source returns six code-defined fixtures with Z-suffixed timestamps, so reachability depends on the contract and provenance of the deployed RISK_SITE_BASE_URL service (not source-visible).",
+      "No source path retries or retires a PENDING review, so permanence and operator recovery depend on deployment procedures (not source-visible)."
+    ],
+    "validation_plan": {
+      "local": "In a throwaway database with a dummy organisation and environment, inject a snapshot source whose PROHIBITED_CATEGORY snapshot (the apps/merchant_site fixture) has whois.createdAt set to '2014-03-02', then separately to '2014-03-02T00:00:00'. For each value call prepare_review and execute_review (deterministic findings provider, now=datetime.now(UTC)) and confirm TypeError and a stored review in PENDING with zero versions, findings and escalations; repeat both calls for the same snapshot and confirm the replay returns PENDING unchanged. Controls: '2014-03-02T00:00:00Z' must end ESCALATED. Then confirm a fix (treat naive timestamps as UTC or catch TypeError, and re-execute reviews that are still PENDING) yields ESCALATED for the naive values. The Phase 3 harness agents/p3-v05/scratch/stuck.py shows one working shape of this check.",
+      "deployment": "Owner inspects the configured snapshot service contract for timestamp formats and who can influence WHOIS-derived fields, and whether PENDING reviews are alerted on or recoverable by an operator."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "relaypay/subscriptions/execution:unmapped-decline-code-aborts-recovery-batch",
+    "title": "An unmapped decline code from the recovery payment network aborts the shared recovery batch",
+    "description": "execute_payment_action classifies a FAILED observation with classify_provider_code, which raises ValueError for any code outside seven mapped values. The error escapes after the action was committed as EXECUTING, replays raise again, and run_recovery_action_batch catches only RelayPayError. Re-verified locally with an injected network returning CARD_BLOCKED: every tick aborted with ValueError, the head action stayed EXECUTING and another tenant's later-due retry stayed SCHEDULED. The decisive fact, whether the real recovery network can return such a code or omit the code field, is not source-visible: the shipped simulator returns only mapped codes and tenants have no input to the network's answer.",
+    "claimed_root_cause": "classify_provider_code is strict and its ValueError is neither handled in execute_payment_action nor caught in the batch loop, and _http_observation substitutes 'UNKNOWN' for a missing code, which is also unmapped. The batch has no per-action failure isolation.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/worker/poller.py",
+        "line": 111,
+        "scope": "_run_subscription_recovery",
+        "description": "Periodic worker task runs the global recovery batch across tenants against the configured RECOVERY_NETWORK_BASE_URL."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 392,
+        "scope": "run_recovery_action_batch",
+        "description": "Selects the single oldest due action across tenants (SCHEDULED, AMBIGUOUS or EXECUTING) and calls execute_payment_action."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 332,
+        "scope": "execute_payment_action",
+        "description": "classify_provider_code(observation.code) raises ValueError for an unmapped counterparty code after _prepare_action already committed EXECUTING."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 429,
+        "scope": "run_recovery_action_batch",
+        "description": "Only RelayPayError is caught, so the ValueError aborts the tick and the same head action is selected on the next tick."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/subscriptions/policy.py",
+        "line": 58,
+        "description": "classify_provider_code raises ValueError for any code outside the seven-entry map."
+      },
+      {
+        "file": "packages/relaypay/subscriptions/network.py",
+        "line": 101,
+        "description": "The HTTP observation takes the code from the counterparty response or the unmapped string 'UNKNOWN' when absent."
+      },
+      {
+        "file": "apps/worker/poller.py",
+        "line": 184,
+        "description": "Task exceptions are logged and the task reruns on its schedule; there is no quarantine or backoff."
+      },
+      {
+        "file": "agents/p3-v04/artifacts/evidence/check-unmapped.txt",
+        "line": 1,
+        "description": "Independent local run: three consecutive ticks aborted with ValueError, the head retry stayed EXECUTING and the other tenant's retry stayed SCHEDULED."
+      }
+    ],
+    "blockers": [
+      "Whether the configured recovery payment network can return a failure code outside INSUFFICIENT_FUNDS, TEMPORARY_DECLINE, DO_NOT_HONOUR, LOST_OR_STOLEN, AUTHENTICATION_REQUIRED, EXPIRED_METHOD and TRANSPORT_UNKNOWN, or omit the code field, is a counterparty contract fact. The shipped simulator does not do so.",
+      "Whether the deployed worker is supervised, partitioned per tenant or alerted on repeated batch failure is a deployment fact."
+    ],
+    "validation_plan": {
+      "local": "Already observed locally with an injected network (check-unmapped.txt). After a fix that isolates per-action failures, re-run the same harness and confirm the other tenant's retry executes on the first tick.",
+      "deployment": "Owner reviews the real recovery payment network's documented decline codes and whether the code field can be absent, and checks the worker's restart, alerting and partitioning, without sending live requests."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "relaypay/subscriptions/service:failed-event-overwrites-paid-invoice-status",
+    "title": "A later failed or unknown recurring-payment event overwrites a PAID invoice with FAILED",
+    "description": "record_payment_attempt sets invoice.status to FAILED for any non-success outcome without checking the invoice's current state. After a recovery retry marks the invoice PAID and the case RECOVERED, a failure event with a new event id and provider attempt id is accepted and flips the invoice to FAILED while paid_at stays set. A TRANSPORT_UNKNOWN event does the same. Re-verified locally: invoice PAID, then FAILED after the late event, then FAILED again after a TRANSPORT_UNKNOWN event; the case and subscription remained RECOVERED. In this snapshot the only reader of invoice.status is the admin recovery-case read, so the effect is a misreported record.",
+    "root_cause": "The invoice status write at service.py:233 is unconditional. intake.py has no terminal-state or ordering guard before it, and open_recovery_case returns the existing terminal case, so nothing restores the invoice.",
+    "intended_behavior": "A PAID invoice and a RECOVERED case are terminal. Stale, replayed or unverified events should be stored as attempt evidence but must not change invoice status, and an unknown outcome should not mark an invoice FAILED.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 1690,
+        "scope": "post_recurring_failure",
+        "description": "Operator POST (workflows:write, CSRF) builds a recurring-payment.failed.v1 envelope whose event id derives from the Idempotency-Key, so a fresh key gives a fresh event."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/intake.py",
+        "line": 178,
+        "scope": "consume_recurring_payment_failed",
+        "description": "First consumption of the event id calls record_payment_attempt for the invoice with no check on invoice.status."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/subscriptions/service.py",
+        "line": 233,
+        "scope": "record_payment_attempt",
+        "description": "invoice.status is set to FAILED for any outcome other than VERIFIED_SUCCEEDED, regardless of a prior PAID state."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/subscriptions/service.py",
+        "line": 252,
+        "description": "open_recovery_case returns the existing case, so a RECOVERED case is not reopened and nothing reverses the write."
+      },
+      {
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 363,
+        "description": "The recovery success path sets invoice PAID and paid_at, then terminates the case as recovered."
+      },
+      {
+        "file": "agents/p3-v04/artifacts/evidence/check-paid.txt",
+        "line": 1,
+        "description": "Independent local run: after the retry the invoice is PAID with paid_at set and the case RECOVERED; after a late VERIFIED_FAILED event the invoice is FAILED with paid_at still set; a TRANSPORT_UNKNOWN event leaves it FAILED."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "workflows:write session, or a legitimate late provider failure event delivered through the same intake."
+      },
+      {
+        "kind": "data_state",
+        "description": "The invoice is already PAID by a recovery retry."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An operator, or an out-of-order provider event, posts a failure for an invoice that recovery already collected.",
+      "payloads": [
+        "consume_recurring_payment_failed(envelope(outcome='VERIFIED_FAILED', providerAttemptId='late-<uuid>', new eventId)) on a PAID invoice"
+      ],
+      "instructions": [
+        "Create a dummy tenant, subscription, invoice and failed event to open a recovery case.",
+        "Run the due retry against a payment network answering SUCCEEDED.",
+        "Consume a second failed event, then a TRANSPORT_UNKNOWN event, with new event and attempt ids for the same invoice."
+      ],
+      "observed_result": "After the retry: invoice PAID, paid_at set, case RECOVERED. After the late failed event: invoice FAILED, paid_at still set. After the TRANSPORT_UNKNOWN event: invoice FAILED. Output: agents/p3-v04/artifacts/evidence/check-paid.txt"
+    },
+    "remediation": {
+      "strategy": "In record_payment_attempt update invoice.status only when it is not PAID and the event is newer than paid_at; never downgrade PAID; leave status unchanged for TRANSPORT_UNKNOWN. Regression test: a failure or unknown event after PAID leaves the invoice PAID."
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Needs an authorised operator or an out-of-order provider event after a recovery success; no attacker outside the tenant is involved."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Invoice status is misreported inside the tenant. The case, subscription and money movement are unaffected, and no other in-repo consumer reads invoice.status."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Unconditional write is visible in source and an independent local run reproduced the PAID to FAILED regression for both outcomes."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "relaypay/subscriptions/service:record-opt-out-global-replay-key",
+    "title": "Recovery opt-out replay key is looked up globally, so a reused sourceEventId skips terminating the caller's case",
+    "description": "record_opt_out finds an existing opt-out by source_event_id alone (the column is globally unique) and returns it before terminate_case, without comparing organisation, environment, case or channel. When the id was already recorded for another case, the caller's case is not terminated, its scheduled messages and payment retries stay live, and the response returns the other record's public id. Re-verified locally on a throwaway database: a second case, in another tenant or in the same tenant, stayed SCHEDULED after the opt-out call. The realistic trigger is same-tenant: one customer STOP event id recorded against a second case of the same customer. The cross-tenant variant needs the other tenant's 128-bit event id, so it is much harder to reach.",
+    "root_cause": "The idempotency lookup (service.py:397-401) and UNIQUE(source_event_id) (models.py:242) are not scoped to organisation, environment or recovery case, and a hit returns early before terminate_case. The sibling consumer record_consumption binds an event id to scope and payload hash and raises EVENT_REPLAY_CONFLICT; record_opt_out does not.",
+    "intended_behavior": "An opt-out event id replays only for the same organisation, environment and case, with a matching channel. Any other reuse is rejected, and a recorded consent withdrawal always terminates the targeted case.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 1867,
+        "scope": "post_recovery_opt_out",
+        "description": "Operator POST with workflows:write and CSRF loads the case scoped to its own organisation and environment, then calls record_opt_out with the caller-supplied sourceEventId (pattern bev_<32 hex>, admin.py:280)."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/service.py",
+        "line": 397,
+        "scope": "record_opt_out",
+        "description": "Existing opt-out is selected by source_event_id only, with no organisation, environment, case or channel predicate."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/subscriptions/service.py",
+        "line": 401,
+        "scope": "record_opt_out",
+        "description": "A hit returns the old row before terminate_case (line 415); the targeted case is never terminated and the foreign record's public id is returned as the response id."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/subscriptions/models.py",
+        "line": 242,
+        "description": "UniqueConstraint on source_event_id alone, so the key is table-wide."
+      },
+      {
+        "file": "apps/api/routes/admin.py",
+        "line": 1900,
+        "description": "The route returns item.public_id and case.status from whichever row was returned."
+      },
+      {
+        "file": "packages/relaypay/agent_runtime/events.py",
+        "line": 180,
+        "description": "Sibling control binds an event id to organisation, environment and payload hash; record_opt_out has no equivalent."
+      },
+      {
+        "file": "agents/p3-v04/artifacts/evidence/check-optout.txt",
+        "line": 1,
+        "description": "Independent local run: T2's opt-out with T1's event id returned T1's row (row org and case are not T2's) and T2's case stayed SCHEDULED; a second case in T1 reusing the id also stayed SCHEDULED."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "CSRF-valid operator session."
+      },
+      {
+        "kind": "authorization_role",
+        "description": "workflows:write in the caller's own organisation (ORGANISATION_ADMIN or OPERATIONS_ANALYST)."
+      },
+      {
+        "kind": "data_state",
+        "description": "The sourceEventId was already recorded for another case. Same-tenant reuse needs no guessing; cross-tenant reuse needs the other tenant's random bev_ id."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An operator posts an opt-out whose sourceEventId was already recorded against a different case, in the same or another tenant.",
+      "payloads": [
+        "record_opt_out(case=<second case>, source_event_id='bev_<id already recorded>', channel='EMAIL')"
+      ],
+      "instructions": [
+        "Create two dummy tenants, each with a subscription, invoice and open recovery case.",
+        "Record an opt-out with a fresh bev_ id for tenant 1's case.",
+        "Record an opt-out with the same id for tenant 2's case and for a second tenant 1 case; inspect the returned row and each case status."
+      ],
+      "observed_result": "The call returned tenant 1's opt-out row (organisation and case not tenant 2's) and tenant 2's case stayed SCHEDULED. The second tenant 1 case also stayed SCHEDULED. Output: agents/p3-v04/artifacts/evidence/check-optout.txt"
+    },
+    "remediation": {
+      "strategy": "Scope the lookup to (organisation_id, environment_id, recovery_case_id), key the unique constraint on (recovery_case_id, source_event_id) via a migration, return 409 EVENT_REPLAY_CONFLICT on any scope or channel mismatch, and have a matching replay re-assert terminate_case idempotently. Regression test: reusing an id on a second case or tenant is rejected or terminates that case."
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Cross-tenant use needs another tenant's unguessable 128-bit event id. The same-tenant case needs an authorised operator to reuse one customer STOP event id for a second case, which is plausible but not attacker-driven."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "A recorded consent withdrawal is silently not applied to the targeted case, so recovery messages and retries continue. The only disclosure is an opt-out public id that the caller already holds the key to. Data is synthetic and no money moves."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Source shows the unscoped lookup and early return, and an independent local run on dummy tenants reproduced the unterminated case."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "relaypay/worker-poller-unbounded-reconciliation-run-per-tick",
+    "title": "A single poller tick runs an entire tenant-submitted reconciliation run inline, starving recovery, payouts and webhook delivery for all tenants",
+    "description": "The worker is one sequential scheduler. An ORGANISATION_ADMIN can create an algorithm-2 reconciliation run through the streamed statement import (up to 512 MiB / 10M items). run_reconciliation_batch claims up to 10 runs and complete_chunked_reconciliation then processes every 50,000-row chunk and the missing-provider chunks to completion inside the same poll_once call, with no time or chunk budget per tick. While it runs, tasks later in SCHEDULE_SECONDS order (payout dispatch, subscription recovery, authorization expiry, PSP event application and the outbox drain) wait, and provider recovery and webhook delivery wait for the whole tick on every other pass. Independent sandbox check on the throwaway database: one run_reconciliation_batch call took 3.3 s for 6,000 rows, 10.7 s for 20,000 rows and 47.2 s for 60,000 rows (a 50,000-row chunk took 39.5 s); the hunter measured 69.7 s for 120,000 rows. Cost grows with rows and a statement can carry up to 10M, so the full-scale duration is extrapolated, not run.",
+    "root_cause": "poll_once executes each due task synchronously, and run_reconciliation_batch / complete_chunked_reconciliation have a run-count limit (10) but no wall-clock or chunk budget while the work size is chosen by a tenant administrator; other tasks are capped per tick (OUTBOX_DRAIN_CAP, INBOUND_CLAIMS_PER_BATCH) and reconciliation is not.",
+    "intended_behavior": "Each periodic task does bounded work per tick so safety tasks such as provider recovery and payout dispatch keep their 1 s cadence regardless of how large one tenant's statement is.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 844,
+        "scope": "post_streamed_statement_import",
+        "description": "An ORGANISATION_ADMIN streams a CSV of up to 512 MiB into a streamed statement import (session plus CSRF only, no quota)."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/reconciliation/scale.py",
+        "line": 376,
+        "scope": "_import_streamed",
+        "description": "Persists up to 10M statement_items and creates a PENDING algorithm-2 ReconciliationRun with no per-organisation quota or concurrent-run limit."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/worker/poller.py",
+        "line": 175,
+        "scope": "poll_once",
+        "description": "Runs every due task inline in one loop; reconcile_statements is due every 1 s and later tasks wait for it."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/reconciliation/service.py",
+        "line": 700,
+        "scope": "run_reconciliation_batch",
+        "description": "Claims up to 10 runs per tick and processes each synchronously via process_reconciliation_claim (service.py:677)."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/reconciliation/scale.py",
+        "line": 809,
+        "scope": "complete_chunked_reconciliation",
+        "description": "Loops over all 50,000-row item chunks (line 836) and missing-provider chunks (line 853) to completion, renewing its lease each chunk and never yielding to the scheduler."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/worker/poller.py",
+        "line": 58,
+        "description": "Other tasks are explicitly capped per tick (OUTBOX_DRAIN_CAP, INBOUND_CLAIMS_PER_BATCH with a comment that unbounded drains starve the safety tasks); reconciliation has no equivalent."
+      },
+      {
+        "file": "packages/relaypay/reconciliation/scale.py",
+        "line": 53,
+        "description": "CHUNK_ORDINALS 50,000, MAX_STREAMED_BYTES 512 MiB and MAX_STREAMED_ITEMS 10,000,000 define the accepted workload; no per-tick or per-organisation bound."
+      },
+      {
+        "file": "apps/worker/poller.py",
+        "line": 175,
+        "description": "The task loop calls each runner synchronously; a long reconcile_statements run delays every later task."
+      },
+      {
+        "file": "agents/p3-v06/artifacts/evidence/recon-batch-per-tick-shape.txt",
+        "line": 1,
+        "description": "Independent sandbox run: one call took 3.76 s (3,000 rows), 3.33 s (6,000), 10.73 s (20,000) and 47.20 s (60,000, chunks 39.53 s and 7.49 s), run COMPLETED with mismatch_count equal to the row count."
+      },
+      {
+        "file": "agents/w3-h02/artifacts/evidence/recon-batch-blocks-tick-120000.txt",
+        "line": 1,
+        "description": "Hunter run: 69.69 s for 120,000 rows over 3 chunks."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "An authenticated operator session in any tenant organisation, plus a CSRF token."
+      },
+      {
+        "kind": "authorization_role",
+        "description": "ORGANISATION_ADMIN in a tenant organisation with an active environment."
+      },
+      {
+        "kind": "system_configuration",
+        "description": "A single poller process serves the whole platform (compose service poller); an upstream body limit below 512 MiB would reduce the per-run size but not remove the effect, since repeated uploads with new source references queue more runs."
+      },
+      {
+        "kind": "data_state",
+        "description": "Statement rows need not match any operation; unmatched rows become mismatches, the costly path measured."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A tenant organisation administrator submitting streamed statement imports for their own environment.",
+      "payloads": [
+        "CSV statement with header providerItemId,stableKey,operationKind,amount,currency,status,occurredAt followed by N rows i<k>,unknown-<k>,AUTHORIZE,100,INR,SUCCEEDED,<in-period ISO timestamp>, N = 20000 and 60000"
+      ],
+      "instructions": [
+        "In the sandbox with the throwaway database, create a dummy organisation and import the CSV with scale.import_streamed_statement_as_system (the same _import_streamed code as the admin route).",
+        "Call service.run_reconciliation_batch(factory) once, as the poller's reconcile_statements task does, and time it.",
+        "Command: python3 tools/sandbox_run.py --agent p3-v06 --net db --timeout 200 -- /scratch/v_recon.py 60000"
+      ],
+      "observed_result": "N=20000: the single batch call took 10.73 s; N=60000: 47.20 s over two item chunks (39.53 s and 7.49 s); both runs COMPLETED with one mismatch per row. The poller loop made no other progress during the call."
+    },
+    "remediation": {
+      "strategy": "Give reconciliation a per-tick budget and make the unit of work small enough for that budget to mean something. Process at most a fixed wall-clock budget (or one small chunk) per claim, then yield: commit the chunk, release the lease immediately (set lease_expires_at to now) so the next due tick re-claims the run and resumes from progress_ordinal, and do not report the run as completed. Reduce the per-tick chunk size well below 50,000 rows, because one 50,000-row chunk alone took about 39.5 s in the sandbox, so merely limiting a tick to one existing chunk would still stall every other task for tens of seconds. Claim runs fairly across organisations (the claim query orders only by created_at, so one organisation's queued runs run first) and cap open runs and queued rows per organisation. Consider running reconciliation in its own worker process so it cannot delay payout, recovery and delivery tasks. Add a regression test that a run with several chunks is advanced a bounded amount per poll_once call and that a payout task scheduled after it runs in the same tick.",
+      "code_changes": [
+        {
+          "file_name": "packages/relaypay/reconciliation/service.py",
+          "fixed_code": "# Illustrative sketch of the intended change; not applied or tested.\nTICK_BUDGET_SECONDS = 0.5\n\ndef run_reconciliation_batch(factory, *, limit=10, lease_seconds=30, budget_seconds=TICK_BUDGET_SECONDS):\n    deadline = time.monotonic() + budget_seconds\n    completed = 0\n    for _ in range(limit):\n        if time.monotonic() >= deadline:\n            break\n        claim = claim_reconciliation_run(factory, lease_seconds=lease_seconds)\n        if claim is None:\n            break\n        if process_reconciliation_claim(factory, claim, deadline=deadline):\n            completed += 1\n    return completed"
+        },
+        {
+          "file_name": "packages/relaypay/reconciliation/scale.py",
+          "fixed_code": "# Illustrative sketch of the intended change; not applied or tested.\nTICK_CHUNK_ORDINALS = 2_000  # a 50,000-row chunk alone took ~39 s in the sandbox\n\ndef complete_chunked_reconciliation(factory, run_id, lease_token, *, chunk_ordinals=TICK_CHUNK_ORDINALS, lease_seconds=30, stop_after_chunks=None, deadline=None) -> bool:\n    ...\n    # after each committed chunk, in both the item loop and the missing-provider loop:\n    chunks += 1\n    if (stop_after_chunks is not None and chunks >= stop_after_chunks) or (\n        deadline is not None and time.monotonic() >= deadline\n    ):\n        _release_lease(factory, run_id, lease_token)  # set lease_expires_at = now() so the next tick resumes the RUNNING run\n        return False  # yielded, not completed: the caller must not count it as completed"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Needs an authenticated tenant administrator, but the request is a normal supported import with no quota and is repeatable."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Delays payout dispatch, subscription recovery, authorization expiry, PSP event application and outbox publishing for all tenants for the duration of the run; no data corruption and it recovers when runs finish, but operators have no cancel path."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "medium",
+      "reason": "Per-tick blocking and growth with row count were reproduced locally on a 1-CPU sandbox, and the scheduler loop was read from source; the duration at 512 MiB is extrapolated and deployed upstream limits are not source-visible."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "risk-review-disposition-unlocked-check-then-act",
+    "title": "Risk escalation disposition is an unlocked check-then-act, so a concurrent approver silently overwrites a closed decision",
+    "description": "post_risk_disposition loads the RiskEscalation with a plain SELECT (no row lock) and disposition_escalation tests status == DISPOSITIONED only on that in-memory object, then assigns status, disposition, note, actor, timestamp and review.status unconditionally. SQLAlchemy emits an UPDATE keyed on the primary key with no status predicate, there is no version_id_col on the model, and risk_escalations carries no immutability trigger (migration 0018 lists it as class C with no trigger). Two approvers who both read the escalation while OPEN therefore both succeed under PostgreSQL READ COMMITTED: the second UPDATE waits for the first commit and then overwrites the first approver's disposition, note and actor. Both callers receive a success response and no audit record is written for either. Sequentially separated attempts are correctly refused with RISK_ESCALATION_CLOSED. Independently reproduced in the sandbox with a deterministic two-session schedule and with a true blocking-UPDATE schedule.",
+    "root_cause": "The one-shot OPEN to DISPOSITIONED transition is enforced by an in-memory status check without SELECT ... FOR UPDATE and without a status-guarded UPDATE or optimistic version column; decide_approval in the same codebase locks its row with with_for_update for exactly this reason.",
+    "intended_behavior": "An escalation is dispositioned at most once; a second disposition, concurrent or not, must fail with RISK_ESCALATION_CLOSED and leave the first decision, note and actor intact (the module docstring says dispositions never rewrite evidence).",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 2453,
+        "scope": "post_risk_disposition",
+        "description": "Admin POST with CSRF; resolve_admin_scope requires approvals:write (APPROVER or ORGANISATION_ADMIN) in the target organisation and environment."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/api/routes/admin.py",
+        "line": 2477,
+        "scope": "post_risk_disposition",
+        "description": "RiskEscalation is selected without with_for_update, so two concurrent requests can both observe status OPEN."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 568,
+        "scope": "disposition_escalation",
+        "description": "The only guard against re-disposition is a comparison on the stale in-memory object."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 576,
+        "scope": "disposition_escalation",
+        "description": "status, disposition, disposition_note, dispositioned_by_user_id, dispositioned_at and review.status are assigned unconditionally and flushed as an UPDATE with no status predicate."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "apps/api/routes/admin.py",
+        "line": 2477,
+        "description": "Unlocked escalation read inside a default-isolation session.begin() block."
+      },
+      {
+        "file": "packages/relaypay/agent_runtime/workflows.py",
+        "line": 192,
+        "description": "Comparable approval path locks the PENDING row with with_for_update so a concurrent change is re-checked; the risk path does not."
+      },
+      {
+        "file": "packages/relaypay/risk_review/models.py",
+        "line": 149,
+        "description": "RiskEscalation has no version_id_col and no frozen-column trigger guards its status/disposition columns."
+      },
+      {
+        "file": "agents/p3-v05/artifacts/evidence/risk-disposition-race.txt",
+        "line": 1,
+        "description": "Verifier reproduction: both sessions read OPEN; A commits REJECT_ONBOARDING, B commits CLOSE_NO_ACTION with no error; in a second schedule B's UPDATE blocks on A's row lock, then commits after A. Final disposition and actor are B's in both."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "Two principals holding approvals:write (APPROVER or ORGANISATION_ADMIN) in the same organisation and environment act on the same OPEN escalation."
+      },
+      {
+        "kind": "timing_dependency",
+        "description": "Both requests must read the escalation before either commits; a request that starts after the first commit is refused."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An authorised approver (or two approvers) racing on one escalation; no privilege beyond approvals:write is needed and no cross-tenant access results.",
+      "payloads": [
+        "POST /admin/v1/environments/{env}/risk-reviews/{review}/escalation/disposition {\"disposition\":\"REJECT_ONBOARDING\",...} and, concurrently, the same URL with {\"disposition\":\"CLOSE_NO_ACTION\",...}"
+      ],
+      "instructions": [
+        "In the sandbox with the throwaway database, create a dummy organisation and run the PROHIBITED_CATEGORY review so an OPEN escalation exists.",
+        "Open two sessions and load the escalation in both while OPEN, as the route does.",
+        "Call disposition_escalation in session A and commit, then in session B and commit; repeat with A flushed but uncommitted and B's UPDATE issued from a thread.",
+        "Read the escalation back."
+      ],
+      "observed_result": "Both reads returned OPEN; B raised no error in either schedule (in the blocking schedule B waited on A's lock and then committed); the stored disposition was CLOSE_NO_ACTION with note 'B' and actor B, replacing A's REJECT_ONBOARDING."
+    },
+    "remediation": {
+      "strategy": "Lock the escalation row in post_risk_disposition (SELECT ... FOR UPDATE, with PostgreSQL re-checking status) or perform a status-guarded UPDATE ... WHERE status='OPEN' and treat zero rows as RISK_ESCALATION_CLOSED; consider a frozen-column trigger on risk_escalations once DISPOSITIONED; append an audit record for dispositions; add a two-session regression test.",
+      "code_changes": [
+        {
+          "file_name": "apps/api/routes/admin.py",
+          "fixed_code": "escalation = session.scalar(\n    select(RiskEscalation)\n    .where(RiskEscalation.risk_review_id == review.id)\n    .with_for_update()\n)"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Needs two authorised approvers acting on the same escalation inside one short window."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "A closed decision, note and actor attribution are replaced and the first approver is told the decision succeeded; no privilege change, no cross-tenant effect and the replaced actor is itself an authorised approver."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Verifier independently reproduced the overwrite against the real service function and PostgreSQL in two schedules, including true row-lock waiting; the HTTP route was not exercised but it adds no lock or guard."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "risk-review-execute-aborts-leaving-pending-shell-on-snapshot-content",
+    "title": "Risk review aborts after committing a PENDING shell when snapshot text defeats quote validation or date parsing, and retries replay the empty shell",
+    "description": "prepare_review commits a PENDING RiskReview before the model pass. execute_review then raises an unhandled ValueError when a model quote is not a substring of the JSON-escaped, PII-tokenized snapshot text (for example a flagged claim containing a double quote or newline, which json.dumps escapes while the keyword quote cutter does not), and check_domain raises TypeError for a timezone-naive whois.createdAt. Nothing from the deterministic checks, hard stop or escalation is persisted and the route returns an error. Every later request for the same snapshot digest takes the replayed branch and returns the empty PENDING review, and nothing in source retries or retires a PENDING review. Phase 3 verifier reproduced both failure shapes locally with an injected snapshot source: the unmodified PROHIBITED_CATEGORY fixture escalates (15 findings, 1 escalation), while a flagged claim with a double quote or newline, or a naive createdAt, leaves status PENDING with 0 versions, 0 findings and 0 escalations on both the failing call and the replay. An aware offset createdAt, garbage createdAt and an email inside a flagged string did NOT fail, so the hunter's mention of tokenized emails/phones is not reproduced. Exploitability depends on whether the deployed snapshot service reflects merchant-controlled strings; in this repository the only source is the merchant-site service with six code-defined fixtures and a closed site_ref Literal. Overlaps with the naive-createdAt candidate (relaypay/risk_review/checks:naive-whois-created-at-aborts-review), which shares the PENDING-shell replay half of this root cause.",
+    "claimed_root_cause": "Review identity is the snapshot digest and the PENDING shell is committed before fallible steps; the replay branch treats any existing review as complete; quote validation compares raw-string quotes against json.dumps-escaped text without catching ValueError, and check_domain catches only ValueError around aware-minus-naive subtraction.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 2359,
+        "scope": "post_risk_review",
+        "description": "Operator with workflows:write requests a review for one of six closed siteRef values; the snapshot content comes from the configured RISK_SITE_BASE_URL service."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 127,
+        "scope": "prepare_review",
+        "description": "The PENDING RiskReview shell is committed in its own transaction before provider and validation run; an existing review for the digest returns replayed=True."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 241,
+        "scope": "execute_review",
+        "description": "validate_model_findings raises ValueError outside any handler and before the write transaction."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/risk_review/checks.py",
+        "line": 161,
+        "scope": "check_domain",
+        "description": "Aware now minus a naive parsed createdAt raises TypeError; only ValueError is caught at line 162."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/risk_review/service.py",
+        "line": 223,
+        "scope": "execute_review",
+        "description": "Replay returns the PENDING shell via read_review_payload, so no findings, version, hard stop or escalation is ever written for that digest."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/risk_review/findings.py",
+        "line": 77,
+        "description": "Quote substring test is against redacted_snapshot_text, which is the json.dumps-escaped text (findings.py:56-64)."
+      },
+      {
+        "file": "packages/relaypay/risk_review/findings.py",
+        "line": 124,
+        "description": "deterministic_findings cuts quotes from decoded strings, so characters JSON escapes (quote, newline) never match."
+      },
+      {
+        "file": "apps/merchant_site/main.py",
+        "line": 28,
+        "description": "The only in-repo snapshot source returns six code-defined fixtures, none of which trigger the failure; site_ref is a closed Literal."
+      },
+      {
+        "file": "agents/p3-v05/artifacts/evidence/stuck-pending.txt",
+        "line": 1,
+        "description": "Phase 3 reproduction: control escalates; quote-char, newline and naive createdAt variants raise and the retry returns PENDING with zero versions/findings/escalations; aware-offset, garbage and email variants do not fail."
+      }
+    ],
+    "blockers": [
+      "In this repository site_ref is a closed Literal and the merchant-site service returns only code-defined fixtures, so no lower-trust text reaches the snapshot; whether a deployed snapshot service reflects merchant-controlled strings (claims, policies, catalogue titles, WHOIS createdAt) is not source-visible.",
+      "No operator workflow exists in source to retire or re-run a PENDING review, and no worker consumes PENDING reviews; whether deployment procedures or alerts cover stuck reviews is not source-visible.",
+      "The HTTP route and a real (non-fake) findings provider were not exercised; the quote-mismatch trigger depends on how the deployed provider cuts quotes."
+    ],
+    "validation_plan": {
+      "local": "In a throwaway database with a dummy organisation and environment, inject a snapshot source returning the PROHIBITED_CATEGORY fixture (apps/merchant_site) with one string field edited per case: (a) a flagged keyword such as 'replica' within 40 characters of a double-quote character, (b) the same with a newline character, (c) whois.createdAt '2014-03-02'. For each case call prepare_review then execute_review (deterministic findings provider, now=datetime.now(UTC)) and confirm ValueError (a, b) or TypeError (c) and a stored review in PENDING with zero versions, findings and escalations; repeat both calls for the same snapshot and confirm the replay returns PENDING unchanged. The unmodified fixture is the control and must end ESCALATED. Then confirm a fix (catch and persist the deterministic results, normalise naive timestamps to UTC, compare quotes against the unescaped text, or re-execute reviews still PENDING) turns the three cases into ESCALATED. The Phase 3 harness agents/p3-v05/scratch/stuck.py shows one working shape of this check.",
+      "deployment": "Owner confirms what service feeds RISK_SITE_BASE_URL in each environment, whether merchant-controlled strings and WHOIS timestamps are forwarded unchanged, which timestamp formats it can emit, how an operator recovers a stuck PENDING review, and whether PENDING reviews older than a few minutes are alerted on."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "simulators/no-request-body-cap-provider-bank-commerce-recovery-site",
+    "title": "Provider, bank, commerce, recovery-network and merchant-site simulators read request bodies with no cap before authentication",
+    "description": "install_request_body_limit is called only from apps/api/main.py:134, apps/receiver/main.py:32 and apps/dispute_network/main.py:18. The provider, bank, commerce, communication_network and merchant_site apps are plain FastAPI, and their control and effect handlers authenticate (or accept unauthenticated effects) inside the handler after FastAPI has read and parsed the whole body. The verifier confirmed in the sandbox that the recovery-network app has no middleware and parses a 3 MiB message body (422) where a capped reference app returns 413; the hunter's recorded run showed a 24 MiB body fully read by commerce before a 401. docs/limitations.md already states that these services have no cap in this checkout. A shared-availability effect was not demonstrated (memory exhaustion was not exercised, by rule). Reachability is a deployment fact: compose.yaml publishes 8001-8007 on all interfaces, while compose.production.yaml resets the simulator ports and keeps them off the ingress network. This is hardening of test doubles unless a lower-trust principal can reach the ports.",
+    "claimed_root_cause": "The ASGI body-limit middleware was never installed on the provider, bank, commerce, communication_network and merchant_site apps, and their authentication runs after body parsing.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/commerce/main.py",
+        "line": 106,
+        "scope": "post_event",
+        "description": "POST /v1/events/{event_id} declares payload: dict[str, object]; FastAPI reads and parses the whole body before authenticate() runs."
+      },
+      {
+        "kind": "propagation",
+        "file": "apps/provider/main.py",
+        "line": 164,
+        "scope": "mutate",
+        "description": "POST /v1/effects on the shared provider is unauthenticated and parsed into EffectRequest after the whole body is buffered."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/body_limit.py",
+        "line": 122,
+        "scope": "install_request_body_limit",
+        "description": "The cap exists but is installed only on the API, receiver and dispute network."
+      },
+      {
+        "kind": "sink",
+        "file": "compose.yaml",
+        "line": 173,
+        "scope": "provider service",
+        "description": "uvicorn runs the provider with no body limit in a 512M, 1 CPU container published on 8001 in the base file."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "agents/p3-v07/artifacts/evidence/c2-simulator-body-cap.txt",
+        "line": 1,
+        "description": "Verifier sandbox run: recovery-network app has no user middleware and answers a 3 MiB body with 422 after parsing; a capped reference app answers 413."
+      },
+      {
+        "file": "docs/limitations.md",
+        "line": 111,
+        "description": "Documents that provider, bank, commerce, recovery-network and merchant-site have no body cap in this checkout."
+      },
+      {
+        "file": "compose.production.yaml",
+        "line": 52,
+        "description": "Production overlay resets simulator ports and attaches only api, receiver and console to ingress."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 177,
+        "description": "Base compose publishes 8001 (and 8003-8007) on all interfaces with dev default secrets."
+      }
+    ],
+    "blockers": [
+      "The effective deployment (which compose files are used, host firewall, network attachment) is not source-visible, so reachability of the simulator ports by a lower-trust principal is unknown.",
+      "Memory behaviour and recovery on a very large body (OOM kill, restart impact on the payment path) was not and may not be exercised; only the absence of a cap and full read of multi-MiB bodies were shown."
+    ],
+    "validation_plan": {
+      "local": "In the sandbox, install the cap on a copy of each simulator create_app with a 3 MiB body and assert 413; keep bodies small and do not push toward memory exhaustion.",
+      "deployment": "Owner checks the rendered compose configuration for each deployed environment (docker compose -f compose.yaml -f compose.production.yaml config) to confirm provider, bank, commerce, recovery-network and merchant-site publish no ports and share no network with untrusted workloads, and that base compose.yaml is never used on a reachable host."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "subscriptions/recurring-attempt-provider-attempt-id-global-key-poisons-recovery-batch",
+    "title": "Tenant-supplied providerAttemptId can collide with a server-generated retry key and permanently fail the shared recovery batch",
+    "description": "recurring_payment_attempts.provider_attempt_id is globally unique. The admin failure-intake route lets an operator choose any providerAttemptId of 1-128 characters, and the recovery executor later stores the server-generated key recovery:<case public id>:action:<n> in the same column. An operator who plants an attempt whose id equals the stable key of one of their own scheduled PAYMENT_RETRY actions makes that action's execute transaction fail with an unhandled IntegrityError. run_recovery_action_batch catches only RelayPayError, so the shared worker batch aborts every tick at that head-of-line action and every later-due action of every tenant is starved until the poisoned case expires or is terminated. Re-verified locally: IntegrityError on three consecutive ticks, the victim's retry stayed SCHEDULED, and a control run without the planted attempt executed and recovered the victim's case.",
+    "root_cause": "One unique column mixes a caller-chosen namespace with a server-generated key namespace and has no tenant scope. execute_payment_action inserts the attempt without handling the conflict, and run_recovery_action_batch has no per-action failure isolation: only RelayPayError is skipped, the failed action stays EXECUTING and stays first in the ordered candidate query.",
+    "intended_behavior": "A tenant's input must not be able to make a server-owned write fail, and one tenant's failing action must not block the shared recovery queue. Provider attempt ids should be namespaced by organisation and environment, and a failing action should be quarantined or skipped for the rest of the batch.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "apps/api/routes/admin.py",
+        "line": 1690,
+        "scope": "post_recurring_failure",
+        "description": "Operator session with workflows:write posts providerAttemptId (RecurringFailureCreate, admin.py:269-274: min 1, max 128, no format or prefix check) and a TRANSPORT_UNKNOWN outcome, which opens no case."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/intake.py",
+        "line": 178,
+        "scope": "consume_recurring_payment_failed",
+        "description": "Passes the caller-supplied provider_attempt_id to record_payment_attempt after scope and invoice lookups."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/service.py",
+        "line": 191,
+        "scope": "record_payment_attempt",
+        "description": "Looks the id up table-wide, finds none, and inserts a RecurringPaymentAttempt with the attacker's chosen provider_attempt_id."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/models.py",
+        "line": 88,
+        "scope": "RecurringPaymentAttempt",
+        "description": "UniqueConstraint on provider_attempt_id alone, with no organisation or environment column."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/service.py",
+        "line": 319,
+        "scope": "open_recovery_case",
+        "description": "Server-generated stable_key recovery:<case public id>:action:<sequence>; the case id is returned by the tenant's recovery-case list and the sequence is deterministic."
+      },
+      {
+        "kind": "propagation",
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 347,
+        "scope": "execute_payment_action",
+        "description": "Inserts RecurringPaymentAttempt(provider_attempt_id=prepared.stable_key) with no conflict handling, so the commit raises IntegrityError and rolls back, leaving the action EXECUTING."
+      },
+      {
+        "kind": "sink",
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 429,
+        "scope": "run_recovery_action_batch",
+        "description": "Catches only RelayPayError; the IntegrityError aborts the batch and the same earliest due action (EXECUTING included, ordered by scheduled_for across all tenants) is selected again on the next tick."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "packages/relaypay/subscriptions/models.py",
+        "line": 88,
+        "description": "Table-wide unique constraint on provider_attempt_id."
+      },
+      {
+        "file": "packages/relaypay/subscriptions/execution.py",
+        "line": 392,
+        "description": "Candidate query spans all tenants, includes EXECUTING and AMBIGUOUS actions, orders by scheduled_for and takes one row."
+      },
+      {
+        "file": "apps/worker/poller.py",
+        "line": 184,
+        "description": "Task exceptions are logged and the task reruns on its 1 s schedule with no quarantine or backoff."
+      },
+      {
+        "file": "apps/api/routes/admin.py",
+        "line": 1753,
+        "description": "get_recovery_cases lists the tenant's own case ids, so the stable key can be constructed."
+      },
+      {
+        "file": "agents/p3-v04/artifacts/evidence/check-poison.txt",
+        "line": 1,
+        "description": "Independent local run: planted attempt accepted with no case; three consecutive ticks aborted with IntegrityError; attacker retry stayed EXECUTING and the victim's retry and case stayed SCHEDULED."
+      },
+      {
+        "file": "agents/p3-v04/artifacts/evidence/check-control.txt",
+        "line": 1,
+        "description": "Control run without the planted attempt: both retries executed and the victim case reached RECOVERED."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Authenticated, CSRF-valid operator session in any tenant; no cross-tenant identifier is needed."
+      },
+      {
+        "kind": "authorization_role",
+        "description": "workflows:write, held by ORGANISATION_ADMIN and OPERATIONS_ANALYST."
+      },
+      {
+        "kind": "data_state",
+        "description": "The attacker owns a subscription with a case holding a SCHEDULED PAYMENT_RETRY action (retryable code such as INSUFFICIENT_FUNDS) and a second invoice to post the colliding TRANSPORT_UNKNOWN event."
+      },
+      {
+        "kind": "timing_dependency",
+        "description": "Takes effect once the planted action is due (first retry 24 h after case start) and lasts until the case expires (at most 14 days) or is terminated. Victim actions scheduled earlier than the head action still run."
+      },
+      {
+        "kind": "environmental_dependency",
+        "description": "The shared worker runs run_recovery_action_batch against one database, as poller.py does."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Operator of tenant A with workflows:write; victims are any tenants whose recovery actions are due after the attacker's planted action.",
+      "payloads": [
+        "POST .../subscription-invoices/{invoice1}/failures providerAttemptId='prov-1' providerCode='INSUFFICIENT_FUNDS' outcome='VERIFIED_FAILED' -> case rcy_X with PAYMENT_RETRY at sequence 2",
+        "POST .../subscription-invoices/{invoice2}/failures providerAttemptId='recovery:rcy_X:action:2' providerCode='TRANSPORT_UNKNOWN' outcome='TRANSPORT_UNKNOWN' -> 202 LOOKUP_REQUIRED"
+      ],
+      "instructions": [
+        "In the sandbox against the throwaway database, create attacker and victim tenants, each with a case, using service functions directly.",
+        "For the attack run, post a TRANSPORT_UNKNOWN event on a second attacker invoice whose providerAttemptId equals the attacker action's stable key.",
+        "Call run_recovery_action_batch three times with now two days after case start and print action statuses; repeat without the planted attempt as control."
+      ],
+      "observed_result": "Planted attempt accepted. Ticks 1-3 each aborted with sqlalchemy.exc.IntegrityError, the attacker retry stayed EXECUTING and the victim's PAYMENT_RETRY and case stayed SCHEDULED. Control: both retries EXECUTED and the victim case became RECOVERED. Output: agents/p3-v04/artifacts/evidence/check-poison.txt and agents/p3-v04/artifacts/evidence/check-control.txt"
+    },
+    "remediation": {
+      "strategy": "Namespace the key and isolate per-action failures: make uniqueness (organisation_id, environment_id, provider_attempt_id) through a migration, reserve the recovery: prefix so caller input cannot occupy it, and make run_recovery_action_batch catch every exception per action, record a backoff or quarantine state and exclude that action for the rest of the batch. Regression tests: a colliding providerAttemptId is rejected with 409 or 422, and a poisoned head action does not stop another tenant's later action.",
+      "code_changes": [
+        {
+          "file_name": "packages/relaypay/subscriptions/models.py",
+          "fixed_code": "UniqueConstraint(\"organisation_id\", \"environment_id\", \"provider_attempt_id\"),  # replaces UniqueConstraint(\"provider_attempt_id\") via a new migration"
+        },
+        {
+          "file_name": "packages/relaypay/subscriptions/execution.py",
+          "fixed_code": "except Exception:\n    logger.exception(\"recovery_action_failed\", extra={\"action\": public_id})\n    quarantine_action(factory, public_id, now=timestamp)  # sets backoff and excludes it from this batch\n    processed += 1\n    continue"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Needs an authenticated operator with workflows:write in some tenant, but only two ordinary admin calls and no victim identifier."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Stops automated recovery retries and messages scheduled after the poisoned action for all tenants for up to the 14-day case window and can be repeated with new cases. Data is synthetic, there is no disclosure and no money moves."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Complete source trace plus an independent local run on dummy tenants with a control; the recovery network is the in-process deterministic class that the HTTP simulator wraps."
+    }
+  }
+]

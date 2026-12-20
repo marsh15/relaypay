@@ -21,6 +21,7 @@ Both algorithms classify identically for the shared types, which a differential 
 
 import csv
 import hashlib
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -828,18 +829,27 @@ def complete_chunked_reconciliation(
     lease_seconds: int = 30,
     stop_after_chunks: int | None = None,
     yield_after_chunks: int | None = None,
+    deadline: float | None = None,
 ) -> bool:
     """Run (or resume) an algorithm-2 run. Returns False if the lease was lost.
 
     ``stop_after_chunks`` exists so a test can stop a run part-way and prove it resumes; it
     leaves the run RUNNING with its lease intact, exactly as a crashed worker would.
 
-    ``yield_after_chunks`` bounds the work done for one claim: once that many chunks are done
-    and more remain, the run stays RUNNING at its saved progress and its lease is released so
-    the next claim resumes it at once. A run that fits in one chunk still finishes in one claim.
-    The worker uses it so one large import cannot hold a poller tick for its whole length while
-    recovery, payouts and deliveries wait.
+    ``yield_after_chunks`` and ``deadline`` (a ``time.monotonic()`` value) bound the work done
+    for one claim. Once that many chunks are done, or the deadline has passed after at least one
+    chunk, and more work remains, the run stays RUNNING at its saved progress and its lease is
+    released so the next claim resumes it at once. A run that fits in one chunk still finishes
+    in one claim. The worker uses small chunks and a deadline so one large import cannot hold a
+    poller tick for its whole length while recovery, payouts and deliveries wait. Returns True
+    both when the run completes and when it yields.
     """
+
+    def should_yield(done: int) -> bool:
+        if yield_after_chunks is not None and done >= yield_after_chunks:
+            return True
+        return deadline is not None and done > 0 and time.monotonic() >= deadline
+
     with factory() as session, session.begin():
         run = _lock_run(session, run_id, lease_token)
         if run is None:
@@ -860,7 +870,7 @@ def complete_chunked_reconciliation(
                 return False
             if run.progress_ordinal >= total_items:
                 break
-            if yield_after_chunks is not None and chunks >= yield_after_chunks:
+            if should_yield(chunks):
                 # More items remain: progress is saved; expire the lease to hand the run back.
                 run.lease_expires_at = datetime.now(UTC)
                 return True
@@ -899,5 +909,5 @@ def complete_chunked_reconciliation(
         chunks += 1
         if stop_after_chunks is not None and chunks >= stop_after_chunks:
             return True
-        if yield_after_chunks is not None and chunks >= yield_after_chunks:
+        if should_yield(chunks):
             return _release_lease(factory, run_id, lease_token)

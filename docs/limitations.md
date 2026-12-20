@@ -186,3 +186,10 @@
   ([status](security/audits/2026-11-03/NEEDS-VALIDATION.md#status-on-2026-12-13)). The
   audit is not a guarantee of security or proof that a deployment is safe, and it does not cover
   changes made after its snapshot.
+- The 2026-12-19 source audit ([report](security/audits/2026-12-19/REPORT.md)) reviewed commit
+  `b7c8002`. It is a partial pass. Coverage stopped early with five deferred units and no
+  final-clean critic, and two candidates were withdrawn unresolved after the final review. It
+  retained 9 confirmed findings (3 medium, 6 low), all fixed on `main`, 15 needs-validation
+  records and 2 rejected claims across 185 coverage units. The needs-validation records carry no
+  severity ([details](security/audits/2026-12-19/NEEDS-VALIDATION.md)). As with the earlier audit,
+  it is not a guarantee of security and does not cover later changes.

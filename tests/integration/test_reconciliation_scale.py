@@ -50,6 +50,7 @@ from relaypay.reconciliation.service import (
     claim_reconciliation_run,
     import_statement,
     process_reconciliation_claim,
+    run_reconciliation_batch,
 )
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -416,6 +417,57 @@ def test_the_worker_advances_a_large_run_a_chunk_at_a_time_and_hands_it_back(
     assert again is not None
     assert process_reconciliation_claim(factory, again)
 
+    resumed = _outcome(factory, run)
+    assert resumed.matched_items == expected.matched_items
+    assert resumed.types == expected.types
+    with factory() as session, session.begin():
+        done = session.get(ReconciliationRun, run.id)
+        assert done is not None and done.status == "COMPLETED"
+
+
+def test_the_worker_batch_hands_a_run_back_when_its_time_budget_is_spent(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker tick stops matching at its deadline, not at the end of a 50,000-row chunk.
+
+    One 50,000-row chunk alone can take tens of seconds on a small host, so the worker matches
+    in small chunks and yields once its time budget is spent, after at least one chunk.
+    """
+    world, pairs = _world_with_payments(factory, "recon-budget")
+    when = datetime.now(UTC)
+    items = _exception_statement(pairs, when)
+    assert len(items) > 3
+    reference_run = _import_v1(factory, world, _json_bytes(items), when=when)
+    _run(factory, reference_run)
+    expected = _outcome(factory, reference_run)
+    _, run, _ = _import_v2(factory, world, _csv_bytes(items), when=when)
+    # The test database is shared, so the batch may only claim this test's run.
+    from relaypay.reconciliation import service
+
+    real_claim = service.claim_reconciliation_run
+    monkeypatch.setattr(
+        service,
+        "claim_reconciliation_run",
+        lambda f, **kwargs: real_claim(f, run_id=run.id, **kwargs),
+    )
+
+    # A spent budget still advances the claimed run by one chunk, then hands it back.
+    assert run_reconciliation_batch(factory, time_budget_seconds=0, chunk_ordinals=3) == 1
+    with factory() as session, session.begin():
+        paused = session.get(ReconciliationRun, run.id)
+        assert paused is not None
+        assert (paused.status, paused.progress_ordinal) == ("RUNNING", 3)
+        assert paused.lease_expires_at is not None
+        assert paused.lease_expires_at <= datetime.now(UTC)
+
+    # Later ticks resume from the saved progress and reach the same result.
+    for _ in range(len(items) + 2):
+        with factory() as session, session.begin():
+            current = session.get(ReconciliationRun, run.id)
+            assert current is not None
+            if current.status == "COMPLETED":
+                break
+        run_reconciliation_batch(factory, time_budget_seconds=0, chunk_ordinals=3)
     resumed = _outcome(factory, run)
     assert resumed.matched_items == expected.matched_items
     assert resumed.types == expected.types

@@ -1,0 +1,4790 @@
+{
+ "commit": "b7c8002852d8b018f0be15535c94fb03c4397878",
+ "files": [
+  {
+   "path": ".dockerignore",
+   "sha256": "b5db2f101600a1183bb018ef149d95fc7593b864e3e69649610525e390151677",
+   "bytes": 637
+  },
+  {
+   "path": ".env.example",
+   "sha256": "e3d971715e664950efd40883c4795d840368778f7aff29e0aeb3e312404faf20",
+   "bytes": 3327
+  },
+  {
+   "path": ".env.production.example",
+   "sha256": "62ee6d263879e3e5ac41f4c0d4b847ff3825c9adae5dd9e182536b123a0ab9eb",
+   "bytes": 1748
+  },
+  {
+   "path": ".github/workflows/ci.yml",
+   "sha256": "d100eb196e14fbe21d1fa404b68686cf7989c9acdf53d1034f470b319e78be87",
+   "bytes": 12950
+  },
+  {
+   "path": ".gitignore",
+   "sha256": "cf39087ea720b4591408198c9d8b28a03a46c67e6930a9b0147ce923d24f8299",
+   "bytes": 380
+  },
+  {
+   "path": ".python-version",
+   "sha256": "9ea280e4c89d3f302c1e8b3e5e7db91c46bec0fe761356ae90f32aaf0dbe0e8b",
+   "bytes": 6
+  },
+  {
+   "path": "CONTEXT.md",
+   "sha256": "f9e57e491065f63d88ef00e6ceb57eb77120ea6d71df61c25ec67ad317c2299b",
+   "bytes": 7505
+  },
+  {
+   "path": "CONTRIBUTING.md",
+   "sha256": "dccca063caaba57a38feb4e20994017e0ebd20bbe6ec3ca16677ee5dd76d92d8",
+   "bytes": 4608
+  },
+  {
+   "path": "DESIGN.md",
+   "sha256": "fe7a38557497b1dd7ba659e29db6d3c68a9bf079b087b4260169d6a8d8c16a05",
+   "bytes": 4192
+  },
+  {
+   "path": "Dockerfile.console",
+   "sha256": "2b4fa2d5c9a72fb9cb6da934843e5f86f69bf2175feaf175beb6a562e98566c9",
+   "bytes": 802
+  },
+  {
+   "path": "Dockerfile.python",
+   "sha256": "a5b8c6e34524b4c2b995b190f2d65fc4a67f991dd9b4e13e0d57ce99f012a97b",
+   "bytes": 523
+  },
+  {
+   "path": "LICENSE",
+   "sha256": "ea3f7a2d3f90c01742cc5bdb28d8f4085f72793e5407c1ab8296c71db5169f72",
+   "bytes": 1070
+  },
+  {
+   "path": "Makefile",
+   "sha256": "802a6f168f723b15193262a598fd550b2975c741c75a667838e7fb88e89c1215",
+   "bytes": 4117
+  },
+  {
+   "path": "PRODUCT.md",
+   "sha256": "daa95b588ed95b7daecc93e78fa01ac01484a29551797820a41a46832b2495a9",
+   "bytes": 3530
+  },
+  {
+   "path": "PROVENANCE.md",
+   "sha256": "bf56377e601b242b0544bb37b496e9b269d18c5471a9b3916b307d85350fd079",
+   "bytes": 4524
+  },
+  {
+   "path": "README.md",
+   "sha256": "1b871025a4344fafe11ae6fa0e58304aead620647e39e2a16d35d55de42c1ab4",
+   "bytes": 12504
+  },
+  {
+   "path": "apps/__init__.py",
+   "sha256": "0a6c409f9f16d88d53cd2481b44ced4c396d7461d94f08ea560a9df893a64c9c",
+   "bytes": 36
+  },
+  {
+   "path": "apps/api/__init__.py",
+   "sha256": "b2ac5f95a622f4d64ca41d6b320a1fd4260c46de887b79ac6b8fde6423c9551c",
+   "bytes": 36
+  },
+  {
+   "path": "apps/api/asgi.py",
+   "sha256": "cd1c45a2650f3c1af3cf1be9966528678c77a33dc11a1576f9367319ce176580",
+   "bytes": 57
+  },
+  {
+   "path": "apps/api/main.py",
+   "sha256": "7d846d3362a7f4f7a3c157f5d0d87b444a8457ec388dab05811e5ad8b3c6f9b1",
+   "bytes": 19560
+  },
+  {
+   "path": "apps/api/routes/__init__.py",
+   "sha256": "de6132648dcba498abd25f1925aa12cf04fd025f541dffcdb66d232d12b9f6ee",
+   "bytes": 59
+  },
+  {
+   "path": "apps/api/routes/admin.py",
+   "sha256": "331924347f5456f312851aafef58c427fad2ab6b965d54ebf59763524e3d0f1c",
+   "bytes": 101624
+  },
+  {
+   "path": "apps/api/routes/inbound.py",
+   "sha256": "1dea2f99bf3fb377dc318dd0bf160892d9a857a18d86142c3528f878c403c4e6",
+   "bytes": 1426
+  },
+  {
+   "path": "apps/api/routes/inbound_psp.py",
+   "sha256": "41a286534934c8fbb28a9436be08074d233c0cd8dc35e4e5ba51f0746cb0f43c",
+   "bytes": 1294
+  },
+  {
+   "path": "apps/api/routes/payments.py",
+   "sha256": "6acf31cdb23a1b8af203b2377a4a4cb9581e6cb33b1090524e2daf88404f5612",
+   "bytes": 13087
+  },
+  {
+   "path": "apps/api/routes/payments_v2.py",
+   "sha256": "17950ebcf9c7d65338003909c12777abb2f0a9dd93767c0ba3a9f841767d1dcd",
+   "bytes": 5419
+  },
+  {
+   "path": "apps/api/routes/seller_reconciliation.py",
+   "sha256": "cbf962c9f7bdb7b6a77b7e81318f6acee77d80e4b20e99b0c8028c7925e0f618",
+   "bytes": 5389
+  },
+  {
+   "path": "apps/bank/__init__.py",
+   "sha256": "7af9817916e90dc8cb716b13b37085558448452ab047badbcdba4caf91a00fe9",
+   "bytes": 43
+  },
+  {
+   "path": "apps/bank/asgi.py",
+   "sha256": "a5bd2bf1526b8f1879402447833fad35698ce653464bcba94a179a66f65ebe63",
+   "bytes": 58
+  },
+  {
+   "path": "apps/bank/main.py",
+   "sha256": "ce9940f9dd07ed20ec403dc5d5a1755c5a4fbbba47afc05f7b0907529bb70d59",
+   "bytes": 5004
+  },
+  {
+   "path": "apps/commerce/__init__.py",
+   "sha256": "d188912d295cd2c4de7085db71b84ad4414b7279faf266b624698bc55a0a4471",
+   "bytes": 39
+  },
+  {
+   "path": "apps/commerce/asgi.py",
+   "sha256": "101c5368a93dee6271dd96e04c3a94d4841afc03f8f23429176ffde1f6266c3f",
+   "bytes": 62
+  },
+  {
+   "path": "apps/commerce/main.py",
+   "sha256": "f534e158436b57b5c823bacc0fc3a78eec33d83161b67ce528d041749df47642",
+   "bytes": 4626
+  },
+  {
+   "path": "apps/communication_network/__init__.py",
+   "sha256": "2eee7fd989d1d2f132099137da9698dabf1508c00f90f62e94f0968d71b457d1",
+   "bytes": 61
+  },
+  {
+   "path": "apps/communication_network/asgi.py",
+   "sha256": "917046593c9b4efc9622b6ab5c24eb1e6007527f7c29a2be60182846fd19e6ec",
+   "bytes": 75
+  },
+  {
+   "path": "apps/communication_network/main.py",
+   "sha256": "1139e504e279ac6133a0d41fa875bf27fd8e6e6d2484b6550a9964e879ae6ec8",
+   "bytes": 3064
+  },
+  {
+   "path": "apps/console/.npmrc",
+   "sha256": "b962362ebe7560b534e834c2ede51186c2e3fceb94e12cc434a11180f22391f2",
+   "bytes": 20
+  },
+  {
+   "path": "apps/console/AGENTS.md",
+   "sha256": "063098f6cb31bb44c6f8fbea25b3876de7ee1e5f7d00a50dbab506f6415eb7f0",
+   "bytes": 679
+  },
+  {
+   "path": "apps/console/app/agents/[runId]/page.tsx",
+   "sha256": "f74ac07c9e62ad94a0f8055e558ed7734c27f3b259b932874b296977c98beae6",
+   "bytes": 2308
+  },
+  {
+   "path": "apps/console/app/agents/page.tsx",
+   "sha256": "ad097dff57f130bdfe94b29121095dac12ee3b5535b3d8c9af341f3d7f097df2",
+   "bytes": 3478
+  },
+  {
+   "path": "apps/console/app/backend/[...path]/route.ts",
+   "sha256": "c4a451ddcd64a569fccb9d74b36bfe306324eb4d91dd65521bfd33cc0f7275de",
+   "bytes": 2993
+  },
+  {
+   "path": "apps/console/app/disputes/[caseId]/dispute-actions.tsx",
+   "sha256": "5cc89a2bcde5cd510b92e63d27393e83e771253e934b54b48783cbf219cd6693",
+   "bytes": 3591
+  },
+  {
+   "path": "apps/console/app/disputes/[caseId]/page.tsx",
+   "sha256": "7a926d0bd9f434ff6051423b2d9d3610dae5256507fc2d4a206d2f6877653aae",
+   "bytes": 2810
+  },
+  {
+   "path": "apps/console/app/disputes/page.tsx",
+   "sha256": "e0eae8583f9a3fb1795abf70d8a7a1c2632f6a91dbad231b0ae8cb3cac31aa59",
+   "bytes": 3160
+  },
+  {
+   "path": "apps/console/app/error.tsx",
+   "sha256": "c3f1cd26caaa175f192323444b656c298f028821727522bdea41418db9c92398",
+   "bytes": 482
+  },
+  {
+   "path": "apps/console/app/globals.css",
+   "sha256": "a5cca7b8b128bf4cb36df96bae6c900b691c0d6182dd33f6c6940e98c1b5cf16",
+   "bytes": 36311
+  },
+  {
+   "path": "apps/console/app/icon.svg",
+   "sha256": "11c111b887a1f612d07f0519b209c4c29d544fd7d97de865236ce7715c0960aa",
+   "bytes": 250
+  },
+  {
+   "path": "apps/console/app/lab/page.tsx",
+   "sha256": "8d89c10d14a1e80939b508354fd5f16e5f0e09b1ce431ef03e6a7dc06ff14b22",
+   "bytes": 935
+  },
+  {
+   "path": "apps/console/app/lab/scenario-lab.tsx",
+   "sha256": "6475cab4b5bf1c34f4b24fa73521b2257d82595a070e974b2870dfc955e8462f",
+   "bytes": 6594
+  },
+  {
+   "path": "apps/console/app/layout.tsx",
+   "sha256": "acf0863e6bde800ac3a3d8d20cabbbd8487f65d75bae6d3efc2949ae9b143baf",
+   "bytes": 1013
+  },
+  {
+   "path": "apps/console/app/ledger/[journalId]/loading.tsx",
+   "sha256": "eb6c6303cfeda947b8c5101e5471e146469399a7fcf754c233c90673d7ba75ba",
+   "bytes": 339
+  },
+  {
+   "path": "apps/console/app/ledger/[journalId]/page.tsx",
+   "sha256": "78291fbc037b6f64d58f591e0fed9b96f285e6c6938decc0bc43c1c80bc7c0cc",
+   "bytes": 4620
+  },
+  {
+   "path": "apps/console/app/ledger/loading.tsx",
+   "sha256": "9deec0db5fa0192a264c2bc1db8eb4f844ab951142db84f9d5697c5bf5e2d6b3",
+   "bytes": 330
+  },
+  {
+   "path": "apps/console/app/ledger/page.tsx",
+   "sha256": "9e31f3893384115c2ba6023db9470c3c7e784965b97ae81aac7ca46d38ac4f5e",
+   "bytes": 5564
+  },
+  {
+   "path": "apps/console/app/login/login-form.tsx",
+   "sha256": "b9944fce235c4f9dd67b579841b9b10f7b1132932b3727828c0be9dbc1ee6943",
+   "bytes": 2352
+  },
+  {
+   "path": "apps/console/app/login/page.tsx",
+   "sha256": "97babdc05aa2835a6dc377164600cc959b1125502da4353452470b9b236fe078",
+   "bytes": 1875
+  },
+  {
+   "path": "apps/console/app/not-found.tsx",
+   "sha256": "2e2be0b2c4e5ae7303474ffe8ea0024ee88f19a5d0a390f42463d771e4074da9",
+   "bytes": 373
+  },
+  {
+   "path": "apps/console/app/operations/loading.tsx",
+   "sha256": "c63f0d389f2654a8738e2c54c1c04af2e8622b33d0976e8fd1349e2df6d93081",
+   "bytes": 343
+  },
+  {
+   "path": "apps/console/app/operations/page.tsx",
+   "sha256": "792d1494d1ba5a9fc77163345ac51a88f1da4ca8cf60c7f0fc1649a8de85e545",
+   "bytes": 7261
+  },
+  {
+   "path": "apps/console/app/page.tsx",
+   "sha256": "5a9a228815b9ea210c21ab6c5b59af02f2a3f33ec1b31fce755d12520aba5152",
+   "bytes": 191
+  },
+  {
+   "path": "apps/console/app/payments/[paymentIntentId]/loading.tsx",
+   "sha256": "d9c707c2481297bca84b406994531ba15e6e7412344a82ee8567bb6c9279923c",
+   "bytes": 238
+  },
+  {
+   "path": "apps/console/app/payments/[paymentIntentId]/page.tsx",
+   "sha256": "d3cb4dfed9de8935906d458f66b6556bb62a87d6b239d4792237756d26e09094",
+   "bytes": 3351
+  },
+  {
+   "path": "apps/console/app/payments/loading.tsx",
+   "sha256": "cd1ed1a8ad8c455e1d98d3597f8f8b02df80ffaeabd23b4dd1456f9fad43bd81",
+   "bytes": 318
+  },
+  {
+   "path": "apps/console/app/payments/page.tsx",
+   "sha256": "fdfe43f592cfed11f8705c7d30e92c9e1a21f1fe08b5f259e4a536c061925316",
+   "bytes": 6840
+  },
+  {
+   "path": "apps/console/app/reconcile/page.tsx",
+   "sha256": "ce32de52f860ae39e7b373827f619249062be1d903cb1952761b2dce5b057c08",
+   "bytes": 935
+  },
+  {
+   "path": "apps/console/app/reconcile/reconcile-form.tsx",
+   "sha256": "94876f130cdcd40f7a073b982b952ba679fb09fb8920aa19dbd1b37e5ce9479b",
+   "bytes": 8096
+  },
+  {
+   "path": "apps/console/app/reconcile/reconcile.module.css",
+   "sha256": "7fc7f323ba6097152f1c508648c5ec91a5b638cc0b646b59428c8697cdd499ed",
+   "bytes": 782
+  },
+  {
+   "path": "apps/console/app/recovery/[caseId]/page.tsx",
+   "sha256": "1a6dc2b954508d6b95a56334418e59c7bb2d5ba14fb41726322f2aa5444e1c15",
+   "bytes": 4645
+  },
+  {
+   "path": "apps/console/app/recovery/[caseId]/recovery-actions.tsx",
+   "sha256": "fb4133f033581e6a24c2006740a5f8fb3159fa47d0a90b0dd90ef81175a85b62",
+   "bytes": 3120
+  },
+  {
+   "path": "apps/console/app/recovery/loading.tsx",
+   "sha256": "debec26fa1e0bcb2246ea2ae8354db7bbb62f8df920d8f93a547559ad1fa5a9d",
+   "bytes": 227
+  },
+  {
+   "path": "apps/console/app/recovery/page.tsx",
+   "sha256": "3b70192765d6a3f0b482bcb7c1e669284a208465a137f86be9aa62224c2c1a43",
+   "bytes": 4335
+  },
+  {
+   "path": "apps/console/app/risk/[reviewId]/actions.tsx",
+   "sha256": "cf40c09bb3f3ce6168ff8b10f03ef2d23e7948850b892c13d60f188273bd4e18",
+   "bytes": 3753
+  },
+  {
+   "path": "apps/console/app/risk/[reviewId]/page.tsx",
+   "sha256": "7e490c6ab7a087969ad0ae660fa5cba2a9ef290de72565c306e52ab4a0d0f07c",
+   "bytes": 7050
+  },
+  {
+   "path": "apps/console/app/risk/launcher.tsx",
+   "sha256": "5adeff2206b9bd066e073116a75cd8fc420ed730359fd71662b0831502502c8d",
+   "bytes": 2446
+  },
+  {
+   "path": "apps/console/app/risk/page.tsx",
+   "sha256": "1c153e944c3044d9af8e774727e03f43ed8cab3ff3277e8c742b158ae82284a7",
+   "bytes": 4295
+  },
+  {
+   "path": "apps/console/app/settlement/[questionId]/page.tsx",
+   "sha256": "76b0d1d5c19ff0157c4e01d182b150c3701ed43fa5c7c773e45452198c278ad1",
+   "bytes": 7328
+  },
+  {
+   "path": "apps/console/app/settlement/ask.tsx",
+   "sha256": "3051f26dcdd4cf02060533e10c6d0d203c343ca9297c002abb7f12acfe672c5a",
+   "bytes": 2867
+  },
+  {
+   "path": "apps/console/app/settlement/loading.tsx",
+   "sha256": "c78c674ed3f6dac729d1c6b7bd118dfca96f514474b5bee504f9796ba6ac3a9f",
+   "bytes": 227
+  },
+  {
+   "path": "apps/console/app/settlement/page.tsx",
+   "sha256": "e8cb49f4ef5e5b2ea5a5bc2fd5802eb86e9de3e88ba54fb769cfe2301b68efb7",
+   "bytes": 7904
+  },
+  {
+   "path": "apps/console/components/console-shell.tsx",
+   "sha256": "106792feed11e41cce8190953a9e50accd3d43837c21c62375403bab8c2b284a",
+   "bytes": 1308
+  },
+  {
+   "path": "apps/console/components/evidence/delivery-section.tsx",
+   "sha256": "c9df6e2ae14b10b77343868b11a776dec67e21b6b68a7455ea437241935534ca",
+   "bytes": 2857
+  },
+  {
+   "path": "apps/console/components/evidence/idempotency-section.tsx",
+   "sha256": "a6c0bb7fa9842d77dd35f46bd29c453fbd5433fd6ed5122f60d0a065df9d3d9a",
+   "bytes": 2401
+  },
+  {
+   "path": "apps/console/components/evidence/ledger-section.tsx",
+   "sha256": "cb2050742a1ee3ca9872c6a2969584ae2cdfa0396b230fc4fa1993c2c7072c33",
+   "bytes": 2450
+  },
+  {
+   "path": "apps/console/components/evidence/lifecycle-section.tsx",
+   "sha256": "fe0e9b6074a9ee696612b6890cdf138d8bd4a4eaa07eff93585e8066de1bb5f6",
+   "bytes": 2107
+  },
+  {
+   "path": "apps/console/components/evidence/proof-summary.tsx",
+   "sha256": "03a99034b238f4d3aba017db287041c758f28b20064e8bcf9516db77f1f1eddd",
+   "bytes": 1955
+  },
+  {
+   "path": "apps/console/components/evidence/provider-section.tsx",
+   "sha256": "da0e2373ed68d8954aa63c85aa499882f904dfcbac67b5ece014ae66e12d3737",
+   "bytes": 3670
+  },
+  {
+   "path": "apps/console/components/evidence/replay-delivery-button.tsx",
+   "sha256": "b90fef34c06a849edafef3189851d5145ab5be3cb16cde6faed910f5a919870a",
+   "bytes": 2046
+  },
+  {
+   "path": "apps/console/components/evidence/retry-lookup-button.tsx",
+   "sha256": "10340e3fe05283232546886ccbc338155f3b410e9b923b9cd44d79b688095f73",
+   "bytes": 1798
+  },
+  {
+   "path": "apps/console/components/evidence/safe-json.tsx",
+   "sha256": "f1db703a2f7ba01cbb249fab5f8b4c341ae6820f21dc86c813d938ecb7792fca",
+   "bytes": 931
+  },
+  {
+   "path": "apps/console/components/evidence/shared.tsx",
+   "sha256": "276bbe5666ab6869a9f1558b09a2521ab623d70f5b0bdd592953bdafb606fdeb",
+   "bytes": 2106
+  },
+  {
+   "path": "apps/console/components/logout-button.tsx",
+   "sha256": "c07912010bda936a04dc6893662e66bb37408b0db3fc8a9f34beed0bc8eb9dcc",
+   "bytes": 754
+  },
+  {
+   "path": "apps/console/components/primary-nav.tsx",
+   "sha256": "8cf381f53e7155819a3014153a17c8ef0c8a8560a487f574813aa4f13e022320",
+   "bytes": 2396
+  },
+  {
+   "path": "apps/console/components/record-jump.tsx",
+   "sha256": "277dbd734016196d7b54b2f69aa43ecf89b8a41f453703cda320c6876b7e9505",
+   "bytes": 1652
+  },
+  {
+   "path": "apps/console/e2e/backend-proxy.spec.ts",
+   "sha256": "442c8c9fddfad9ed18436a50163cb338d31145b9de651c3dd9f4b5c78a501453",
+   "bytes": 1380
+  },
+  {
+   "path": "apps/console/e2e/lost-response.spec.ts",
+   "sha256": "5c50bc751867a995b38a8bea76711f10e15d53494643856f37a82a1450076f96",
+   "bytes": 4979
+  },
+  {
+   "path": "apps/console/e2e/payments-ledger.spec.ts",
+   "sha256": "7d79397bfcacc0abeb3a0c1da2e78828d6980b458c47e227ae387d74f21b1eb8",
+   "bytes": 3415
+  },
+  {
+   "path": "apps/console/e2e/reconcile.spec.ts",
+   "sha256": "9d8730e91015db1d9939732ce5f3a66375857cada4a4282b2dfda26882ddeca5",
+   "bytes": 3353
+  },
+  {
+   "path": "apps/console/e2e/risk.spec.ts",
+   "sha256": "083ea11f86ef011aaff762fa8399153a2c1065d7b6d0a545e4fe8ecf52a7d4e5",
+   "bytes": 1789
+  },
+  {
+   "path": "apps/console/e2e/settlement.spec.ts",
+   "sha256": "d1565c26fe7112869fa38c7c757115215d20c862e82e2ef3f2ad8e3b3fa76f3b",
+   "bytes": 2193
+  },
+  {
+   "path": "apps/console/eslint.config.mjs",
+   "sha256": "9acc5633eedefbce18e1818dc2ce8921d34fa1b97b3e184d5dc9d04d84d74aab",
+   "bytes": 346
+  },
+  {
+   "path": "apps/console/lib/bounded-body.ts",
+   "sha256": "55436faf243b945015fc12b3cadce23b4b07ff3bcab5fdd5c07445a742155d3f",
+   "bytes": 1451
+  },
+  {
+   "path": "apps/console/lib/console-redirect.ts",
+   "sha256": "84867ea891c4ccdb7a8f66c06eb62d85bbbd0328064fc49ee7899bab0df679da",
+   "bytes": 1188
+  },
+  {
+   "path": "apps/console/lib/evidence-types.ts",
+   "sha256": "c620ef9ce37da232405f0502afc0e9d587eaef55345f423dee5fe7af13170661",
+   "bytes": 2292
+  },
+  {
+   "path": "apps/console/lib/server-api.ts",
+   "sha256": "a9c87ce779dc70c57b84b12fc59c3bfef59ba252969aab985547a3b833a9d8c4",
+   "bytes": 723
+  },
+  {
+   "path": "apps/console/lib/types.ts",
+   "sha256": "5fc9c550d8b79e81265928faee7eefdd4880bd1297220665a0f1df51d152616f",
+   "bytes": 616
+  },
+  {
+   "path": "apps/console/next-env.d.ts",
+   "sha256": "1862ac4bbbc5192d4bf562161df66ea547ed3e67173100656ab606ae9797db2b",
+   "bytes": 288
+  },
+  {
+   "path": "apps/console/next.config.ts",
+   "sha256": "35565925826d05b925a8cfdf240372f2ca96da444c267283f1f7f0db1ccfeb76",
+   "bytes": 1024
+  },
+  {
+   "path": "apps/console/package-lock.json",
+   "sha256": "f8ce5e381110b14f1aaa434544ff0f2c20a3c837c4a0ef5644d4d994c111cef0",
+   "bytes": 216970
+  },
+  {
+   "path": "apps/console/package.json",
+   "sha256": "e42fb8784125f0a834e7a78c56ca81d91e694171b7e03c1a164669e37fcfe5c4",
+   "bytes": 837
+  },
+  {
+   "path": "apps/console/playwright.config.ts",
+   "sha256": "8871a2906c395dc6316b777aa446ec8c4bcffd420dc51957f19476a4b046f630",
+   "bytes": 518
+  },
+  {
+   "path": "apps/console/playwright.video.config.ts",
+   "sha256": "ee5b32b77f40db6e8264516a435b5c09af676035451c67c71693e0fa63ffe7a4",
+   "bytes": 583
+  },
+  {
+   "path": "apps/console/scripts/render-release-assets.mjs",
+   "sha256": "487b461fa9fda80a6d1190ce4ab8cf2735c33434157aff9dee52fec3b7f1c003",
+   "bytes": 3134
+  },
+  {
+   "path": "apps/console/tsconfig.json",
+   "sha256": "fc03f713da39db06cbed0b234babdb94547eea9eda6b65ea6ad87cb73e8ef2f8",
+   "bytes": 699
+  },
+  {
+   "path": "apps/dispute_network/__init__.py",
+   "sha256": "97d694c9943824a159fc4db6507c138f9a16d56a763931da7b263f47481a0277",
+   "bytes": 50
+  },
+  {
+   "path": "apps/dispute_network/asgi.py",
+   "sha256": "bd04a1ad6383aea5dfe46b50504dff00ca6c17a2eaf1d50570f6afec50a38b0b",
+   "bytes": 69
+  },
+  {
+   "path": "apps/dispute_network/main.py",
+   "sha256": "b75d1c5ddcbf2e530c054a9ad0c64edef5ba8f6574ac22838743ede0015d7ff9",
+   "bytes": 1708
+  },
+  {
+   "path": "apps/edge/.npmrc",
+   "sha256": "b962362ebe7560b534e834c2ede51186c2e3fceb94e12cc434a11180f22391f2",
+   "bytes": 20
+  },
+  {
+   "path": "apps/edge/eslint.config.js",
+   "sha256": "dbd67b3a8dc6124655c26aff2b7d790bec7325fb1aeede49c5b83b63b33b8b22",
+   "bytes": 339
+  },
+  {
+   "path": "apps/edge/package-lock.json",
+   "sha256": "7ab32d4b31acfe4d2d9003e5052de33d55d7649e9a406ca8ab39381bfdbfa9f8",
+   "bytes": 140952
+  },
+  {
+   "path": "apps/edge/package.json",
+   "sha256": "1b0a351089237e68e59c56f8789abb2a18fa9aa21501ea8e09984eaa1557dffb",
+   "bytes": 791
+  },
+  {
+   "path": "apps/edge/src/bounded-body.ts",
+   "sha256": "4a132b4197897e52d365f9b86d629f8124fd98be083f6136647e84ba3b6432d2",
+   "bytes": 1449
+  },
+  {
+   "path": "apps/edge/src/index.ts",
+   "sha256": "058f48a682ad8aa004ad2a32fc37aff868ebffe4c3169ca64cb1e18249ddfc32",
+   "bytes": 11083
+  },
+  {
+   "path": "apps/edge/test/bounded-body.test.ts",
+   "sha256": "042b74f7e5be51d5d689cf4fb8d80af981894f85bc598fab9ec0da3e75724369",
+   "bytes": 2700
+  },
+  {
+   "path": "apps/edge/test/edge.test.ts",
+   "sha256": "32c5599c331467b14f4830854c78fd6bb79de66d3f512054eaf1ce5a912498b0",
+   "bytes": 8257
+  },
+  {
+   "path": "apps/edge/tsconfig.json",
+   "sha256": "7383ec7070e6258fd5370ea59aa2cfa3446bd518ebd0325adfbb69b36bed20dc",
+   "bytes": 370
+  },
+  {
+   "path": "apps/edge/wrangler.jsonc",
+   "sha256": "b700630c51ebaac56045c69c6d0368a99827cdc78f9d6a1b2a364dca5a0674e1",
+   "bytes": 958
+  },
+  {
+   "path": "apps/merchant_site/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": "apps/merchant_site/asgi.py",
+   "sha256": "cbe153887139b591de8c659865dc9ed8d8a53157443e91e30156120084efa83f",
+   "bytes": 65
+  },
+  {
+   "path": "apps/merchant_site/main.py",
+   "sha256": "215ccfabe9cfdadf0512bfd6039fc0bd7a82630d8dc28e0666c82995badc58c2",
+   "bytes": 6063
+  },
+  {
+   "path": "apps/provider/__init__.py",
+   "sha256": "d6bf114c43af96aac49d0942f4712641ce62eca768136085b18b4a3c4a4e1d6d",
+   "bytes": 52
+  },
+  {
+   "path": "apps/provider/asgi.py",
+   "sha256": "c898339dc664957bbd1471a0dfc78312bb2af78f70b57efcf770ce25126cb42d",
+   "bytes": 62
+  },
+  {
+   "path": "apps/provider/main.py",
+   "sha256": "3ae4d21823c13003fd6ec3ecaa3478201b1187c7fd6ec23a89848150147c46a5",
+   "bytes": 13492
+  },
+  {
+   "path": "apps/receiver/__init__.py",
+   "sha256": "718a5bda57367d266057abb7735ce3b8cb3f61af06c5993792c65c4710b80e3c",
+   "bytes": 53
+  },
+  {
+   "path": "apps/receiver/asgi.py",
+   "sha256": "56e76fc4da568baf1b6c47ea3902709c27021bb2ef3a12dcc0c27250822da1be",
+   "bytes": 62
+  },
+  {
+   "path": "apps/receiver/main.py",
+   "sha256": "5dd93b742de89696d75892f2449db6aa32278a6a68fcd2c3222f38f8656a2843",
+   "bytes": 3274
+  },
+  {
+   "path": "apps/worker/__init__.py",
+   "sha256": "4523f15e92ffbc81a458153ad525b59244dd650132faf8c615ea2a2b2d08efa3",
+   "bytes": 63
+  },
+  {
+   "path": "apps/worker/poller.py",
+   "sha256": "067f1397a6aed072e51aa6359947cf680722e17dae8fe3f5f1863fd351afabe2",
+   "bytes": 12053
+  },
+  {
+   "path": "compose.chaos.yaml",
+   "sha256": "f1f74f4b4d4ebddc392ab1ea7ece1c2156ebec675fea52b669b6b5bae31e7e20",
+   "bytes": 1388
+  },
+  {
+   "path": "compose.load.yaml",
+   "sha256": "3066fa9d62f956451cbc3e672c754a84bdea4745bafa9cdd2971df41f2abcf96",
+   "bytes": 719
+  },
+  {
+   "path": "compose.production.yaml",
+   "sha256": "46a0eec04bf402a5d99c87a81299fe0ba7497a7ced56f2286479286c2a89ce23",
+   "bytes": 4491
+  },
+  {
+   "path": "compose.proof.yaml",
+   "sha256": "2969d29e4b31651386c048134b7481ee569f3d731cd035f72d60b8711a235a46",
+   "bytes": 786
+  },
+  {
+   "path": "compose.yaml",
+   "sha256": "3dc5e6f05d534f639864eafebfec826e3f830d8a98e055516eb58e5031b4d385",
+   "bytes": 14481
+  },
+  {
+   "path": "contracts/fixtures/invalid-cursor-error.json",
+   "sha256": "2163aabc43783e20107a188a654614cd5d514e1af92cc7fdc85130da99373abc",
+   "bytes": 157
+  },
+  {
+   "path": "contracts/fixtures/payment-intent-page.json",
+   "sha256": "a7340eb155ee2e6563b5ab70a7f3a620e5f444473192574e9dfd9aacc2102de8",
+   "bytes": 344
+  },
+  {
+   "path": "contracts/openapi/api-v1-v0.6.0.json",
+   "sha256": "98274d65a985bed1316e3bfd76b705186909da826ac4d51ac698c6ee819d3fd6",
+   "bytes": 234552
+  },
+  {
+   "path": "contracts/openapi/v0.7.0.json",
+   "sha256": "ada288937b80ad5d2b4ab7b31ef3a4c5ff3fe00b11f653d19cd68b17a0333109",
+   "bytes": 123022
+  },
+  {
+   "path": "contracts/openapi/v0.8.0.json",
+   "sha256": "f845ab43d9e2258bb07e2c31c477ed62f8b646d4ef03957846a73226ed9e27eb",
+   "bytes": 123022
+  },
+  {
+   "path": "contracts/openapi/v0.9.0.json",
+   "sha256": "026e480076c51b30cb888872ccff22245ddc8c20f8d4b122297ac25be12f4572",
+   "bytes": 221319
+  },
+  {
+   "path": "contracts/openapi/v2.0.0.json",
+   "sha256": "0ebbe6960ca3f464a1a1fc652e15561e5a5bb1be6f63bb1b372f0abd94f23b4c",
+   "bytes": 236882
+  },
+  {
+   "path": "docs/README.md",
+   "sha256": "682573b3377ede3b41a8512195d42c258a88e7e2363c323adf0449dca5dc4085",
+   "bytes": 3316
+  },
+  {
+   "path": "docs/adr/001-route-aware-idempotency.md",
+   "sha256": "440502830b20727e1f4a8a73991c3e5b15b4d5dd3c09530b72eda7558557f0a5",
+   "bytes": 654
+  },
+  {
+   "path": "docs/adr/002-status-only-recovery.md",
+   "sha256": "6b06c75b3425cac4c30ca0c1be4fb3b9bc7f46dc9d21ea51ceecadbcbb57a160",
+   "bytes": 1043
+  },
+  {
+   "path": "docs/adr/003-transactional-events.md",
+   "sha256": "c3c8b40b70f9e30c424f1e4369a582a7d53d6e2400c955627020e71efecd06c6",
+   "bytes": 614
+  },
+  {
+   "path": "docs/adr/004-immutable-ledger.md",
+   "sha256": "24ed5cec172fd9ee0f3a7d1486631ad458d71ce1753a8284405927041be204e7",
+   "bytes": 878
+  },
+  {
+   "path": "docs/adr/005-postgresql-authoritative-agent-runtime.md",
+   "sha256": "f42fcdbf6ea16a416c15f59e4d1d12c49513e9fd1c308ad76685ba3afc832c21",
+   "bytes": 2009
+  },
+  {
+   "path": "docs/adr/006-immutable-dispute-packages.md",
+   "sha256": "9599388817a946d4e42b483d2d9b8c165efd20cdf2c69e16258ac1b4a37c16b0",
+   "bytes": 940
+  },
+  {
+   "path": "docs/adr/007-terminal-subscription-recovery.md",
+   "sha256": "1f213c1c32443f3a2669a01b9455e27f7c01181346cab0e727e00cf2e16fe357",
+   "bytes": 629
+  },
+  {
+   "path": "docs/adr/008-deterministic-settlement-intelligence.md",
+   "sha256": "bb96f099917eb24486b952e82e1ecaf869817344d49c57f0f02ed51f1ad25278",
+   "bytes": 1209
+  },
+  {
+   "path": "docs/adr/009-deterministic-merchant-risk-review.md",
+   "sha256": "b36c8d7358cddbca3542af7461d7d2dd556b8fc5a77dd22c051633f0ea8fa8d5",
+   "bytes": 2001
+  },
+  {
+   "path": "docs/adr/010-integrated-platform-analytics.md",
+   "sha256": "2ad41ac61d483dd7a50fda6d248344d3e1bdfd8570558c0ed5ea0cac3c3d1fdf",
+   "bytes": 2021
+  },
+  {
+   "path": "docs/adr/011-signed-not-found-is-proof-of-absence.md",
+   "sha256": "e7e56a0a9eaa09b2a77cf1a2cb66685a2fc5b95c6c0d9d9b24c57a69e1572f07",
+   "bytes": 2963
+  },
+  {
+   "path": "docs/adr/012-webhooks-are-evidence-not-a-money-path.md",
+   "sha256": "43f190be9bd5a8dd13c8c3b18685552973d114d0ed89ce8bddff57a48089aa87",
+   "bytes": 4122
+  },
+  {
+   "path": "docs/adr/013-per-key-gcra-in-postgres.md",
+   "sha256": "d2760984fb2e0391a91500ea2a10d2a85ad156585588385762fdeaeef29c2e9c",
+   "bytes": 2755
+  },
+  {
+   "path": "docs/adr/014-trigger-maintained-account-balances.md",
+   "sha256": "2b3fdb262e05649ae33c9c8231aa3e1c18f59ce381a384d7883aef5cc12ce613",
+   "bytes": 8560
+  },
+  {
+   "path": "docs/adr/README.md",
+   "sha256": "ed5ef8d8a947316889e5bb0d93d090154e7fa28b0de434d1afe97344bf1c5a3b",
+   "bytes": 1508
+  },
+  {
+   "path": "docs/api/error-catalog.md",
+   "sha256": "d33626cf1224a80c7554a273557ff32a13a25e7b2d456d7da5f57a04a459ea69",
+   "bytes": 10149
+  },
+  {
+   "path": "docs/api/python-sdk.md",
+   "sha256": "d6c2c2b59c6aa14bddf321f5249ae622a3f527723149d55d143b3c9822d5a7a6",
+   "bytes": 3533
+  },
+  {
+   "path": "docs/api/reference.md",
+   "sha256": "26b592d241f45f178b7cfac61365aa7bb7ed6909d3cecefae9766d7e7ed2bd56",
+   "bytes": 26659
+  },
+  {
+   "path": "docs/architecture.md",
+   "sha256": "8828dceff5b8b7ec3522eb81c1cc43d654f157b142e9ab713a3be11136f15560",
+   "bytes": 11646
+  },
+  {
+   "path": "docs/blog/never-loses-a-paisa.md",
+   "sha256": "1ad7dbe50290aed132b81c0ba4bed15ce5d316506123fcdcc138ee0913dd3e67",
+   "bytes": 3311
+  },
+  {
+   "path": "docs/configuration.md",
+   "sha256": "ad2d00d8228d2fa9a64a38a2ea4dff7ce4997ef4d9c6a82e07226c16a83ecc8a",
+   "bytes": 11461
+  },
+  {
+   "path": "docs/database.md",
+   "sha256": "775fada0ee63b7cd032359851c68f9314fb4605a105d6f79fb94efecff403c67",
+   "bytes": 16521
+  },
+  {
+   "path": "docs/deployment.md",
+   "sha256": "0207c07df6f9d99f958643379719d6599b8b817cfc2cc86af025c084feb6887a",
+   "bytes": 7518
+  },
+  {
+   "path": "docs/design/console.md",
+   "sha256": "8385eb8a7861da0181ed98b8a40d371ac51aeeddba236189b8393de92f2aa2d3",
+   "bytes": 1437
+  },
+  {
+   "path": "docs/diagrams/architecture.excalidraw",
+   "sha256": "f791c778f9655fb9d1102bf2907e1cea701361f2a63f0a22c8892d429fc18119",
+   "bytes": 82022
+  },
+  {
+   "path": "docs/diagrams/architecture.svg",
+   "sha256": "676a9e751887de7701ca7faa136a55ce0085143ec2dfd174614e0889ce11c7ef",
+   "bytes": 18489
+  },
+  {
+   "path": "docs/evidence/2026-10-31/load-machine.json",
+   "sha256": "27ac68921587a37e278aad252b7fea922980b1333fa0c32fcfa74130516f7667",
+   "bytes": 973
+  },
+  {
+   "path": "docs/evidence/2026-10-31/load-summary.json",
+   "sha256": "dcb3b421d3502afa91a373a7170cecbba3750dc0775351f65c10a45256a5f5e2",
+   "bytes": 7134
+  },
+  {
+   "path": "docs/evidence/2026-10-31/reconcile-memory.json",
+   "sha256": "d887df63acaaf4862a578db77ff7369900cf0a929263f9612b81adc9c7616f1e",
+   "bytes": 445
+  },
+  {
+   "path": "docs/evidence/2026-10-31/recovery.json",
+   "sha256": "75f99ade7181e4648d04310efb8f024e808e5114d5902141de3e5c7218bcdfd2",
+   "bytes": 607
+  },
+  {
+   "path": "docs/evidence/2026-10-31/verification.json",
+   "sha256": "7e488623882d40a43388e1470c7aa793538c95de9d11adca5d81f4c25767ee90",
+   "bytes": 2212
+  },
+  {
+   "path": "docs/evidence/2026-10-31.md",
+   "sha256": "78f63c55c3f07780863b8a857169fc54c36799940cae18af68ba42c990ebfa03",
+   "bytes": 8252
+  },
+  {
+   "path": "docs/evidence/2026-12-13/broker-stop-drill.out",
+   "sha256": "2a6dc9d52ef17fd6b79062effe2a60df27541b830fa14df5ca18651f236e9668",
+   "bytes": 641
+  },
+  {
+   "path": "docs/evidence/2026-12-13/broker-stop-drill.sh",
+   "sha256": "a070e03a448ffdca46d0f7d0bb39d34eb34051d159de496e34a88485e7482af3",
+   "bytes": 3093
+  },
+  {
+   "path": "docs/evidence/2026-12-13/compose.ingress-fixture.yaml",
+   "sha256": "e831c8cd901feb4d6e9ef58897adc69cc51981a3781d8540bbb578389bf3575e",
+   "bytes": 751
+  },
+  {
+   "path": "docs/evidence/2026-12-13/ingress-forwarded-header.out",
+   "sha256": "ee2484caf952d403a0680f1b3bfcd39f356ca8138464530de87d466326af24d6",
+   "bytes": 570
+  },
+  {
+   "path": "docs/evidence/2026-12-13/ingress-forwarded-header.sh",
+   "sha256": "f0955bcf3df8c6df8c48c8bee4d1291efe68a09225cbfda2c74b5b14195cbb02",
+   "bytes": 2262
+  },
+  {
+   "path": "docs/evidence/2026-12-13.md",
+   "sha256": "a503f7c93ef9d0840291acf62cf6ac69a27fcf067fbcd0e11be855df3946a88f",
+   "bytes": 4139
+  },
+  {
+   "path": "docs/evidence/assets/console-payment-evidence.png",
+   "sha256": "a611c541eb44178091b20bba1131ca33074f9e8610ae4a8d9bff561569367ca2",
+   "bytes": 170487
+  },
+  {
+   "path": "docs/evidence/assets/console-scenario-lab.png",
+   "sha256": "48a3a2a230f3cad624e4aac0ffa878ce240a67681304de51929ef5f3e1cd528a",
+   "bytes": 146584
+  },
+  {
+   "path": "docs/evidence/assets/relaypay-recovery-2026-10-31.mp4",
+   "sha256": "87982a858eca4c67d1e78d7b2e1347a1198ce8ef112c43daf50bdc673eb80505",
+   "bytes": 176412
+  },
+  {
+   "path": "docs/evidence/assets/relaypay-social-preview.png",
+   "sha256": "4ba229b7417f369e74c4a84b2160cce4b8ae3afa7c5ea38dfbd1200a4f1c530a",
+   "bytes": 123289
+  },
+  {
+   "path": "docs/evidence/v0.10.0.md",
+   "sha256": "e7d23469de9659be6552b6e89ea961735f047d2e7323a0a0068770816f6ab6dc",
+   "bytes": 825
+  },
+  {
+   "path": "docs/evidence/v0.11.0.md",
+   "sha256": "a6625d2f9307c9cd7fe594aa10aefa53797d17d9b339a27747d72e7b55a4d217",
+   "bytes": 1187
+  },
+  {
+   "path": "docs/evidence/v0.12.0.md",
+   "sha256": "4d543d757feebefb0d5f09a443f71131ca7878290ea00a7f704ee7b8e8813585",
+   "bytes": 1724
+  },
+  {
+   "path": "docs/evidence/v0.13.0.md",
+   "sha256": "8f266bb737ce02b5b56bd7a7aa1653eafa53839e9f47a50ce08cb8d99da21fbb",
+   "bytes": 3163
+  },
+  {
+   "path": "docs/evidence/v0.14.0.md",
+   "sha256": "b83de2a99a91c62df8eb12145a0cd5ec9f71bdd586786787beda3e3ee3402f47",
+   "bytes": 3874
+  },
+  {
+   "path": "docs/evidence/v0.15.0.md",
+   "sha256": "90d9182b13d554b50c3328f53536fcf638c658d9601f5179cda61c77efc1938e",
+   "bytes": 3497
+  },
+  {
+   "path": "docs/evidence/v0.8.0.md",
+   "sha256": "2b7574a74d0be96061b1f90122e2c839285e78bca50106bda90d977bafca9ea8",
+   "bytes": 1171
+  },
+  {
+   "path": "docs/evidence/v0.9.0.md",
+   "sha256": "ce7c254d5e40c8ce7655f603c6f3c86a2b427f55c48f06118dd69cf9e013897b",
+   "bytes": 798
+  },
+  {
+   "path": "docs/evidence/v1.0.0.md",
+   "sha256": "9114ae51dc2544ffe73d90f39ded9f15471127b7232c59e34559ab789db60b0c",
+   "bytes": 4314
+  },
+  {
+   "path": "docs/evidence/v1.0.1.md",
+   "sha256": "f0f3d47588140b8aad4a292f7b0f78f112df220383fc790a4e95a20663645f49",
+   "bytes": 3532
+  },
+  {
+   "path": "docs/evidence/v2.0.0/contended-postings-bench.json",
+   "sha256": "26c8d01f736109f0a08d01480058698dd610702fe363e9a9746e4eefe25fe269",
+   "bytes": 7081
+  },
+  {
+   "path": "docs/evidence/v2.0.0/money-path-plans.json",
+   "sha256": "553a85339c66e0f66932ddac5a0b6b4b58d8915aaa20d4b2845a79fd0e2fc58a",
+   "bytes": 22446
+  },
+  {
+   "path": "docs/evidence/v2.0.0/payout-locking-bench.json",
+   "sha256": "f05d10ab9199f95a9575a077b8c937d3a17982e3277bdc7bc76a55195474b62d",
+   "bytes": 7013
+  },
+  {
+   "path": "docs/evidence/v2.0.0/reconcile-in-db.json",
+   "sha256": "b193eab93520aea21f4521d1db60f3b4edb1fef1d3e36be3475f875f4e45ee56",
+   "bytes": 1060
+  },
+  {
+   "path": "docs/evidence/v2.0.0-m18.md",
+   "sha256": "63374b6418aaf817cf69519602c9bb6578b4d1a35b4b0fe2a937641d0bade37f",
+   "bytes": 4317
+  },
+  {
+   "path": "docs/evidence/v2.0.0-m19-plans.md",
+   "sha256": "c3453f818d997a7babedc0301baa2d49d5b24a74bcfbbf2ae9e576f3a0b9a86e",
+   "bytes": 5201
+  },
+  {
+   "path": "docs/history/README.md",
+   "sha256": "118d51b76a5ea8ba5d5efd37967e97b06353c30a9abefbf505e7adc2e0d56be2",
+   "bytes": 418
+  },
+  {
+   "path": "docs/history/handoff/codex-handoff-prompt.md",
+   "sha256": "1c7a34322d87010bf41ac075725eb05e7ff2ea33e909aaee906a3837c8930099",
+   "bytes": 25824
+  },
+  {
+   "path": "docs/history/handoff/codex-report.md",
+   "sha256": "12810158139ef360887fbfb8d1628fb2bdd754afb657fb1a1259d553919f86c0",
+   "bytes": 19806
+  },
+  {
+   "path": "docs/history/phase-2/implementation-roadmap.md",
+   "sha256": "c7cb886e17a34223005af9d425ef121c4f184e5c4147859c454aed956d661f88",
+   "bytes": 3163
+  },
+  {
+   "path": "docs/history/phase-2/product-contract.md",
+   "sha256": "669b6779a401ea65361ab7efd63f34e8d736865a1714c6537d58d4f9344c03f8",
+   "bytes": 4052
+  },
+  {
+   "path": "docs/history/plans/v2.0-never-loses-a-paisa.md",
+   "sha256": "a7468f2ad229bed969a0e009572b503f6f9a3d18cf1acb5c8f48112475ae9057",
+   "bytes": 30124
+  },
+  {
+   "path": "docs/history/test-evidence-v0.md",
+   "sha256": "b7de01e5c442bb8615af5df1b10ec4da354017fd77b73bf9cff8e62152b21184",
+   "bytes": 26707
+  },
+  {
+   "path": "docs/history/vibe-coding/01-prd.md",
+   "sha256": "1046ea3c01c0ec83b237cbc844398771f1918244374fc528e3e78e255f80dc48",
+   "bytes": 9379
+  },
+  {
+   "path": "docs/history/vibe-coding/02-trd.md",
+   "sha256": "3c2fc3a10525943129c4877335dc318cff6775670a73322f5118709f5acf8b54",
+   "bytes": 16327
+  },
+  {
+   "path": "docs/history/vibe-coding/03-app-flow.md",
+   "sha256": "08035fcbca5c658d564509f715ec8400acdd983cbee7a8292fa0c0bd1d432cac",
+   "bytes": 11768
+  },
+  {
+   "path": "docs/history/vibe-coding/04-ui-ux-design-brief.md",
+   "sha256": "01d3b951ffc1bdb5cd6ae55ef578645ad2608b5b32982702fbaa1022ba6b1261",
+   "bytes": 9435
+  },
+  {
+   "path": "docs/history/vibe-coding/05-backend-schema.md",
+   "sha256": "c4254c4ab60deea0900d9d10aa6a37d706e744412cc2dff8c55ed8b2491123f3",
+   "bytes": 22293
+  },
+  {
+   "path": "docs/history/vibe-coding/06-implementation-plan.md",
+   "sha256": "56bd19581847ef0ec15735c4c45b87febb0e398ee26d99762941e3aa426df30e",
+   "bytes": 14259
+  },
+  {
+   "path": "docs/history/vibe-coding/README.md",
+   "sha256": "91bc5f7dfc2ecdc325b66f6b8067c59669246acf57a9c018cedaef4d51094890",
+   "bytes": 3334
+  },
+  {
+   "path": "docs/history/week-4-gate.md",
+   "sha256": "83d534b10880407ceb8f046f5663593202382dc28d3b5fcd230325de0faffb64",
+   "bytes": 2099
+  },
+  {
+   "path": "docs/limitations.md",
+   "sha256": "5ae08ea8400dd559f14fe61ef99b95e7ed2e54ea8882cf0804d79d5b67813b14",
+   "bytes": 14946
+  },
+  {
+   "path": "docs/migrations/v0.10.0.md",
+   "sha256": "9cc1afa5cfba6ef18de563fb457c162dea62361dbd98920bad135847b618a619",
+   "bytes": 545
+  },
+  {
+   "path": "docs/migrations/v0.11.0.md",
+   "sha256": "a3636ab1353655bf0e3b51f592903e88153b0223488e7ba15be30615245ce6ab",
+   "bytes": 990
+  },
+  {
+   "path": "docs/migrations/v0.12.0.md",
+   "sha256": "f76df23a5f81c6fe0bca43f63ada21ac5b72fb74a96dc23817b05e57335b48b6",
+   "bytes": 704
+  },
+  {
+   "path": "docs/migrations/v0.13.0.md",
+   "sha256": "310b4b0ae3af6731df9c024f57733ab18601c79de558092550936bb3e233e69c",
+   "bytes": 959
+  },
+  {
+   "path": "docs/migrations/v0.14.0.md",
+   "sha256": "5307a449c9bae4e559c4c35880c0a1f3b07581bbb3b5abbfd39d01bbfb282c29",
+   "bytes": 1164
+  },
+  {
+   "path": "docs/migrations/v0.15.0.md",
+   "sha256": "99b0fc5425a3694a282d0ce10680b81bfc292225f58f94836ff833a4c85ad88a",
+   "bytes": 1289
+  },
+  {
+   "path": "docs/migrations/v0.2.0.md",
+   "sha256": "1cc867b7b69774eea0d706aeffdfa124f35a27eb7b815a8102f5367f21a7a0ba",
+   "bytes": 3058
+  },
+  {
+   "path": "docs/migrations/v0.3.0.md",
+   "sha256": "e1eabcd00dd54606dd01e82a4d3a53880a6b0fdbf3d2f71307247b747c6ddc12",
+   "bytes": 2777
+  },
+  {
+   "path": "docs/migrations/v0.4.0.md",
+   "sha256": "f3611a0ea397c67b68477a90c7da4fa6f744bd1835fa9b11d815c25cd2125e21",
+   "bytes": 2747
+  },
+  {
+   "path": "docs/migrations/v0.5.0.md",
+   "sha256": "c79c251a6fe8719fa696aaae4d920346ddbf53a927e89ccd3d34997efd9823ff",
+   "bytes": 1375
+  },
+  {
+   "path": "docs/migrations/v0.6.0.md",
+   "sha256": "0c39abc44c4b4bffe5908218720680f2c1823965ad83779b84f0954e7f690477",
+   "bytes": 936
+  },
+  {
+   "path": "docs/migrations/v0.7.0.md",
+   "sha256": "4486b583a9ff9b3d3cb45a0462c60191b573c55efe4f3ab9fc7eb5df0d1063ae",
+   "bytes": 661
+  },
+  {
+   "path": "docs/migrations/v0.8.0.md",
+   "sha256": "8547b71346c5ecc825c974302469ce39f717fc8344786c7c2bec16723d639552",
+   "bytes": 1011
+  },
+  {
+   "path": "docs/migrations/v0.9.0.md",
+   "sha256": "c08ccf5226877dd4c3777188e09795c893723d8858746dbcec8901432d919d07",
+   "bytes": 866
+  },
+  {
+   "path": "docs/migrations/v1.0.0.md",
+   "sha256": "39eea82095ce8f4f11a6015383747094d7f7ac1804b9bf756f6e7ec4670bca1a",
+   "bytes": 1489
+  },
+  {
+   "path": "docs/operations/cloudflare-edge.md",
+   "sha256": "9a31e85a597a6ff7cee1b33ba4677cd99994da71a058abdcd52e16079b0b4579",
+   "bytes": 1845
+  },
+  {
+   "path": "docs/operations/observability.md",
+   "sha256": "7bc7b54da65535516f26c6ca9cc9ad0aed64d22716767de18a35b920ae23dde0",
+   "bytes": 2453
+  },
+  {
+   "path": "docs/operations/resilience-proofs.md",
+   "sha256": "b62b27f0134aa92a19cd02c24b309cb98895be14da0024f3134206eaf0626083",
+   "bytes": 10045
+  },
+  {
+   "path": "docs/operations/runbook.md",
+   "sha256": "e62f753df985bf871887a279afb868ceef4355c9e2189f1e169366cb3d39433f",
+   "bytes": 8989
+  },
+  {
+   "path": "docs/rca/001-refund-spent-reserved-payout-funds.md",
+   "sha256": "73afc316eb00a0cf0cf96eee889795020dcc5b038695f0dde82fd33f0015bc45",
+   "bytes": 2514
+  },
+  {
+   "path": "docs/rca/002-sent-payout-stuck-after-bank-paid.md",
+   "sha256": "9a52aec8a93e8db096a773feff340a9d3e2c4e41d28367769f5920826d829bf6",
+   "bytes": 1822
+  },
+  {
+   "path": "docs/rca/003-undispatched-operation-never-recovered.md",
+   "sha256": "2c82e39a13ac6557d33ec92ad2e5575275c90180074924aa85c7613ff66a07f7",
+   "bytes": 1936
+  },
+  {
+   "path": "docs/rca/004-signed-not-found-parks-never-sent-operations.md",
+   "sha256": "900354cf0b19ff3319100420302ede1233665d327d5a45fc5f17e548c8e979ca",
+   "bytes": 2882
+  },
+  {
+   "path": "docs/rca/005-index-sharing-a-foreign-key-prefix.md",
+   "sha256": "9a977ba8452d84fd452ef356f005d830f940bc981d0ec318b2de166568de7fdf",
+   "bytes": 1866
+  },
+  {
+   "path": "docs/rca/006-statistics-on-freshly-imported-rows.md",
+   "sha256": "281be1333499728523b7e7715605aedfa762a2bff2b924e63c6f7b212f0a0fb7",
+   "bytes": 1553
+  },
+  {
+   "path": "docs/rca/README.md",
+   "sha256": "359f97480102c376576c16bc496af86aee7817063a671feac77dd9634dcd900a",
+   "bytes": 1063
+  },
+  {
+   "path": "docs/releases/v0.1.0.md",
+   "sha256": "f5f298ab32fd5cb5f540673455ccc40487db692e904244ed10f322bff3d880a4",
+   "bytes": 2009
+  },
+  {
+   "path": "docs/releases/v0.10.0.md",
+   "sha256": "0dee724c91ee711e267919bfe1b69b096b8c1f783dbb7f2683c49912b301b935",
+   "bytes": 1100
+  },
+  {
+   "path": "docs/releases/v0.11.0.md",
+   "sha256": "832fb08141a5bd2e5fe7a77025498661daa869f3cc9c4e38ae25b3fe655c76ae",
+   "bytes": 1093
+  },
+  {
+   "path": "docs/releases/v0.12.0.md",
+   "sha256": "5f2b19040388b29a405a370939d703fbf9e1378427580311f919544104c7b767",
+   "bytes": 1200
+  },
+  {
+   "path": "docs/releases/v0.13.0.md",
+   "sha256": "6f92cfd6d073fa49cbe4e08c241f3a4312bdca2ae13d64f5212e53b1eeb61c09",
+   "bytes": 1351
+  },
+  {
+   "path": "docs/releases/v0.14.0.md",
+   "sha256": "07c03c5959ecb2ce28e7f5841c3dd55e9487914f947e74e8d25123a41d340b2d",
+   "bytes": 2015
+  },
+  {
+   "path": "docs/releases/v0.15.0.md",
+   "sha256": "94f44e77ae070ac2bf17ee071c0a6a7f07f4a7a047e7a6f5ace18841369eb911",
+   "bytes": 2134
+  },
+  {
+   "path": "docs/releases/v0.2.0.md",
+   "sha256": "8812eaa95f9a6de8c3bca1e033d41eca20cbdf9bd1adabf61cef477521c1fcd0",
+   "bytes": 2191
+  },
+  {
+   "path": "docs/releases/v0.3.0.md",
+   "sha256": "18b734c89d1806b20c02bdad87c844f6b89f5bf76d01b37756bd135288d912a0",
+   "bytes": 3281
+  },
+  {
+   "path": "docs/releases/v0.4.0.md",
+   "sha256": "a3c3322643ca4a44324d8e4971930d194f1592c5e7f292d82bd8e4437ebc6a25",
+   "bytes": 3154
+  },
+  {
+   "path": "docs/releases/v0.5.0.md",
+   "sha256": "78070e3212d0f3ffa641a6d789fdbcd5373d0786ac3c10c0797c169c7be4546d",
+   "bytes": 2284
+  },
+  {
+   "path": "docs/releases/v0.6.0.md",
+   "sha256": "743eb6670682532277f3b2a9e28a7ee2309f91129ec5e9f360556e11895ad294",
+   "bytes": 2187
+  },
+  {
+   "path": "docs/releases/v0.7.0.md",
+   "sha256": "bcfc55edc3b56a82751fd311c85c0831560cae6af070cd89e23bdbe8ca7c20c8",
+   "bytes": 1168
+  },
+  {
+   "path": "docs/releases/v0.8.0.md",
+   "sha256": "aa138a88093839e1a3761cfcf3e257780cb07574fe206c324084c4980261555e",
+   "bytes": 1621
+  },
+  {
+   "path": "docs/releases/v0.9.0.md",
+   "sha256": "9e24caf6ad850d83e68ffdea1d9416896c595eca4090689a95fa5c5723b9d6ac",
+   "bytes": 1234
+  },
+  {
+   "path": "docs/releases/v1.0.0.md",
+   "sha256": "6b48467a76da0c95b6bdc3aef572d8a74a120e2e778ee9247b9cc0984eea2a0c",
+   "bytes": 3236
+  },
+  {
+   "path": "docs/releases/v1.0.1.md",
+   "sha256": "0ce368fe9c32dbc6a6720693ae12fc0395b4ee905206c6980aefd8834ad75497",
+   "bytes": 2868
+  },
+  {
+   "path": "docs/releases/v2.0.0-m15.md",
+   "sha256": "c478c880ca1899a80257cba56be72581c74608c3566318ff3e7c7c5e41dc40d0",
+   "bytes": 5106
+  },
+  {
+   "path": "docs/releases/v2.0.0-m16.md",
+   "sha256": "05255357996f28299f681e26c7a5711a386391786137a842b2b79dba9b315db7",
+   "bytes": 5715
+  },
+  {
+   "path": "docs/releases/v2.0.0-m17.md",
+   "sha256": "a92239d4362bed87619ac086eb447b2cf5de94902dd76de9603c1309bfe0e0b2",
+   "bytes": 4551
+  },
+  {
+   "path": "docs/releases/v2.0.0.md",
+   "sha256": "8e0a647df7d8b7d3123d0e1324d69598abdb3ad44d829e94d84c72a2e9142f94",
+   "bytes": 2318
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/FINDINGS-DETAIL.md",
+   "sha256": "48996927c44b7206676326b805e05e63fef906aa71918251f110d013142952fd",
+   "bytes": 896
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/NEEDS-VALIDATION.md",
+   "sha256": "70d799a66162f74f287c85fd85a65f1fcddd8540d9f6bcdac30c2a4061f5af90",
+   "bytes": 48027
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/REPORT.md",
+   "sha256": "b139e658b2089abd36cc27d3f8f6355bab2e74ee37ef52b9f4380a0c89d8d73a",
+   "bytes": 3835
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/architecture.md",
+   "sha256": "83543a04b00e947e79f8ec4a416abb7416b0bc1f3a5339c2a7d829b5b3fa5ffb",
+   "bytes": 5633
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/coverage-ledger.json",
+   "sha256": "223995d3e58f4b7d2b3dd9715574d5ff16ceb70a8da48425ddd096c08adc8947",
+   "bytes": 1531013
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/findings.json",
+   "sha256": "c5f55be673dc34affda6fb439c695b47b6c34164673851823b5d830d961ed680",
+   "bytes": 98527
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/metadata.json",
+   "sha256": "a2ef8a1d5b7bbf3da4cecbca8dc90c65f6870488d01225eda263c38373229f0a",
+   "bytes": 719
+  },
+  {
+   "path": "docs/security/audits/2026-11-03/source-manifest.json",
+   "sha256": "204e5e4e1b5c961e75c5d772c32bfe5ea4011309ac40ab9c9bea3f6fdbf1c30b",
+   "bytes": 159597
+  },
+  {
+   "path": "docs/security/dependencies.md",
+   "sha256": "b2eef649907ae1b61eb86d42c80643d79ea6aa807465deadede24448b65d40d8",
+   "bytes": 7818
+  },
+  {
+   "path": "docs/security/hardening-2026-11-03.md",
+   "sha256": "6f2b7e42563028be2cf1a85f638d1fda4a15bf0c32587caf26f9bd23e94825ba",
+   "bytes": 4688
+  },
+  {
+   "path": "docs/security/node-dependencies.md",
+   "sha256": "32dde1f37ed77d458fb45210c3e4131b9da4cb9a8691aae804ed2812fa22ca3b",
+   "bytes": 6930
+  },
+  {
+   "path": "docs/test-evidence.md",
+   "sha256": "01300dbb62933c6602f1a6bc7ff18c4c9c16bc7ec0ddbe24bedf76bd5a471e37",
+   "bytes": 10807
+  },
+  {
+   "path": "docs/threat-model.md",
+   "sha256": "01d78c51d396ac59a86b9714581901512f6ec3f7257bf15678856d6718205d5e",
+   "bytes": 5124
+  },
+  {
+   "path": "examples/python/list_payment_intents.py",
+   "sha256": "f9f4770f1bd774f93aa61678d121557eda522452464b7b0f2d45dcd53bc7a4bd",
+   "bytes": 573
+  },
+  {
+   "path": "examples/python/verify_webhook.py",
+   "sha256": "25fb091fc0d13c3a3ead47b6996a4270f6409fd847a8c08305a2ed7a2a236ea5",
+   "bytes": 596
+  },
+  {
+   "path": "examples/python/webhook_simulator.py",
+   "sha256": "b5b9e79ccf8c8a3757740f7bbcf2eeb8d9bd96567ac9a248ecf37a8a34694499",
+   "bytes": 1199
+  },
+  {
+   "path": "examples/reconcile/expected_findings.json",
+   "sha256": "3b0f1551b7256ffc3a2d6e5a682f912200a3b0aaf1a4be169a7a5090b48979b8",
+   "bytes": 611
+  },
+  {
+   "path": "examples/reconcile/mapping.example.json",
+   "sha256": "6fbdea9c1057c278b93e236ffb9463925bcff28cbc6056ebbd8759308edc59a3",
+   "bytes": 261
+  },
+  {
+   "path": "examples/reconcile/orders.csv",
+   "sha256": "4a747026d87dbe934d2822624c87ce8ccfe2bba6e19f97e012c8571987aa641d",
+   "bytes": 732
+  },
+  {
+   "path": "examples/reconcile/settlement.csv",
+   "sha256": "3407005fc1ccaa108c1306b1a3290766fe22d4d310df97bc0712e11be441e092",
+   "bytes": 752
+  },
+  {
+   "path": "infra/caddy/Caddyfile",
+   "sha256": "c9d65142641699f1a13eceaeee97ffd495020ab87be10b213cb25bb1d486c4ed",
+   "bytes": 419
+  },
+  {
+   "path": "infra/observability/grafana/dashboards/operations.json",
+   "sha256": "e01c27eccd664fe901d99f88ab6afe1afdf9b7e823a22b98452a4e748ef78fd7",
+   "bytes": 6903
+  },
+  {
+   "path": "infra/observability/grafana/provisioning/dashboards/relaypay.yaml",
+   "sha256": "18947a126c9233854d0343995641c3e38bb768ec401d9292729fe7f728071a65",
+   "bytes": 216
+  },
+  {
+   "path": "infra/observability/grafana/provisioning/datasources/prometheus.yaml",
+   "sha256": "7afa3e27069c2c2bf3042c4dc93afa1bfe0e786980cdc43f19e804b9ce5e32fa",
+   "bytes": 189
+  },
+  {
+   "path": "infra/observability/otel-collector.yaml",
+   "sha256": "024655220931e46aab67c578d932548c240a1c732c7586f05858fafb493c48a2",
+   "bytes": 373
+  },
+  {
+   "path": "infra/observability/prometheus.yaml",
+   "sha256": "9a7f16359b26ec8f2892f507dfe4657ed9cb2a54f93ee1b4a4fef0e3666a4ecf",
+   "bytes": 464
+  },
+  {
+   "path": "infra/postgres/init/00-roles-and-databases.sh",
+   "sha256": "ff71e3a14a695839fc873439f4e0096f3f1ea8a70dc1133209c20b8075061bb5",
+   "bytes": 3816
+  },
+  {
+   "path": "loadtest/README.md",
+   "sha256": "8ae75c81b603f962f0ca237b12ca9df876b9aec07ff23131591369bac3ace7b6",
+   "bytes": 3279
+  },
+  {
+   "path": "loadtest/k6/authorize.js",
+   "sha256": "deef5cf6b35d74337a03fb8875547dcc9ced716eea3b586e7c4aa72eedddad67",
+   "bytes": 149
+  },
+  {
+   "path": "loadtest/k6/capture.js",
+   "sha256": "362b3c28b740fa58dab2e4a03199985ba28e555ea9d0537907ce48290963be6d",
+   "bytes": 147
+  },
+  {
+   "path": "loadtest/k6/common.js",
+   "sha256": "65d79aeab25f6e89c241251e9ba8dee9f59f79682f88120cb8fadb7ae5c7a955",
+   "bytes": 4006
+  },
+  {
+   "path": "loadtest/k6/common.test.mjs",
+   "sha256": "011bad60e53baea2ef1151735145c6835564bc3b80a3dd1edecf7b0be147636a",
+   "bytes": 3738
+  },
+  {
+   "path": "loadtest/k6/create_intent.js",
+   "sha256": "44ca257bb13a65a6c3903a5108e1890897cccb9a016c7523638ec134d4e19187",
+   "bytes": 153
+  },
+  {
+   "path": "loadtest/k6/mixed.js",
+   "sha256": "5c35ab783dee1064334039582f496c5926632363bcde0adcc3193f718d0aa15e",
+   "bytes": 145
+  },
+  {
+   "path": "loadtest/k6/refund.js",
+   "sha256": "6594692801e9d37582a299190f45fa4ef6a82875e84d32d05c9ad3f517c341cd",
+   "bytes": 146
+  },
+  {
+   "path": "migrations/bank/alembic.ini",
+   "sha256": "aab596274e9903153324418727454c4a53f7eeaba739b2abca52c3a67fbc8432",
+   "bytes": 647
+  },
+  {
+   "path": "migrations/bank/env.py",
+   "sha256": "8b8b6a21b49c55beb4c876df546dc63bcde6d2932975d355059c4ed06b6f4d3b",
+   "bytes": 1427
+  },
+  {
+   "path": "migrations/bank/script.py.mako",
+   "sha256": "b7a8483b1b5a11a61005e9ab4774b6a7ba782ed6585a6c1ee0267b47229b6283",
+   "bytes": 606
+  },
+  {
+   "path": "migrations/bank/versions/0001_bank.py",
+   "sha256": "4b7809cb7c0abfa07a004b3af00aed4fa7665f4d6eb8a66995297f12e6c3d07d",
+   "bytes": 3280
+  },
+  {
+   "path": "migrations/commerce/alembic.ini",
+   "sha256": "7fd731cc2f2b22bbc944bd3127f60d935cfae33e4c7268d3005985f7cd910a25",
+   "bytes": 663
+  },
+  {
+   "path": "migrations/commerce/env.py",
+   "sha256": "6c436b91aa7d35eaf26dc161113155e9c93156ca9b42412ad32a0b9680adcb24",
+   "bytes": 1447
+  },
+  {
+   "path": "migrations/commerce/script.py.mako",
+   "sha256": "bc5ff72933b39b3ffe8096d422e6138277ee5d962f039122bf1f5bf32d0834b5",
+   "bytes": 576
+  },
+  {
+   "path": "migrations/commerce/versions/0001_commerce.py",
+   "sha256": "772d298fd39a6579d1cc49564bdb56ad6f1e8779af41c28a69b67acc67e01ee7",
+   "bytes": 3173
+  },
+  {
+   "path": "migrations/provider/alembic.ini",
+   "sha256": "c4fb3e15195dc51b7003b60a40f375f596a38db29c839dcb788e763a4da62b02",
+   "bytes": 664
+  },
+  {
+   "path": "migrations/provider/env.py",
+   "sha256": "0977b6a58f9dd6eafed8bb643cb58280e231c6d12abd65f48c308716c4ee99a0",
+   "bytes": 1449
+  },
+  {
+   "path": "migrations/provider/script.py.mako",
+   "sha256": "c791549bafb13ed14289b714f302b87f83b35311c0b14379b72e4e3884ed773a",
+   "bytes": 581
+  },
+  {
+   "path": "migrations/provider/versions/0001_provider_provider_effects_and_faults.py",
+   "sha256": "883097c0141894424e62961d8e08dd110c7f2890060c03796d01973c7227eadd",
+   "bytes": 5421
+  },
+  {
+   "path": "migrations/provider/versions/0002_statement_exports.py",
+   "sha256": "5164fb8acabcb32f77449d9f01dc18edea92ded3e9f9c4f89ddc86c30fd97717",
+   "bytes": 4101
+  },
+  {
+   "path": "migrations/provider/versions/0003_slow_response_fault.py",
+   "sha256": "30a41ed13e6743195dc0e8f087fc0defd9867666c478a19b3b97c7d20cf08295",
+   "bytes": 1319
+  },
+  {
+   "path": "migrations/provider/versions/0004_void_kind.py",
+   "sha256": "21822d068d08aad03aefc9a1f7dcfad2f668fd82025597bde5523bb515905a89",
+   "bytes": 928
+  },
+  {
+   "path": "migrations/provider/versions/0005_chaos_webhooks.py",
+   "sha256": "d58dbc02f3744226595a9b5b5b901c6ceca8fc9fbc959edb4e3c17a044720dc1",
+   "bytes": 4301
+  },
+  {
+   "path": "migrations/provider/versions/0006_upi_collect.py",
+   "sha256": "cee45219997ead256d7cedf65628219afd40dd5d14d562257d81d3b98bbce9e3",
+   "bytes": 2606
+  },
+  {
+   "path": "migrations/provider/versions/0007_statement_fees.py",
+   "sha256": "99752aa0b6035c58a65354ce94ccdb9e93c3a98f6c2fde8846e21ce707cdfe72",
+   "bytes": 2576
+  },
+  {
+   "path": "migrations/provider/versions/0008_statement_period_index.py",
+   "sha256": "0d4cefd4b700fd89bd07be2d53d0452da70b980eb3187e943f89627a959c3b82",
+   "bytes": 515
+  },
+  {
+   "path": "migrations/receiver/alembic.ini",
+   "sha256": "2d33610f8842ca91935776992e743464bc001e37c92cbf93ced2c8607b6f2521",
+   "bytes": 661
+  },
+  {
+   "path": "migrations/receiver/env.py",
+   "sha256": "f0d42f41c169cc4a71fe9a75180b9f6740ebf97afdc67e74678cfe9c7309b556",
+   "bytes": 2003
+  },
+  {
+   "path": "migrations/receiver/script.py.mako",
+   "sha256": "8f04eceacc65e51e5371acb08200412129d28d866c44cf9c8d87b91f6e5474f5",
+   "bytes": 580
+  },
+  {
+   "path": "migrations/receiver/versions/0001_receiver_received_events.py",
+   "sha256": "a66d537e6946436094018b2df6924b2c722f1dcd5517efdca8c20899e2d3f6af",
+   "bytes": 1058
+  },
+  {
+   "path": "migrations/relaypay/alembic.ini",
+   "sha256": "22047233796e79c829c21a6daed190cde068efb34e528a56609d7a3c21d6b265",
+   "bytes": 663
+  },
+  {
+   "path": "migrations/relaypay/env.py",
+   "sha256": "75de3a8e4e533a8edcf7d5767ffd3dc24bd1d43e584c8c900ba93666b3dd159a",
+   "bytes": 1405
+  },
+  {
+   "path": "migrations/relaypay/script.py.mako",
+   "sha256": "c791549bafb13ed14289b714f302b87f83b35311c0b14379b72e4e3884ed773a",
+   "bytes": 581
+  },
+  {
+   "path": "migrations/relaypay/versions/0001_foundation_identity_ledger.py",
+   "sha256": "b36fbeafcb4d4cbce43aa8dde83b347e371cdb5ec2fce74a00a19a1015f9f406",
+   "bytes": 13482
+  },
+  {
+   "path": "migrations/relaypay/versions/0002_payments_payment_operations_and_idempotency.py",
+   "sha256": "4c9dd3133366815527190c06ecc8c3271581dc6ef11e5c144f4e73f8e188b78d",
+   "bytes": 29451
+  },
+  {
+   "path": "migrations/relaypay/versions/0003_events_immutable_merchant_events.py",
+   "sha256": "d014e586162b6b667947793fd7c1323c2d470e48b3d8c7aed03f5a3904ea687f",
+   "bytes": 2591
+  },
+  {
+   "path": "migrations/relaypay/versions/0005_scenario_runs.py",
+   "sha256": "7fca5a5490d251c6cd84ba4e6fc0cee517def07f916cf527aa01e555e28ce7af",
+   "bytes": 2479
+  },
+  {
+   "path": "migrations/relaypay/versions/0006_identity_environments.py",
+   "sha256": "1435ca32025f6e906536f6a30ca03f23577f1076cd1a758c1b523c854f0b9626",
+   "bytes": 22769
+  },
+  {
+   "path": "migrations/relaypay/versions/0007_reconciliation.py",
+   "sha256": "cfe547ce6c880ac5457b4c2cfec5fdba7a98417d5d0cf9953dccfb5fcb558392",
+   "bytes": 16309
+  },
+  {
+   "path": "migrations/relaypay/versions/0008_statement_currency.py",
+   "sha256": "0266010391aada16f42f915ce3a3394481796ebd5e08d86471b1dc959876a7d0",
+   "bytes": 904
+  },
+  {
+   "path": "migrations/relaypay/versions/0009_merchant_balances.py",
+   "sha256": "23f6602db9e0d46490eb9440a25ed2ed5f90a120c13eb938ab5a934e8f8523ad",
+   "bytes": 19734
+  },
+  {
+   "path": "migrations/relaypay/versions/0010_payouts.py",
+   "sha256": "56e81d62aaa3ff1238ed84c8ae1d2ee08f7b5fbf94e9c1a4756cf9497eb3d4e9",
+   "bytes": 16556
+  },
+  {
+   "path": "migrations/relaypay/versions/0011_connectors_versioned_connectors_and_inbound_.py",
+   "sha256": "0e73920b324d556e6d84b169c1c0ef25a5c9cbfee2ee921eb8cc12940e825a07",
+   "bytes": 12424
+  },
+  {
+   "path": "migrations/relaypay/versions/0012_observability.py",
+   "sha256": "03355b5dc0582b326466ea79873477d8d1bc7d6fa957e35eb73fc74513866fb5",
+   "bytes": 3630
+  },
+  {
+   "path": "migrations/relaypay/versions/0013_agent_runtime_shared_agent_runtime_and_business_event_.py",
+   "sha256": "2d3ca17807c0fd7b3339c30043de9881504910c4ffe2b37af1b4d380d636c382",
+   "bytes": 26310
+  },
+  {
+   "path": "migrations/relaypay/versions/0014_disputes_immutable_dispute_cases_packages_and_.py",
+   "sha256": "9876bc9fe95b15619bd8101d9bb2b32ae38a4eee9b5ba2115ec3624c63e0d918",
+   "bytes": 9346
+  },
+  {
+   "path": "migrations/relaypay/versions/0015_subscription_recovery.py",
+   "sha256": "5ee1a57d133d3181787db4de47acc4aa32677698b988fee1af7dc5c5ec99801f",
+   "bytes": 14201
+  },
+  {
+   "path": "migrations/relaypay/versions/0016_settlement_intelligence.py",
+   "sha256": "9f4358d3d8aaa060920c981102457a1636a2acb130aaec67a03c70a65d5589b6",
+   "bytes": 11232
+  },
+  {
+   "path": "migrations/relaypay/versions/0017_merchant_risk_review.py",
+   "sha256": "5dd6a9fe28576ba9361dc2395ce77f9e3cbb31ebcfe9b192ad116629cdd9bda8",
+   "bytes": 10658
+  },
+  {
+   "path": "migrations/relaypay/versions/0018_immutability_backfill.py",
+   "sha256": "40c74fffd4fd0b1025f870ca9a17386e88afb91d8f9d5a1536381caf414b9f17",
+   "bytes": 8381
+  },
+  {
+   "path": "migrations/relaypay/versions/0019_payment_state_machine.py",
+   "sha256": "221c31b6ed6da913f9a83b5e16d6efb1eede4de03afccda05a5ae905c69a562a",
+   "bytes": 8975
+  },
+  {
+   "path": "migrations/relaypay/versions/0020_payout_overdraft_guard.py",
+   "sha256": "0c6d984f8f0682c669a4903a16869f8cf44e7f0c7919791c39b001cd71470994",
+   "bytes": 4336
+  },
+  {
+   "path": "migrations/relaypay/versions/0021_postings_balance_index.py",
+   "sha256": "70999164f1ff8e5408962c4d0b2a225cffe19bcf6392174c02ef834fd0e8120d",
+   "bytes": 2515
+  },
+  {
+   "path": "migrations/relaypay/versions/0022_partial_capture.py",
+   "sha256": "f6630ce6cac25cb40498101416e62c330e5f08d0060fd625916dbe43a69a25c6",
+   "bytes": 2987
+  },
+  {
+   "path": "migrations/relaypay/versions/0023_authorization_expiry.py",
+   "sha256": "50bd66333b164e42ca0c7b12de9adf0fde7502b6c2bb3072b9326eb753000ffd",
+   "bytes": 5897
+  },
+  {
+   "path": "migrations/relaypay/versions/0024_void.py",
+   "sha256": "b0f5adf10ebcd7efd9a18e18aae7fc8ce49e1b3aad2eaf670a775cc1034caacb",
+   "bytes": 7114
+  },
+  {
+   "path": "migrations/relaypay/versions/0025_fees_gst.py",
+   "sha256": "6957bdd17da525367abe145ea52b18460da5ac8948b6188b7e1e9114969a6548",
+   "bytes": 5921
+  },
+  {
+   "path": "migrations/relaypay/versions/0026_psp_inbox.py",
+   "sha256": "828520c44cc0a648e580ad4fead7b57f74ce2c841bf0302338fbf0fbf85c82c6",
+   "bytes": 4627
+  },
+  {
+   "path": "migrations/relaypay/versions/0027_webhook_evidence.py",
+   "sha256": "265a183403700b899f8b1520644258e0afbfe9257574db0562022993314f70ce",
+   "bytes": 2096
+  },
+  {
+   "path": "migrations/relaypay/versions/0028_forecast_capture_index.py",
+   "sha256": "9a399159b50038a0370bb95ff5c7720a199b86563af630c3bdadd9057bbced2f",
+   "bytes": 1973
+  },
+  {
+   "path": "migrations/relaypay/versions/0029_balance_version.py",
+   "sha256": "cce0d6649eca8ef183dc2ab6bbda357ff125a5a5f66eed023aab9ee31456c9f3",
+   "bytes": 1054
+  },
+  {
+   "path": "migrations/relaypay/versions/0030_coverage_check_lock.py",
+   "sha256": "a9b4512f3e52eb97be76311e0cc2ce2a8a950d62add3b908387ebe8ded05d983",
+   "bytes": 5523
+  },
+  {
+   "path": "migrations/relaypay/versions/0031_merchant_events_v2.py",
+   "sha256": "1d8c9c4b989a10d03fdeed67feab3aed8f972cdf505e0aa589fcb92b52afa0be",
+   "bytes": 5664
+  },
+  {
+   "path": "migrations/relaypay/versions/0032_rate_limit_gcra.py",
+   "sha256": "60f5a58cd34dd476fc7f891b122a88cb899999c35acc8c0395a39de71eef37d2",
+   "bytes": 1848
+  },
+  {
+   "path": "migrations/relaypay/versions/0033_recon_scale.py",
+   "sha256": "7138a89c55f9f9d453b41c65708ae64bbf4899bb8110a402ec1f29a344f00386",
+   "bytes": 5472
+  },
+  {
+   "path": "migrations/relaypay/versions/0034_pending_action.py",
+   "sha256": "1a1f2de160eb48d7946e2c901fe00099574be26277cc6ff4715c1ac90b7f858f",
+   "bytes": 1888
+  },
+  {
+   "path": "migrations/relaypay/versions/0035_ledger_account_balances.py",
+   "sha256": "134c4f8316dc3c2ae5f50122a3d35cc679bad6015f2190604ff9292ecb0b0aed",
+   "bytes": 11147
+  },
+  {
+   "path": "migrations/relaypay/versions/0036_statement_key_index.py",
+   "sha256": "6929fad014549c55337aca9fe6aec452f3960b217870719efb359dafc5d88a88",
+   "bytes": 487
+  },
+  {
+   "path": "migrations/relaypay/versions/0037_inbound_signed_bytes_index.py",
+   "sha256": "b31ac06e200844037c11bc4a8d36bc7117d077310f4b0d213bd97956557f8666",
+   "bytes": 546
+  },
+  {
+   "path": "migrations/relaypay/versions/99ecfc616d22_webhook_endpoint_versions_recipients_.py",
+   "sha256": "b41a1cfa51d0780492ace5478c9cfda5490240e47e331eba1bc8cc602893c3b2",
+   "bytes": 14150
+  },
+  {
+   "path": "openapi-python-client.yml",
+   "sha256": "431be0d66f648d354d19a449287101b2890dca001ee3552587ef510aa7d34d25",
+   "bytes": 186
+  },
+  {
+   "path": "packages/relaypay/__init__.py",
+   "sha256": "82aac9c6c01b1735f32cb221842e8eb81af62d64f2046fdff1cf8125f7217ec3",
+   "bytes": 96
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/__init__.py",
+   "sha256": "f9b5916c6d246fca2b6aaa3aef66f293d9e32684d157a92a89ae318508e872c4",
+   "bytes": 45
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/contracts.py",
+   "sha256": "3a9145857e3a82fe2174f3cda98cea706cb3d691e539b43ee60db561036e0407",
+   "bytes": 1209
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/events.py",
+   "sha256": "5f996aeb43967a09af33fcc0f30d73beb3d22e4001d4fa581c7fb43c9fc6bcea",
+   "bytes": 8570
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/models.py",
+   "sha256": "708bd65ea5c1d2fa95329148c3382b86cf818d3f41e7736dc2f8ab4b44750a41",
+   "bytes": 17409
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/providers.py",
+   "sha256": "591e495da1df6f05abc61a31089a04f4fbd59042ae596bb36ba7642891d2a493",
+   "bytes": 3978
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/security.py",
+   "sha256": "048b6cf6ef4b4a3d8ca4a82340b96a1ceccb4e4beac4c7c4b1a2ec8fc50f5270",
+   "bytes": 2562
+  },
+  {
+   "path": "packages/relaypay/agent_runtime/workflows.py",
+   "sha256": "bb08e49ed210961adfbddc231dc8beffda021d02fd4ea456ece81aec33218b68",
+   "bytes": 7788
+  },
+  {
+   "path": "packages/relaypay/analytics/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": "packages/relaypay/analytics/service.py",
+   "sha256": "d7ea751d2a903337ec3e3c8be36329cb5f19e379361cf593c209422d53f60d79",
+   "bytes": 20372
+  },
+  {
+   "path": "packages/relaypay/body_limit.py",
+   "sha256": "4cabe39bbdb54c95aad6ecec4934c7cc7b7140938bd2ea85cff90fa64d36e843",
+   "bytes": 8711
+  },
+  {
+   "path": "packages/relaypay/config.py",
+   "sha256": "2b8459af928f00803e2e70a641ec3125278d309c4b73a038ac13c97f42078dec",
+   "bytes": 6617
+  },
+  {
+   "path": "packages/relaypay/connectors/__init__.py",
+   "sha256": "dbd0ec9d49ed96156f3fb72b0e0de31a2689737de1a9f9342bfe4f6b67fff94f",
+   "bytes": 61
+  },
+  {
+   "path": "packages/relaypay/connectors/adapters.py",
+   "sha256": "02e55cc6e4dbe76a05509ebdcd303cbe0aabf6fdc5928547d41da668d8a7162e",
+   "bytes": 4064
+  },
+  {
+   "path": "packages/relaypay/connectors/crypto.py",
+   "sha256": "15631e2e9b5e13fbc793f73f0a80ba4ddf48e32de4a18dfcd96e88486fc3d7d5",
+   "bytes": 609
+  },
+  {
+   "path": "packages/relaypay/connectors/models.py",
+   "sha256": "9ddfe6743b2b3ed61d6ebfc3e6c8e012f04c544fb2e1488706aa57ee743b4e7d",
+   "bytes": 9145
+  },
+  {
+   "path": "packages/relaypay/connectors/protocols.py",
+   "sha256": "db645beec34239a3f12ed2b9f7e424d66f14135f6432dfe29d3e4fb80d225cd7",
+   "bytes": 788
+  },
+  {
+   "path": "packages/relaypay/connectors/service.py",
+   "sha256": "2af29f848355a56e1f322decb855cad6db3d8b60620d185a27dd4675a97d8dd0",
+   "bytes": 18260
+  },
+  {
+   "path": "packages/relaypay/contracts.py",
+   "sha256": "09da4b1d270280003f6501f0af3d4e80b16b3892622dcc14ba8427206f683922",
+   "bytes": 1878
+  },
+  {
+   "path": "packages/relaypay/database.py",
+   "sha256": "86664275dc57ada2450ebbeb92e71b9b87506fa29b384315cf44c3892dd2acb3",
+   "bytes": 1460
+  },
+  {
+   "path": "packages/relaypay/demo_scenarios/__init__.py",
+   "sha256": "40583a66fc70cb35b7a4251a01f9bc3c1ac65bce28348db71f34af6b86b1060f",
+   "bytes": 52
+  },
+  {
+   "path": "packages/relaypay/demo_scenarios/models.py",
+   "sha256": "c274b19672551f1aab987a7c0b559dee4a8f7e1902e17d7f414494ffc71a8855",
+   "bytes": 2677
+  },
+  {
+   "path": "packages/relaypay/demo_scenarios/service.py",
+   "sha256": "a07ea84482c29465349d6604fc0eadb616be604cd00480b8f034e5f58e53238c",
+   "bytes": 19954
+  },
+  {
+   "path": "packages/relaypay/disputes/__init__.py",
+   "sha256": "88a6b9a941dfa69c1590bf4c74680d1298215bfa902905613ef32d1a73671846",
+   "bytes": 41
+  },
+  {
+   "path": "packages/relaypay/disputes/evidence.py",
+   "sha256": "85276c8a697204a26b14fb384686adf42e0b0f1a8ba9f7f1428a14790dd537ea",
+   "bytes": 2090
+  },
+  {
+   "path": "packages/relaypay/disputes/models.py",
+   "sha256": "05607df3902c41dc88ca7834025fc4fe96919909d5eabd89be1359aa82dd68f8",
+   "bytes": 7283
+  },
+  {
+   "path": "packages/relaypay/disputes/network.py",
+   "sha256": "b765c70420655b23cc9d6e10a59006dede430ad892ce534e8cf17e4ac52a1caf",
+   "bytes": 2597
+  },
+  {
+   "path": "packages/relaypay/disputes/package.py",
+   "sha256": "883650d6991a9ea71f7c38f80ba0a9367f9bd47f2c2e5bce6b9d5c6670f5ce49",
+   "bytes": 2743
+  },
+  {
+   "path": "packages/relaypay/disputes/service.py",
+   "sha256": "5e12b82f57d2ece6247db592638d3bf5be0fa3b62d122db0d7bd569baa05fc88",
+   "bytes": 19722
+  },
+  {
+   "path": "packages/relaypay/edge/__init__.py",
+   "sha256": "d6f2573a3dda5246045408a0f16a36fabd0ce6641a466e14767f79fb5dc9dddf",
+   "bytes": 57
+  },
+  {
+   "path": "packages/relaypay/edge/origin.py",
+   "sha256": "8facb8c836bf8f521023766cc2876cd14a8eae5f64a2d8eb5c81baa719b94bd0",
+   "bytes": 4101
+  },
+  {
+   "path": "packages/relaypay/errors.py",
+   "sha256": "6e3f1a6f4de86b507be5b10dabe8f39a537c04683ba9b79d42d198e3ef33ccba",
+   "bytes": 452
+  },
+  {
+   "path": "packages/relaypay/event_delivery/__init__.py",
+   "sha256": "8024860e7918d6bba4061af9fd7120dc0977dde4df94213a1a08d88296bf0c9d",
+   "bytes": 72
+  },
+  {
+   "path": "packages/relaypay/event_delivery/admin.py",
+   "sha256": "72ae5bcd1ad441561aa3edc946ec886bb0b00639faa51699b1153b4049acab80",
+   "bytes": 4891
+  },
+  {
+   "path": "packages/relaypay/event_delivery/crypto.py",
+   "sha256": "3532bbc7bb7978248917fa705d7d6d1699ae5718e00635e46950438e659bdefe",
+   "bytes": 855
+  },
+  {
+   "path": "packages/relaypay/event_delivery/delivery.py",
+   "sha256": "43d0df0f3dd3f38dca31c15ba331712e7f2fe2487ad7a2283b290d3e2969ad62",
+   "bytes": 10062
+  },
+  {
+   "path": "packages/relaypay/event_delivery/materializer.py",
+   "sha256": "bb406e86c1ab9591b6533f6cde164e0a62b0fd370ad5e251680b8520eb378e86",
+   "bytes": 1903
+  },
+  {
+   "path": "packages/relaypay/event_delivery/models.py",
+   "sha256": "ef0a9d60f7dccf065b55b64230b8dfd3d05ef6e96de06345d094d85291a5549e",
+   "bytes": 15102
+  },
+  {
+   "path": "packages/relaypay/event_delivery/service.py",
+   "sha256": "7399153192a9423ace6efa372fcc018a3a26d4076b2d0e56ebab8d010af2cfd2",
+   "bytes": 5314
+  },
+  {
+   "path": "packages/relaypay/evidence/__init__.py",
+   "sha256": "fac5be1693346dd0d85e71fe76b5405f76cf43be04ec22caa9a09e8fc42769b8",
+   "bytes": 61
+  },
+  {
+   "path": "packages/relaypay/evidence/service.py",
+   "sha256": "27e49b4dadcc6f2be8d625a4852d14edd7c78e0f5a212d800605e0828c6644be",
+   "bytes": 12752
+  },
+  {
+   "path": "packages/relaypay/fees/__init__.py",
+   "sha256": "5e1e912d7343fdbd2ad28a190447194065cb20240e152c75317dbcc8a1c24527",
+   "bytes": 53
+  },
+  {
+   "path": "packages/relaypay/fees/calculator.py",
+   "sha256": "8341e1ba0e9fc6d791433dcdf12262882924d6479b53e9fa51547278ebb23aa0",
+   "bytes": 1944
+  },
+  {
+   "path": "packages/relaypay/fees/models.py",
+   "sha256": "f5cb239703ccdc96f1b087f43b1f9d92d7eaad8b6764b19fffe5c7ed22729523",
+   "bytes": 2593
+  },
+  {
+   "path": "packages/relaypay/fees/service.py",
+   "sha256": "453032c821f6db0ee3138ad22cb603bbf17c68baef5371faa9f053aff24293fa",
+   "bytes": 4084
+  },
+  {
+   "path": "packages/relaypay/fees/types.py",
+   "sha256": "be0786f7102b9d53767f3e9b00328465aacc604209530cbe1945848fa1c315a9",
+   "bytes": 961
+  },
+  {
+   "path": "packages/relaypay/idempotency.py",
+   "sha256": "53c445885e58f03b308f87a36a1b7ee757a98a4b0cae4644536078fba1c965a4",
+   "bytes": 1413
+  },
+  {
+   "path": "packages/relaypay/identity/__init__.py",
+   "sha256": "286ce49bddc84f40d7501c6259032da067e9f5e3459e80a97a412f905e08fde0",
+   "bytes": 118
+  },
+  {
+   "path": "packages/relaypay/identity/environments.py",
+   "sha256": "106984fa3d9c83c566ef1d0534b323913bee0cd15ecb13c80105d7de06bddc09",
+   "bytes": 4510
+  },
+  {
+   "path": "packages/relaypay/identity/models.py",
+   "sha256": "dab0b70108d6bb2d0642685d72a77230d305566dd7647b11e8895710bb498e60",
+   "bytes": 8693
+  },
+  {
+   "path": "packages/relaypay/identity/rate_limit.py",
+   "sha256": "665700b715839a1883fe01b0278c3632f30ee4019753e42b94b032659256bc90",
+   "bytes": 5133
+  },
+  {
+   "path": "packages/relaypay/identity/security.py",
+   "sha256": "36ae28b116f9f39f3c07de6733101979e998d8c6903cb2b834520d2b35dbbf92",
+   "bytes": 11944
+  },
+  {
+   "path": "packages/relaypay/identity/service.py",
+   "sha256": "30ababe4406d6900964a50a7619383a48b98bd1c38e5edb928596fc16a96ce9a",
+   "bytes": 11826
+  },
+  {
+   "path": "packages/relaypay/ids.py",
+   "sha256": "2cd9039897ec61bc4c8ce556e17f3b152e85438179d891727a08c13747b30768",
+   "bytes": 1430
+  },
+  {
+   "path": "packages/relaypay/ledger/__init__.py",
+   "sha256": "67247986d27476da2e1ea5b1ce1e51ff16442b5f20b7aaecbe3ccaee593b8d8a",
+   "bytes": 214
+  },
+  {
+   "path": "packages/relaypay/ledger/models.py",
+   "sha256": "db257bd1f0b877ec48fb683be25aa08a87b559d24d00c412cfb51361c3093f6a",
+   "bytes": 8383
+  },
+  {
+   "path": "packages/relaypay/ledger/service.py",
+   "sha256": "91277fb33215e105a03626dc8a8c50794659cfb2e9340ddd2e685755ddc4c2f4",
+   "bytes": 16662
+  },
+  {
+   "path": "packages/relaypay/merchant_balances/__init__.py",
+   "sha256": "83f581b762b98c6575e2399cdf48fbbaca9101a655aa056009dbbf4c0ee75015",
+   "bytes": 68
+  },
+  {
+   "path": "packages/relaypay/merchant_balances/defaults.py",
+   "sha256": "df33bc109c22bbdb0ccc551b287959a427be508b60e13106e62f73cbf10c0733",
+   "bytes": 3345
+  },
+  {
+   "path": "packages/relaypay/merchant_balances/models.py",
+   "sha256": "5e659acb7b272445e1e3d52a1d621dcd049c01a367a1fac8cd4b7b28375ee064",
+   "bytes": 7653
+  },
+  {
+   "path": "packages/relaypay/merchant_balances/service.py",
+   "sha256": "7bb3776b330a908fa60f02dc85a0d2ad5c859eab0fd9db62fb96f0eef6fc5499",
+   "bytes": 18502
+  },
+  {
+   "path": "packages/relaypay/mock_bank/__init__.py",
+   "sha256": "0c883322bd765dcf36a1d0f0ed1eca6eba6bc6d7edaae7b5f4a8f39a46034eeb",
+   "bytes": 52
+  },
+  {
+   "path": "packages/relaypay/mock_bank/database.py",
+   "sha256": "86c463765ed01ce9a6874e607f9d8f6e5105262e55f42b70fdde81a51159d48d",
+   "bytes": 87
+  },
+  {
+   "path": "packages/relaypay/mock_bank/models.py",
+   "sha256": "bd2015e284b432371a1820624215eb19f494121ef0aae801096cf9c69e916243",
+   "bytes": 3085
+  },
+  {
+   "path": "packages/relaypay/mock_bank/service.py",
+   "sha256": "ccd08a62b2c4f4e2bc887012c668a1bc8984e0630f78bdc3cfff665607c5923d",
+   "bytes": 8013
+  },
+  {
+   "path": "packages/relaypay/mock_commerce/__init__.py",
+   "sha256": "cc242500cf73e7e18ce5e3573c2ea32247d0bf9b536c8cac22608bb068abd98a",
+   "bytes": 45
+  },
+  {
+   "path": "packages/relaypay/mock_commerce/database.py",
+   "sha256": "de8bf0cc8d7c831cbfc0ddef0dff43b38a93136972e483e4a155357c45c45e85",
+   "bytes": 91
+  },
+  {
+   "path": "packages/relaypay/mock_commerce/models.py",
+   "sha256": "0eb6e16699153b642d0d553e7d53ef5a10aee04050b9153f02630d4e672a3724",
+   "bytes": 2887
+  },
+  {
+   "path": "packages/relaypay/mock_commerce/service.py",
+   "sha256": "bb41f088193c9361e144f6c4eaf9ab8150046e3952c565f906508fb63c9a3987",
+   "bytes": 4979
+  },
+  {
+   "path": "packages/relaypay/mock_provider/__init__.py",
+   "sha256": "bb02fef989f91349d5dddd63e40aca47b511bd23aa851ff7b695acf907fa2277",
+   "bytes": 69
+  },
+  {
+   "path": "packages/relaypay/mock_provider/chaos.py",
+   "sha256": "5aa252d312dd86d5eda8bb95c2cf9dce28e13bef32daa27eb8618d328b0f66e2",
+   "bytes": 4431
+  },
+  {
+   "path": "packages/relaypay/mock_provider/database.py",
+   "sha256": "328d7a449195a2b8ea90eba8c332b6489ffa0b8a13bb1b8642fc98cdfe7a794b",
+   "bytes": 91
+  },
+  {
+   "path": "packages/relaypay/mock_provider/models.py",
+   "sha256": "982396e0f16f049cc3a563b0f8dd29efaa306ceaf0a7a374841d429b7a7d9b94",
+   "bytes": 12372
+  },
+  {
+   "path": "packages/relaypay/mock_provider/service.py",
+   "sha256": "4e2a067dda2a2daf0b8d958bf270f6b6941b77918b79b3b84b6726c2b157534f",
+   "bytes": 21683
+  },
+  {
+   "path": "packages/relaypay/mock_provider/webhooks.py",
+   "sha256": "69c6511d3d70a7e758a48c30c449b7a4f00aff110c079924d04b2b5a4e7cb870",
+   "bytes": 4683
+  },
+  {
+   "path": "packages/relaypay/model_mixins.py",
+   "sha256": "0d5a49bc518777bc867487a008938ad6f40fe2275cc15ec854a5b973b5803329",
+   "bytes": 619
+  },
+  {
+   "path": "packages/relaypay/models.py",
+   "sha256": "791db24a5d019c6998f62d8b81faac13f8300c88dfe76f5875df666ba8d8df9f",
+   "bytes": 4802
+  },
+  {
+   "path": "packages/relaypay/observability/__init__.py",
+   "sha256": "13bb0fce6a3d2f3eb1c8086a94c88878e82dc83845ce07c19ba12957bca9d8c5",
+   "bytes": 80
+  },
+  {
+   "path": "packages/relaypay/observability/metrics.py",
+   "sha256": "a6db8185f8df3c13f1bd4543b74efdb0aa8e8e76a554871c813ab8c716e268bc",
+   "bytes": 7649
+  },
+  {
+   "path": "packages/relaypay/observability/models.py",
+   "sha256": "b67b3779c747da4cfe0580521ac5a1d80923d703272a6e32cdff7272c3d601f1",
+   "bytes": 2596
+  },
+  {
+   "path": "packages/relaypay/observability/service.py",
+   "sha256": "a069bfd4a55219e5d9e3bd3eb392217f3095b8c63dd2e178bd687956c9a7b1c2",
+   "bytes": 5691
+  },
+  {
+   "path": "packages/relaypay/observability/telemetry.py",
+   "sha256": "cd3c20b52fee3eca92f0661ca6941f0ba93cf135290d032d41b5c662bb2eaec5",
+   "bytes": 2622
+  },
+  {
+   "path": "packages/relaypay/operations/__init__.py",
+   "sha256": "92336322150fdac0d40e0eb8b4104b2b0a8fbf8d53005e9a1bb0ba87df4baac5",
+   "bytes": 52
+  },
+  {
+   "path": "packages/relaypay/operations/service.py",
+   "sha256": "45fbb1bdb8a3d219bfa4d75bf8c33578f3cf0b497e1dae6b92f4a75f64ac3ca7",
+   "bytes": 11229
+  },
+  {
+   "path": "packages/relaypay/pagination.py",
+   "sha256": "935241c2774b1e0f6b4c9943e2232b97615bb04f93e81a934d9ba7bfdb35e6f7",
+   "bytes": 2928
+  },
+  {
+   "path": "packages/relaypay/payments/__init__.py",
+   "sha256": "cb05ebaf62b81139f0df3ec06acecab9a91cb9629283b4d5bd8343e554f596cb",
+   "bytes": 242
+  },
+  {
+   "path": "packages/relaypay/payments/expiry.py",
+   "sha256": "684a74d6e43e8bed3b49a0c2fd091e207855f0bf6de3da97e7e35bc210eedad0",
+   "bytes": 3020
+  },
+  {
+   "path": "packages/relaypay/payments/models.py",
+   "sha256": "fbfd15926b7f7b6947e3cf23d0f9018905ec54c8d777eb55c509897aa956a29e",
+   "bytes": 22063
+  },
+  {
+   "path": "packages/relaypay/payments/service.py",
+   "sha256": "1b589473c1779ece66f54e8a411ca2df777806902f0439ed854d500480f1cd9c",
+   "bytes": 49046
+  },
+  {
+   "path": "packages/relaypay/payments/transitions.py",
+   "sha256": "938758635b4031805f7e45654cd1bafb54080c7272b42a425ba3b308234507e4",
+   "bytes": 6000
+  },
+  {
+   "path": "packages/relaypay/payouts/__init__.py",
+   "sha256": "38036346f2a11ef1afbac5e9ca7663b3acd3698e54588e072af0919420f4bc45",
+   "bytes": 74
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/__init__.py",
+   "sha256": "39d59304d6a0f88f8bd57d0fa2db1c4a19ae1cd3eb78c8de0e27b04780411f5a",
+   "bytes": 306
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/base.py",
+   "sha256": "c08911fb0074c6836312e2a69a5265afaa891df30aa3e67f41e1f83eeb727c6c",
+   "bytes": 4808
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/constraint_guard.py",
+   "sha256": "8a8978694029d8f9d17a4f0e7a8850df0d7d7b2ebfe3f5d11e2c4af2db75ef17",
+   "bytes": 1444
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/legacy.py",
+   "sha256": "f0ef331c31733f64c4c2e5e76cce6bfd298dbccf93dce702834c96f080e24e90",
+   "bytes": 652
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/optimistic.py",
+   "sha256": "64ce96d606726cff92b255e13d2a28a7946b6d15cb3b21a14ef50438be52fa25",
+   "bytes": 2560
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/pessimistic.py",
+   "sha256": "18672f655a7cb10acdd2ad1ae450387fbfff121d26b2ec8f100ddec5cedcd3ee",
+   "bytes": 763
+  },
+  {
+   "path": "packages/relaypay/payouts/locking/types.py",
+   "sha256": "ea278493a218e4424fb80d2eef4805040f9ed5722cbf362e9fd1bd27e9247935",
+   "bytes": 2304
+  },
+  {
+   "path": "packages/relaypay/payouts/models.py",
+   "sha256": "7b6db7963de1ed05d7133bd2f4aefd2b1e4cc98e57727a20765b522de0151a4e",
+   "bytes": 13051
+  },
+  {
+   "path": "packages/relaypay/payouts/service.py",
+   "sha256": "ae4d636df1c251aa603c213a7f49fe5d86fa6d00df09e7009c6f929a8ad0202b",
+   "bytes": 39273
+  },
+  {
+   "path": "packages/relaypay/proof/__init__.py",
+   "sha256": "43d012ead06ba43ec60d9c6f4edf7ecbb78c842f5caed042285fb211fccccc28",
+   "bytes": 585
+  },
+  {
+   "path": "packages/relaypay/proof/crashpoints.py",
+   "sha256": "2e9a00ab970fb94f954b9a960daeac06a45d77fa3a9c956dd4be2458e3d807c7",
+   "bytes": 5793
+  },
+  {
+   "path": "packages/relaypay/proof/invariants.py",
+   "sha256": "07f733f0354a54a431d3a06d2cf0ce7d64c9a3edf9a5b1da8d19a3f1298eeddc",
+   "bytes": 29696
+  },
+  {
+   "path": "packages/relaypay/proof/snapshot.py",
+   "sha256": "f4f89f677b92e89c230ae423b2a19ea97eed2b4ddf07436acb27b9a4c02d9faf",
+   "bytes": 21276
+  },
+  {
+   "path": "packages/relaypay/proof/snapshot_types.py",
+   "sha256": "2c83aa593c4c040c06cadc4eb45e3b33b492176294613948ae50e0ed95a6a305",
+   "bytes": 8579
+  },
+  {
+   "path": "packages/relaypay/provider_operations/__init__.py",
+   "sha256": "0d21f487954fe10b7a16c1e4f612671b6c56d7e9d9ec2e8b0c339abb97c38dc9",
+   "bytes": 443
+  },
+  {
+   "path": "packages/relaypay/provider_operations/finalizer.py",
+   "sha256": "4c529e89d58e07394af84d85160770ef1f6e57ebc8deeafadc49ae9072fac4fc",
+   "bytes": 16709
+  },
+  {
+   "path": "packages/relaypay/provider_operations/models.py",
+   "sha256": "fc4c2e0e46ce0b2596b429f25b921618ffc6f3660f6eebb444aa25579a9c195d",
+   "bytes": 12592
+  },
+  {
+   "path": "packages/relaypay/provider_operations/recovery.py",
+   "sha256": "9de2f0881339bb68cf85a4cf0f5c6f11bc5af43f5dd35c6242a1c19622ddff54",
+   "bytes": 11527
+  },
+  {
+   "path": "packages/relaypay/provider_operations/service.py",
+   "sha256": "fe29976ce2b123bad283cafd7ce99f723db12fa0746efda8f9d0c6b6ab2c11b1",
+   "bytes": 20563
+  },
+  {
+   "path": "packages/relaypay/provider_operations/service_types.py",
+   "sha256": "caacebcef4057f39a6f68f501f5b361718a35e20e29ac0fe6c785df45d4a0ca6",
+   "bytes": 164
+  },
+  {
+   "path": "packages/relaypay/provider_operations/validation.py",
+   "sha256": "d1eaae10e4dc18b7057d58b50c4407592f6c6fb2b66e4ae8923d0afe6f98067f",
+   "bytes": 7543
+  },
+  {
+   "path": "packages/relaypay/psp/__init__.py",
+   "sha256": "fc436b47564d1e0e69b8f6c1069dfe8071345df1836311a9464feac25540d5bd",
+   "bytes": 97
+  },
+  {
+   "path": "packages/relaypay/psp/adapters/__init__.py",
+   "sha256": "763276422c344513dabcde150f1484a410b2a1c4c81e3b211ed8ccdc06cfa997",
+   "bytes": 70
+  },
+  {
+   "path": "packages/relaypay/psp/adapters/base.py",
+   "sha256": "c7748d2b0835d701c9eee582bf03ed182f6ee3d4f608e8ff51086ee4f9e1bb0f",
+   "bytes": 1328
+  },
+  {
+   "path": "packages/relaypay/psp/adapters/cashfree.py",
+   "sha256": "70981e68ae73cc4b75c4760651c30166796f95611b3b4a8878b69d56c7c16fa1",
+   "bytes": 13957
+  },
+  {
+   "path": "packages/relaypay/psp/adapters/razorpay.py",
+   "sha256": "86153001cfc48b5130998598221f896a8cb0095b89d08d9bb6dcdfc8d1a0fb51",
+   "bytes": 11623
+  },
+  {
+   "path": "packages/relaypay/psp/applier.py",
+   "sha256": "012f8c7961fdc8fd139aeed758ecf523f184c86114adcc5a016c35ae342be222",
+   "bytes": 13952
+  },
+  {
+   "path": "packages/relaypay/psp/inbox.py",
+   "sha256": "321c0e9e50da874ae3483c245faefab7a9a68b18f50692a36dc6fef3537a31c0",
+   "bytes": 6995
+  },
+  {
+   "path": "packages/relaypay/psp/models.py",
+   "sha256": "5fcfd4b4fc8a06a53efecec0a5387146536b9b0693d783749a3e5375ffc86097",
+   "bytes": 3767
+  },
+  {
+   "path": "packages/relaypay/psp/ordering.py",
+   "sha256": "4eb3acf570e66a21162e7173ebb3b589e2311a3a0011c20bc412a51d5e2a2b14",
+   "bytes": 2038
+  },
+  {
+   "path": "packages/relaypay/psp/types.py",
+   "sha256": "700c34adb619e31fedbb80589424289bd51c633eba7379975a51e999e6477293",
+   "bytes": 1991
+  },
+  {
+   "path": "packages/relaypay/py.typed",
+   "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+   "bytes": 1
+  },
+  {
+   "path": "packages/relaypay/receiver/__init__.py",
+   "sha256": "c448a26db9790e10322d1d7e1d5bedc3ff1c323844c67bc8e6b2447f82d389fc",
+   "bytes": 82
+  },
+  {
+   "path": "packages/relaypay/receiver/database.py",
+   "sha256": "e37bd701f783eaa29683a8b421bbdfc907a85d7b2f04db4527a4e372af76d4b0",
+   "bytes": 91
+  },
+  {
+   "path": "packages/relaypay/receiver/models.py",
+   "sha256": "19603ed56457d0b04840a95394a96ae2682e25076d9e9da6ee38d64c7d0f90af",
+   "bytes": 819
+  },
+  {
+   "path": "packages/relaypay/receiver/service.py",
+   "sha256": "97aa9b7b81622c45b0601e2d6d165e12691311c18dfec60c877475a3ea425908",
+   "bytes": 2642
+  },
+  {
+   "path": "packages/relaypay/reconciliation/__init__.py",
+   "sha256": "2f77a415ee759c5885a4f9d2372c24511dcb3a8c4ead9c6ccf32d257c8025328",
+   "bytes": 54
+  },
+  {
+   "path": "packages/relaypay/reconciliation/models.py",
+   "sha256": "2ca656a7219d8a3489157bc29c095d2c87ac1afd151721aacb4eda93998555d8",
+   "bytes": 16428
+  },
+  {
+   "path": "packages/relaypay/reconciliation/scale.py",
+   "sha256": "969a364101ea845c2e201182fb230e1862c9af61872c63b287c19e81ebf50c0e",
+   "bytes": 34140
+  },
+  {
+   "path": "packages/relaypay/reconciliation/schedule.py",
+   "sha256": "e41d6bed5163638da5a1e867a057ad6069ee7d13eb5e7c6c693647bd9fb9e7f7",
+   "bytes": 9072
+  },
+  {
+   "path": "packages/relaypay/reconciliation/service.py",
+   "sha256": "d1761756030d43aa0063c9b937636eefc5842318bda4b1f2f35b08f2a8c40ac5",
+   "bytes": 34564
+  },
+  {
+   "path": "packages/relaypay/reconciliation/visibility.py",
+   "sha256": "2b03e38f922e5a5ea47929e2867a6084a6001ef278259490dbb53b8ebf6be3aa",
+   "bytes": 988
+  },
+  {
+   "path": "packages/relaypay/risk_review/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": "packages/relaypay/risk_review/checks.py",
+   "sha256": "e5800f115c032337ac6a889044349bcf28b41e26a667faafbd2e26d37341f156",
+   "bytes": 13952
+  },
+  {
+   "path": "packages/relaypay/risk_review/findings.py",
+   "sha256": "5d65195e59d5ae996a15b757fd7c92c475b1ee24ddad3634731b8ff040c3a134",
+   "bytes": 4928
+  },
+  {
+   "path": "packages/relaypay/risk_review/models.py",
+   "sha256": "023c23f55979420337d779d5f77f8f21820d87a58990fb68d3c392d9d116cc72",
+   "bytes": 9333
+  },
+  {
+   "path": "packages/relaypay/risk_review/service.py",
+   "sha256": "9f7f72262e8dcf0b28399f943861e543767ac1ac753d4bda85f68b711d810b70",
+   "bytes": 20836
+  },
+  {
+   "path": "packages/relaypay/risk_review/snapshot.py",
+   "sha256": "a4f5f3db62f4f9570c9e6588ee36fca4d8e566c0dca73d938332e0fc8e9226d2",
+   "bytes": 2342
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/__init__.py",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "bytes": 0
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/classification.py",
+   "sha256": "37ba1129983ede187492660832a63b3f85fd40aadee92ee9db61e3346db6e08a",
+   "bytes": 4008
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/execution.py",
+   "sha256": "e75f236eaf9cd89ae9bc708cdda231bab6e865ae72ba0cdc18d9f25609366a52",
+   "bytes": 2221
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/models.py",
+   "sha256": "556e13a1b4dafddf40730c0ab0bb3f75f6d01681a1c2fbd3fc14e85eed48c293",
+   "bytes": 10009
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/narrative.py",
+   "sha256": "f8c854685fd821f2b0b1aff75734eeb3f7baec154e2a21f5b9853c3b383e5e73",
+   "bytes": 8507
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/provider.py",
+   "sha256": "cef99e788a3c4e9840078ec715e9ccf8466822b789c6ce02b827a2f3a1b92b8b",
+   "bytes": 2238
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/queries.py",
+   "sha256": "abb41986200f6b29c7df769449da885d248cbd5cd639e9122390eee02d47c483",
+   "bytes": 24380
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/service.py",
+   "sha256": "2cb6ae164317f757b7354b2579a7a64643c53033186cc958938b91f769eeeaac",
+   "bytes": 38967
+  },
+  {
+   "path": "packages/relaypay/settlement_intelligence/windows.py",
+   "sha256": "4a6f3bf12af4cb5a8f4b7a420bf6328b12e3005f12e7cba0b9fc5615bd90bd02",
+   "bytes": 5521
+  },
+  {
+   "path": "packages/relaypay/subscriptions/__init__.py",
+   "sha256": "0b7ef5544535303f316a12355644801e86857fc99965e95db5bd864eaba72fce",
+   "bytes": 46
+  },
+  {
+   "path": "packages/relaypay/subscriptions/execution.py",
+   "sha256": "3d026608f7297d2de89817bdc6d6624407a308162591d1db3c9c7f68ecb958f2",
+   "bytes": 17191
+  },
+  {
+   "path": "packages/relaypay/subscriptions/intake.py",
+   "sha256": "a05de15611d91f0125eeaa1fcc2d7d39174d9a38ec81d73040a9cafa609ca6a5",
+   "bytes": 9393
+  },
+  {
+   "path": "packages/relaypay/subscriptions/models.py",
+   "sha256": "4776e95d93e2b8c63f9b894b1326b08539ee413fcbb326199bea827de845d071",
+   "bytes": 13118
+  },
+  {
+   "path": "packages/relaypay/subscriptions/network.py",
+   "sha256": "8c0427ef20895ddee3745916985db11dec5db2e92df4106b3132418f39f5e345",
+   "bytes": 5367
+  },
+  {
+   "path": "packages/relaypay/subscriptions/policy.py",
+   "sha256": "71060aeecb3b776ca49d260b791a3e5b40d343f5bc77abd1c7b8988d4b3c03b4",
+   "bytes": 4121
+  },
+  {
+   "path": "packages/relaypay/subscriptions/service.py",
+   "sha256": "d40567091b653ec2bc57a90d2478fd5c69e5cd99f34a5f2cc74b9d2fb5d7eaa6",
+   "bytes": 16740
+  },
+  {
+   "path": "packages/relaypay_reconcile/README.md",
+   "sha256": "7c02f7d39ccef5ed710f1e174ef89094169e0c447345da854cb3e66a92113f29",
+   "bytes": 12739
+  },
+  {
+   "path": "packages/relaypay_reconcile/pyproject.toml",
+   "sha256": "e68e965ab2ea235c227b94d13c55a9cfb1b59119df8bdcc649d44793b88db73f",
+   "bytes": 446
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/__init__.py",
+   "sha256": "c6a6b7d1412a4d0fd2d68b0af4ce3673a8a81ac9ad80a55aa798aacea27bd7f7",
+   "bytes": 119
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/__main__.py",
+   "sha256": "6668150c27489844704c2b645ffca61bb5adf090f3703fcf33789f12de721f13",
+   "bytes": 66
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/cli.py",
+   "sha256": "15742c156d94faf976703b3de7f7ecb48ef11d85955e0ae2596ed21f134fe8b8",
+   "bytes": 4799
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/errors.py",
+   "sha256": "b53c33e7cfec037386e12eabc33fb15754fe8cad7ddcce3516e44e4e2adaab3d",
+   "bytes": 221
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/ingest.py",
+   "sha256": "688645fc9edf7d06ddf86a6c701c462e08b72d51b44cb3b57321eefa9a0eedac",
+   "bytes": 7844
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/kinds.py",
+   "sha256": "219a65c5abc8e5c1c019d87fea425a6bd326f36038f7a1d0feff9da151ed3936",
+   "bytes": 1125
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/mapping.py",
+   "sha256": "592d76fc942d8ac34824f4f8f1da47b86039e722d8522a09224ba1760e4d0649",
+   "bytes": 11648
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/matching.py",
+   "sha256": "cd4a47ed9ea8c4fda17d9425f8fdc29f3e8b1d4e018a944f2bb529e0eee15019",
+   "bytes": 5808
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/money.py",
+   "sha256": "5febd4f0821419cf2f8935168c2e7810571b02ced13dc7b406d2ec1b83efd696",
+   "bytes": 1474
+  },
+  {
+   "path": "packages/relaypay_reconcile/relaypay_reconcile/report.py",
+   "sha256": "28f405bbf75bdb51d4c234acca37dd8177a4cf6eb7e9aa8119024359db4d458f",
+   "bytes": 11213
+  },
+  {
+   "path": "packages/relaypay_sdk/__init__.py",
+   "sha256": "0238cebdf2168de97fccff750ccbb3eed70a899a2d3e4cd707efd78bb9ba93c3",
+   "bytes": 553
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/.gitignore",
+   "sha256": "4b066f97dab229a1cdf588f0690ac1b26a40725375d6eb1ff46a21cf5485560f",
+   "bytes": 195
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/README.md",
+   "sha256": "d4a400dc3ecc186c54db52fe1d117162cab41a4ad06875b22550083ee886ba6e",
+   "bytes": 5054
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/__init__.py",
+   "sha256": "96f3331792ad360d6dec4a1e6b8cf5dc51bba4187313706ccd9cb675d8f74ff7",
+   "bytes": 157
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/__init__.py",
+   "sha256": "f3b0290732b219be73b204cc3a44170eab0b64299a485a093306c6cc20d064cc",
+   "bytes": 47
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/__init__.py",
+   "sha256": "c1837a037fdbbd85b5dc1d49f58bd80a672fe4496cfaaf84d3b91927027b56da",
+   "bytes": 58
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/create_scenario_api_demo_scenarios_post.py",
+   "sha256": "c2f02731c0d50bdda9068d2ec05539f64e92cb1ae4f7db353a18a3594975fb00",
+   "bytes": 6626
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_beneficiaries_api_admin_v1_environments_environment_id_beneficiaries_get.py",
+   "sha256": "85c265cd3bd8caad495c25368df5c686ce4e648bee17b76c2b7fdb901b27ecea",
+   "bytes": 6835
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_delivery_api_v1_webhook_deliveries_delivery_id_get.py",
+   "sha256": "e6e20c8e99a5efbf216e411422609b8a1ebbd91b2a088b907f23d8c47157e0bd",
+   "bytes": 6125
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_dispute_api_admin_v1_environments_environment_id_disputes_case_id_get.py",
+   "sha256": "66b51c024b6ff6e59c44bf1fe49900b5b0bac5be115f63c05b3aa05f9c49226f",
+   "bytes": 6698
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_dispute_package_api_admin_v1_environments_environment_id_dispute_packages_package_id_download_get.py",
+   "sha256": "77952b5a9b0528eb3bab9d85f3cc88ad4007a6f111f5438fcfabe0c220360032",
+   "bytes": 5876
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_disputes_api_admin_v1_environments_environment_id_disputes_get.py",
+   "sha256": "26f2f248ee08c0888a78fb97fc72500deebd4ccd6791646ba57a6faafd91da07",
+   "bytes": 7217
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_environments_api_admin_v1_environments_get.py",
+   "sha256": "d4c3253a79ca37c2419bec3a4f43d760f4fe6d0f00e4dfd8f55e83ede7f0a0bd",
+   "bytes": 6017
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_journal_api_admin_v1_environments_environment_id_journals_journal_id_get.py",
+   "sha256": "9cfac9ceef9cac6122ed618c4f5d14e4b3e0a0f5e179e4652864e198131e73d3",
+   "bytes": 5827
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_memberships_api_admin_v1_memberships_get.py",
+   "sha256": "30fca4b3ce525089cf9033f851848b14952853c5da94eaf1b851b4adaffb639e",
+   "bytes": 5986
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_merchant_account_balance_transactions_api_admin_v1_environments_environment_id_merchant_accounts_merchant_account_id_balance_transactions_get.py",
+   "sha256": "a4db0049a54b5395ae56b3ffa4a2f4903791545dfa5d95cca000cbbf237928b0",
+   "bytes": 8282
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_merchant_account_balances_api_admin_v1_environments_environment_id_merchant_accounts_merchant_account_id_balances_get.py",
+   "sha256": "ada019c2c338a1490d7d78b16394f19486b9747ddd9394bc3d73ecabc99832b5",
+   "bytes": 7592
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_merchant_accounts_api_admin_v1_environments_environment_id_merchant_accounts_get.py",
+   "sha256": "6e3d02f906519bd49bd39ced726edd43abc32b30a2d2273a7d0d6d0396e1af7f",
+   "bytes": 6935
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_operations_resource_api_admin_v1_environments_environment_id_operations_resource_get.py",
+   "sha256": "364ca7f303d1f97d9294101f10dbed10315bb1f1593b25ffefb4e4f851035aa8",
+   "bytes": 7512
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_payouts_api_admin_v1_environments_environment_id_payouts_get.py",
+   "sha256": "a76909159dbc64915f98af23294e5a5c886603a5123c9e7267982fcde8455af6",
+   "bytes": 6649
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_portfolio_analytics_api_admin_v1_environments_environment_id_analytics_portfolio_get.py",
+   "sha256": "b88e9e896ef82a8a86004e3ad16b87428ae29186bb5e9f687e5313235b02c97f",
+   "bytes": 6655
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_reconciliation_mismatches_api_admin_v1_environments_environment_id_reconciliation_mismatches_get.py",
+   "sha256": "9489404fb06ecd2f52af4238fa2718a778dcf039c89eacdc615772d219572c8d",
+   "bytes": 9232
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_recovery_case_api_admin_v1_environments_environment_id_recovery_cases_case_id_get.py",
+   "sha256": "d5409fc34c91b8b49ccc77f2bf6ba8a4f6727acf063a5d9e8d4c444c684c33e9",
+   "bytes": 6860
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_recovery_cases_api_admin_v1_environments_environment_id_recovery_cases_get.py",
+   "sha256": "1241f1a8c53257d604e3ba93e85ac0989eba4606f9c2fc0346f01f6f151e25c3",
+   "bytes": 7379
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_risk_review_api_admin_v1_environments_environment_id_risk_reviews_review_id_get.py",
+   "sha256": "11d10495b6ac502b0c4b380a6561b8ca5fde47e790fcdd71dad3522bc784f66e",
+   "bytes": 6864
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_risk_reviews_api_admin_v1_environments_environment_id_risk_reviews_get.py",
+   "sha256": "47fcf3a8b1569f898801e46bb175cc08d76c1a65432a2b61d65013d9e12ae670",
+   "bytes": 7317
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_scenario_api_demo_scenarios_scenario_run_id_get.py",
+   "sha256": "35d24818ca627f85dbc99dd197ec3581d5e16fe7ff960550e36fd3b2c4c724a5",
+   "bytes": 6159
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_settlement_forecast_api_admin_v1_environments_environment_id_settlement_forecasts_forecast_id_get.py",
+   "sha256": "86c2aff4fa5ae4679eda461be20846951d3ee28ebf2adb3d5ef4177aa68522be",
+   "bytes": 7178
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_settlement_forecasts_api_admin_v1_environments_environment_id_settlement_forecasts_get.py",
+   "sha256": "cadedf41ae4c95211646723d0c4f9d663f3d5bc92ab452b7aa819519ddce8543",
+   "bytes": 7565
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_settlement_policies_api_admin_v1_environments_environment_id_settlement_policies_get.py",
+   "sha256": "975316903aa53b0e2ab6fa871299e74bfc38f1185e23377a4a1762342bd24e1f",
+   "bytes": 7534
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_settlement_question_api_admin_v1_environments_environment_id_settlement_questions_question_id_get.py",
+   "sha256": "27b376589a0e58add6a5b44321ad0acbf02fde6c996e93d0e996c11f7660f9b8",
+   "bytes": 7178
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_settlement_questions_api_admin_v1_environments_environment_id_settlement_questions_get.py",
+   "sha256": "8cc4b5b3a96296a4e0afed9883d0ecd401d286fa1fe34aee90444e6ea2929b63",
+   "bytes": 7565
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_subscriptions_api_admin_v1_environments_environment_id_subscriptions_get.py",
+   "sha256": "2513b1cf8478331b3758c59c018719cf0b30d9a625c9f1d8f21352c5579eb333",
+   "bytes": 7372
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_workflow_run_api_admin_v1_environments_environment_id_workflow_runs_run_id_get.py",
+   "sha256": "4f09a33ef66040ab2cf96d4a0c55214a2a68de48fbddd9d4c1f3d8c0e3d1be7b",
+   "bytes": 6796
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/get_workflow_runs_api_admin_v1_environments_environment_id_workflow_runs_get.py",
+   "sha256": "0e9f2d7f56da059311b8c4247c0ccedea9675552d3a885dad4221f7414872a03",
+   "bytes": 7348
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/patch_api_key_scopes_api_admin_v1_environments_environment_id_api_keys_key_id_scopes_patch.py",
+   "sha256": "856eb7c38c3924c18f411a5400e5486ade97ac20eb9911e1f3359c0c06117505",
+   "bytes": 7982
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_agent_dispute_draft_api_admin_v1_environments_environment_id_disputes_case_id_agent_drafts_post.py",
+   "sha256": "4fbcacbf565d166dbbb24d29ea76a13a8528f1cbe666bcfc967bc85d05d6fcd5",
+   "bytes": 7669
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_analyst_dispute_draft_api_admin_v1_environments_environment_id_disputes_case_id_drafts_post.py",
+   "sha256": "2605cdf9fae69fe2191dade2a44b48b32f5c2fe1a0c16e204dd3763995d347f7",
+   "bytes": 8158
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_api_key_activation_api_admin_v1_environments_environment_id_api_keys_key_id_versions_version_activate_post.py",
+   "sha256": "31064d4ef284627d53356fd6392bfe8cd937d70c0c7994bdb3776f54f39730a0",
+   "bytes": 8066
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_api_key_api_admin_v1_environments_environment_id_api_keys_post.py",
+   "sha256": "423ab564112d5a57c7b85d3e907008a5d9eb218b470059564ebd7209fe5f18ba",
+   "bytes": 7347
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_api_key_revocation_api_admin_v1_environments_environment_id_api_keys_key_id_revoke_post.py",
+   "sha256": "ad0ca96bea1364a3f47a8a9fa094452ccc3c669783ebf8c3574d6985ea424e0c",
+   "bytes": 7535
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_api_key_rotation_api_admin_v1_environments_environment_id_api_keys_key_id_rotate_post.py",
+   "sha256": "0b9c9fbbdb0b1d9b8132fe35276658a90e4d6f9ef451998e89815e30f51828e2",
+   "bytes": 7501
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_approval_decision_api_admin_v1_environments_environment_id_approval_requests_request_id_decisions_post.py",
+   "sha256": "971c7cb025fdbc98bc97b1e8158d0de3317ac163149ea1ac4da7a67647c78764",
+   "bytes": 8357
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_beneficiary_api_admin_v1_environments_environment_id_beneficiaries_post.py",
+   "sha256": "b610c6d4094a8603151ba0d9c9c792ab38f6052844ec720e4fc989c658bfeb97",
+   "bytes": 7563
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_connector_activate_api_admin_v1_environments_environment_id_connector_versions_version_id_activate_post.py",
+   "sha256": "87d4c619f3a955381e5829c1376cc183ca59f5bef25ca3c30f70bb0877fee596",
+   "bytes": 6497
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_connector_verify_api_admin_v1_environments_environment_id_connector_versions_version_id_verify_post.py",
+   "sha256": "7240c6581a2824d8f7101c6763403e024dc1997966e7970ea054c021de81d0a9",
+   "bytes": 6936
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_connector_version_api_admin_v1_environments_environment_id_connector_versions_post.py",
+   "sha256": "a14003aa5aa4e1eba84d56eea1cc2a59ca12e8736f940d509c89b8b92a26eab0",
+   "bytes": 7767
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_delivery_replay_api_v1_webhook_deliveries_delivery_id_replay_post.py",
+   "sha256": "aebbb5dea822931bf431fb5b610dae560f3e30e484b58d0aaa47d33f346ea38d",
+   "bytes": 6951
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_dispute_package_api_admin_v1_environments_environment_id_disputes_case_id_packages_post.py",
+   "sha256": "125d550e2dbef1d10e19086a6bd64d9e526b1b73bd3c7a45841557b1969ceb78",
+   "bytes": 7569
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_dispute_submission_api_admin_v1_environments_environment_id_dispute_packages_package_id_submit_post.py",
+   "sha256": "9be465a146d8dee6d46c531b57691543d10c4fdfe80520a907940663449a974c",
+   "bytes": 7791
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_merchant_account_api_admin_v1_environments_environment_id_merchant_accounts_post.py",
+   "sha256": "467431c9ca2ce0d6234bb93b1454b27ed4f660f8f7f13ed7b3539baa8fe9c0f0",
+   "bytes": 7725
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_merchant_account_settlement_api_admin_v1_environments_environment_id_merchant_accounts_merchant_account_id_settlements_post.py",
+   "sha256": "7865b58aad7e398a28fe6d9446a3abb20a17814eef5eaddd09237ed1d25e3dd8",
+   "bytes": 7567
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_mismatch_acknowledgement_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_acknowledge_post.py",
+   "sha256": "47ba059fe11600e5b6b61b121a4311f101675d2db7737b812d20da8439f79887",
+   "bytes": 8538
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_mismatch_evidence_version_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_evidence_versions_post.py",
+   "sha256": "f8c7f60bb87a526d087ccf1d283ececd1cd292b743549d801ecebae1b6de032a",
+   "bytes": 8199
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_mismatch_resolution_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_resolve_post.py",
+   "sha256": "7a66fd6b092411c2634557e4111b5ad1a19e4c46e96bc70fae7b96515a309088",
+   "bytes": 8463
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_organisation_api_admin_v1_organisations_post.py",
+   "sha256": "835598dbc1eaeea021ebbed3430549082c33175856d7d140213bb826e7c92732",
+   "bytes": 6804
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_payout_api_admin_v1_environments_environment_id_payouts_post.py",
+   "sha256": "b205d0015766a8fe20a55b9f911ab8e57f5130ae26b8eb7babb09a2f9e348a8f",
+   "bytes": 6924
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_payout_retry_api_admin_v1_environments_environment_id_payouts_payout_id_attempts_post.py",
+   "sha256": "ce29f860ea42f2989b00867ea0e2692e3e1ef310afaeeff6db90ed9c5dd9a0e3",
+   "bytes": 7294
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_recovery_action_api_admin_v1_environments_environment_id_recovery_actions_action_id_execute_post.py",
+   "sha256": "f4c586b7bf87e1fef3e36a52adac81f02a7bc9d59db10b8b570bb8183f5d9b55",
+   "bytes": 7721
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_recovery_opt_out_api_admin_v1_environments_environment_id_recovery_cases_case_id_opt_outs_post.py",
+   "sha256": "c47fb8069645d0ef976f2f28b9b0031cbd35ca3aa59a35dac6b9ab48ab2ad913",
+   "bytes": 8140
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_recurring_failure_api_admin_v1_environments_environment_id_subscription_invoices_invoice_id_failures_post.py",
+   "sha256": "7d24ae336b78511942934f6aca414708d7dbec366cacf4c805108cc01479593b",
+   "bytes": 8835
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_risk_annotation_api_admin_v1_environments_environment_id_risk_reviews_review_id_annotations_post.py",
+   "sha256": "e758eed00d4e1fc2f419283d21d3a6f1110de04b99c150070c93282c0ef9b7cd",
+   "bytes": 8662
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_risk_disposition_api_admin_v1_environments_environment_id_risk_reviews_review_id_escalation_disposition_post.py",
+   "sha256": "b79cb1e746a92c8f30ff87487d6c62fcbad3c77619e5069072902bc4d1cb8587",
+   "bytes": 8396
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_risk_review_api_admin_v1_environments_environment_id_risk_reviews_post.py",
+   "sha256": "302bb4c18d60c91cd6f5d39ba9d898fe43c92401ee5ec75e58ef7bb7734f40d7",
+   "bytes": 7515
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_settlement_forecast_api_admin_v1_environments_environment_id_merchant_accounts_account_id_settlement_forecasts_post.py",
+   "sha256": "fd58149fb26bc866634899cd2adcbc8fd933f763ae8eeacc425b386162656509",
+   "bytes": 8442
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_settlement_policy_api_admin_v1_environments_environment_id_settlement_policies_post.py",
+   "sha256": "9dbc57bbce363b328d7ec8f16b1b882d133ff79c9855a3f3da8213e5b28b32a5",
+   "bytes": 8217
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_settlement_question_api_admin_v1_environments_environment_id_settlement_questions_post.py",
+   "sha256": "6d324ef61347f08228aee9f3a57ce923111b923258368be1132eb8eebb62d2f3",
+   "bytes": 8287
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_statement_import_api_admin_v1_environments_environment_id_statement_imports_post.py",
+   "sha256": "6bdebf1a0e66809d89a0e67e1bfca74194933a093601aeec56045c7cb309e6a1",
+   "bytes": 7298
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_streamed_statement_import_api_admin_v1_environments_environment_id_statement_imports_stream_post.py",
+   "sha256": "a2bae784f827de431e5a4fb65aa9ff48866010152f0ce792289cffa8d6cf7f22",
+   "bytes": 8189
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_subscription_api_admin_v1_environments_environment_id_subscriptions_post.py",
+   "sha256": "799a59766caca6b10d46888d57af3e97eb68900d4b410b95c4f5bb8f4d7b7fcd",
+   "bytes": 7591
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/post_subscription_invoice_api_admin_v1_environments_environment_id_subscriptions_subscription_id_invoices_post.py",
+   "sha256": "ac9b0b3b8ce33420694875dec29950873ce7b4881363922d298d4ff072f92002",
+   "bytes": 8548
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/admin/put_membership_api_admin_v1_memberships_put.py",
+   "sha256": "1bb0126860aa69e0ef975de7cea3946c2ffaa4ed1564d2c556a351f571ddcf56",
+   "bytes": 6689
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/__init__.py",
+   "sha256": "c1837a037fdbbd85b5dc1d49f58bd80a672fe4496cfaaf84d3b91927027b56da",
+   "bytes": 58
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/get_payment_evidence_api_v1_payment_intents_payment_id_evidence_get.py",
+   "sha256": "59b2124ea8311a1d05bbb035d3a8e25debe0d50728febfcbde438809350922e2",
+   "bytes": 6288
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/live_health_live_get.py",
+   "sha256": "f5a88aa426b4821bc812469a3319c65d6a7444fb6802a916cb29c103e46c20e6",
+   "bytes": 3411
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/login_api_session_login_post.py",
+   "sha256": "09b85437de7ac60cf112f3c0a1eb4747aadbdd0d7befe30042d7d812b082fac3",
+   "bytes": 4236
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/logout_api_session_logout_post.py",
+   "sha256": "0046cc0dfdb0eeaf4236bb4f58a5988e227f9c822758477cbb1c3a91d13c9c68",
+   "bytes": 6047
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/me_api_session_me_get.py",
+   "sha256": "76f136d6ab04a3c1dfc0d97a2a44156bdeee46506335a9b54d73e6ca2410d071",
+   "bytes": 5173
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/ready_health_ready_get.py",
+   "sha256": "89945ef6452a8989a3187222f2096df3e18f6092e748c1d871ad777b23e94067",
+   "bytes": 3442
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/default/retry_provider_lookup_api_v1_operations_operation_id_retry_lookup_post.py",
+   "sha256": "e0672694c3f804625341dbd7ba89f86ad35427d063e0bdf7b752fce8083f8da6",
+   "bytes": 6485
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/inbound_psp_webhooks/__init__.py",
+   "sha256": "c1837a037fdbbd85b5dc1d49f58bd80a672fe4496cfaaf84d3b91927027b56da",
+   "bytes": 58
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/inbound_psp_webhooks/post_psp_event_api_inbound_v1_psp_provider_post.py",
+   "sha256": "7a38311eb4c16506684cda9bea7dc936b462c3e6abfd1a54f5480909e18da309",
+   "bytes": 3909
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/inbound_webhooks/__init__.py",
+   "sha256": "c1837a037fdbbd85b5dc1d49f58bd80a672fe4496cfaaf84d3b91927027b56da",
+   "bytes": 58
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/inbound_webhooks/post_event_api_inbound_v1_connectors_connector_id_events_post.py",
+   "sha256": "aa4ee6a22ec7633a8c2c8aae0cb9c51b9d5f18544665b19e32fe4d975c5ad6fd",
+   "bytes": 5630
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/__init__.py",
+   "sha256": "c1837a037fdbbd85b5dc1d49f58bd80a672fe4496cfaaf84d3b91927027b56da",
+   "bytes": 58
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/get_operation_api_v1_operations_operation_id_get.py",
+   "sha256": "871ab7189572e03e3c2c320fa8ec936d9c2500c8ac83cfb79a4b9b68ab6faf59",
+   "bytes": 4708
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/get_payment_intent_api_v1_payment_intents_payment_intent_id_get.py",
+   "sha256": "7729fe58b9024b577df518da1d56e9da583138b321931938e1882756d677bb73",
+   "bytes": 4833
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/get_payment_intents_api_v1_payment_intents_get.py",
+   "sha256": "ef35448bd5713d068220e81167105cd45835f911c292bea74eb957d68d920e0b",
+   "bytes": 6525
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/post_authorize_api_v1_payment_intents_payment_intent_id_authorize_post.py",
+   "sha256": "390339c9b4be25e18c5548448705db7c714e46074dd9aa8c0f148d92edb0de14",
+   "bytes": 5906
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/post_capture_api_v1_payment_intents_payment_intent_id_capture_post.py",
+   "sha256": "8cdad6d6275be213c6d9941187d19c719eedbb2494f1b349569dceeeae388f13",
+   "bytes": 5896
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/post_customer_api_v1_customers_post.py",
+   "sha256": "08379032278f45a72d9e5ce7bd5ef5c9e4ee451ae320dfb90eabfd4eaaedd63c",
+   "bytes": 4740
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/post_payment_intent_api_v1_payment_intents_post.py",
+   "sha256": "ce4fc208fa551fcf0981934d0bc4601f0707211f3953822be2f951fe0260a0e2",
+   "bytes": 5488
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments/post_refund_api_v1_payment_intents_payment_intent_id_refunds_post.py",
+   "sha256": "7607a95c117293f121721c31cdac1b067bada842220a631e2474500ec8902352",
+   "bytes": 5892
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments_v2/__init__.py",
+   "sha256": "c1837a037fdbbd85b5dc1d49f58bd80a672fe4496cfaaf84d3b91927027b56da",
+   "bytes": 58
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments_v2/get_payment_intent_api_v2_payment_intents_payment_intent_id_get.py",
+   "sha256": "41d31e4b275ed591b492b37a13d6b494059cde568f6211e0e42f2fe0113465b0",
+   "bytes": 4833
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments_v2/post_authorize_api_v2_payment_intents_payment_intent_id_authorize_post.py",
+   "sha256": "0b9f48e569b697f3bac020d5505e13fc6192ea833dee0e8445a3857fc828068f",
+   "bytes": 6381
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments_v2/post_capture_api_v2_payment_intents_payment_intent_id_capture_post.py",
+   "sha256": "33ea1de8396381093ad17558eabc81802c6bce7c89cb9aa490c3e9fde8ada707",
+   "bytes": 6341
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/api/payments_v2/post_void_api_v2_payment_intents_payment_intent_id_void_post.py",
+   "sha256": "a89d627d6eebb9099838a017d778ea871349acbfb8b1f8db0e9a3ff0efb2ea11",
+   "bytes": 5881
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/client.py",
+   "sha256": "0c7acc301023368db8e96ae40fa7bc093b02fb18258c220c8fd56d491d9acd85",
+   "bytes": 12309
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/errors.py",
+   "sha256": "b6ba7ea79aa7d7f24b47119985d1ed20268d3da0ab70309ee138088a106b6af9",
+   "bytes": 546
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/__init__.py",
+   "sha256": "e696ae8a7418ca196e2361160189452f8c4136dc307962bd350bfa906c2d40b4",
+   "bytes": 22167
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/api_key_create.py",
+   "sha256": "00ec6bbb5968d3ca41730009306808dd9193775229a6b69cf096960d95b494e3",
+   "bytes": 1090
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/api_key_scopes_update.py",
+   "sha256": "6a2b566ee76ddd19bdf70cc2e7690f31c8b43e0ca9b06d55f3a9691208f6b92b",
+   "bytes": 973
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/approval_decision_create.py",
+   "sha256": "b7863d3b8a236bea7ccbcea27e4b3632e980a1a69393fdc8633b4c82e538e639",
+   "bytes": 1787
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/approval_decision_create_decision.py",
+   "sha256": "caafbe02322b7afd6b18f5d128b95e9caef148ca2eca28bdf0c2b4fae357fc04",
+   "bytes": 187
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/authorize_command_v2.py",
+   "sha256": "9c98eaca410f7aaa8e85610b535cc7f91ef463ee9d9527d599d6df5dfa930c7b",
+   "bytes": 1625
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/beneficiary_create.py",
+   "sha256": "b455c94ca64a38240a926eeb62e7644fff80b945119076f2216632e9abe7e7ad",
+   "bytes": 1479
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/body_post_statement_import_api_admin_v1_environments_environment_id_statement_imports_post.py",
+   "sha256": "9bb0fa1c3ef59b7f61ca30b5851c91ca78b3364d0ebe60f1ad22034e49f5ed79",
+   "bytes": 4873
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/body_post_statement_import_api_admin_v1_environments_environment_id_statement_imports_post_sourceformat.py",
+   "sha256": "5f40716d3f427c2ce4ce71a421a0106c951c9ee0bd5ff3a2a4cd6486cd3ffefc",
+   "bytes": 229
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/capture_command_v2.py",
+   "sha256": "15548842815365f2e1df01d1780f0015f6e4a30a229a93150885885b0d8a5aa0",
+   "bytes": 1519
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/citation.py",
+   "sha256": "d7ca98384e18a7cd13e21bbaadc703ecd20c0b96b125004e0cbd5adcc1519282",
+   "bytes": 1636
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/connector_verify.py",
+   "sha256": "efef17fc4033551c620d9b8385d9cab9b98e53d7bd194f37bd322d1025e60eb6",
+   "bytes": 1006
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/connector_verify_kind.py",
+   "sha256": "47adf830a63b7056fb6d85af5a340920d70ef19ae9e58bd83ad47917b0175041",
+   "bytes": 166
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/connector_version_create.py",
+   "sha256": "b20bc725dedfa1544fa51a5ad13901c444f2c96d5f628aafa2ae3d5db75363e0",
+   "bytes": 2325
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/connector_version_create_kind.py",
+   "sha256": "291b6fb778314fcaf4573ff21ca12c88d0ab7764e94efe0b9943f408a7347946",
+   "bytes": 199
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/context.py",
+   "sha256": "83b21c62e8a0684f1c199c2ad1ab987f3bb54bbce83febbb0fd111ca8fad2751",
+   "bytes": 1316
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/customer_create.py",
+   "sha256": "c8fcf815eb467eb3b9cc65286a37186686d8d25038e8f5a3494fa5523ddcea93",
+   "bytes": 1890
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/empty_command.py",
+   "sha256": "a3a1bf658bdf02e7b29b37034f30e4ea48187ea96c56cd52f81eae575532ee08",
+   "bytes": 635
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/evidence.py",
+   "sha256": "d9e2d89dc9d9c14d773957216347033b5d7ab4e3d512aeb30d262dfbb930dd4e",
+   "bytes": 1321
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_beneficiaries_api_admin_v1_environments_environment_id_beneficiaries_get_response_200_item.py",
+   "sha256": "427dec70312948f24b4c81d054c62aafc7effebc1f89d9b04e6bcc7cb7fdf20d",
+   "bytes": 1727
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_disputes_api_admin_v1_environments_environment_id_disputes_get_response_200_item.py",
+   "sha256": "43d24b43fc0e3633f0b3da69185709b37275f23d64cfdd390a1a7e097946da51",
+   "bytes": 1677
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_environments_api_admin_v1_environments_get_response_200_item.py",
+   "sha256": "3c5b96e902262c7cca0c8bb605bc785d7205b255970c1dd44fdd1aace95b9033",
+   "bytes": 1583
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_memberships_api_admin_v1_memberships_get_response_200_item.py",
+   "sha256": "fe46a29611b4b35c4516361d812d48a15a80731049f71b25ac42001a84fc617d",
+   "bytes": 1573
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_merchant_account_balance_transactions_api_admin_v1_environments_environment_id_merchant_accounts_merchant_account_id_balance_transactions_get_response_200_item.py",
+   "sha256": "edc8bb640e9fe811bb891b588e60a2df050d7a14e76966651b5f0ed201b4d350",
+   "bytes": 2054
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_merchant_accounts_api_admin_v1_environments_environment_id_merchant_accounts_get_response_200_item.py",
+   "sha256": "a364e021c74b58cc6184870924085863dfed73d65e0680f619d240c4d27c4a76",
+   "bytes": 1763
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_payouts_api_admin_v1_environments_environment_id_payouts_get_response_200_item.py",
+   "sha256": "4e97c474c46c3fda5dc5f634fbd2a00af14b15b82ddf9c73c0f2cdb36686176a",
+   "bytes": 1667
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_reconciliation_mismatches_api_admin_v1_environments_environment_id_reconciliation_mismatches_get_response_200_item.py",
+   "sha256": "db80830de616df9043b08d7c34313d87d17cedbd03504a1accc6bd0098e6a551",
+   "bytes": 1843
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_reconciliation_mismatches_api_admin_v1_environments_environment_id_reconciliation_mismatches_get_status_type_0.py",
+   "sha256": "c3c359937da94a4c76996e637407263bc911f0f4b40e918097fc3825edf18608",
+   "bytes": 283
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_recovery_cases_api_admin_v1_environments_environment_id_recovery_cases_get_response_200_item.py",
+   "sha256": "3e5a2dda27f1648c81a61fe17912f5de1df109af4b985df18fa29a89612f2252",
+   "bytes": 1733
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_risk_reviews_api_admin_v1_environments_environment_id_risk_reviews_get_response_200_item.py",
+   "sha256": "c09524116bb3ce1bd55a67236455af46e8fcf1004ebe89bebf3327f2089542f7",
+   "bytes": 1713
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_settlement_forecasts_api_admin_v1_environments_environment_id_settlement_forecasts_get_response_200_item.py",
+   "sha256": "31cfa51b90150dbf150314355095746e84d594ee5c0a055c119525e064864beb",
+   "bytes": 1793
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_settlement_policies_api_admin_v1_environments_environment_id_settlement_policies_get_response_200_item.py",
+   "sha256": "62fba687b63361e051f6143450d263c88fecca14b5e8f54f7c7eb12c7b13927e",
+   "bytes": 1783
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_settlement_questions_api_admin_v1_environments_environment_id_settlement_questions_get_response_200_item.py",
+   "sha256": "c171bd6c954e0be51652fc0a1d8fd9abd9d70454c44e9de0ead4567108a421d9",
+   "bytes": 1793
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_subscriptions_api_admin_v1_environments_environment_id_subscriptions_get_response_200_item.py",
+   "sha256": "20771eed9891a7a49d776966f28b939beaa3ce48d60312b21855522de8e50fef",
+   "bytes": 1727
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/get_workflow_runs_api_admin_v1_environments_environment_id_workflow_runs_get_response_200_item.py",
+   "sha256": "f8525e3a24a26ffa09ae1339a086fa4d6b9ddc912510bb5b87e6e9b2f22f09f5",
+   "bytes": 1723
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/http_validation_error.py",
+   "sha256": "4f1b635e799813383cbe472f7213801dee008236bf196c2e4987fd59db1df076",
+   "bytes": 2531
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/login_request.py",
+   "sha256": "94dfead5d8157b5ce17ea0bb0e6fe4bd64cfb0695b3e6f5c4f38bd84e306933f",
+   "bytes": 1891
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/membership_update.py",
+   "sha256": "c713ad2b6056cc0fec6212d1a5b1c94fa9e94160846f94c558e4ddfbabc294bb",
+   "bytes": 1890
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/membership_update_role.py",
+   "sha256": "b9df30ff118f68302651fc4eeb74e337e3f8fb0ff877d0fc26930017d404bfe6",
+   "bytes": 293
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/membership_update_status.py",
+   "sha256": "d10ce78cdb5f57b7fcf185486a758ff4087feb049cfd0581fcd55c4a50671d15",
+   "bytes": 175
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/merchant_account_create.py",
+   "sha256": "d8101ae1ce186fd029dbdbeac6855971e40c49a2b8fb83d9f4f38dfd03347404",
+   "bytes": 1100
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/mismatch_note.py",
+   "sha256": "76c6a070601e03ef786fe2d7aab06172164571d78eef6e2b3a91997d9ee84d34",
+   "bytes": 869
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/mismatch_resolution.py",
+   "sha256": "28a6b85d3df4b6113cb2fd7895f22c1c808bf05aa9fe14b8fcb7e6e06ed2c6c9",
+   "bytes": 1848
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/organisation_create.py",
+   "sha256": "4b36c50a7a1db3a45dc36ce43309233fe1b0db90625c98d174d90c13630bd3b6",
+   "bytes": 893
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/payment_intent_create.py",
+   "sha256": "f0a78e46dc090ac1301d23cd82dd5c83fff24a621c8c447398e9f362258fa5e8",
+   "bytes": 1959
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/payment_intent_page.py",
+   "sha256": "78a22bb28d52ab7aca1cf8ae4976cba7ebf2cd77d7c994d7985de083fa7123e3",
+   "bytes": 2638
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/payment_intent_summary.py",
+   "sha256": "2c64f602834548617e31a2fd7a09a463b829bb4485468f0119b6d39822d2c5fe",
+   "bytes": 3649
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/payout_create.py",
+   "sha256": "6124c9c1b256bed37e137c4ad74ca4b3fb93a11043a14f0ba9034c734b50bf04",
+   "bytes": 1793
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/recovery_opt_out_create.py",
+   "sha256": "14156b57f7c133ba1ff041c9ce8e95d1c3c89abb4bd460a9e6a399aa978d3688",
+   "bytes": 1787
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/recovery_opt_out_create_channel.py",
+   "sha256": "1747f173c278d42a2b0981b21d88cefee915028a647e882a065f8b2cc978e85f",
+   "bytes": 216
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/recurring_failure_create.py",
+   "sha256": "9fc7c4a537f9552b142d79ce44d9f078a5178cfb42f9c7a287ba3e5fc7e111a5",
+   "bytes": 2323
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/recurring_failure_create_outcome.py",
+   "sha256": "c86f5e255ab24238accc382dad09f02b3ade4a0182fbeaee56be014e43236169",
+   "bytes": 218
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/refund_create.py",
+   "sha256": "97ec1bebb13b8588f3014638631202df3f3c1356aa0e2c78fb0948014a13ab9e",
+   "bytes": 2391
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_create_scenario_api_demo_scenarios_post.py",
+   "sha256": "2bae6829f4816ae449d9102517bc3737b59d7f7e76f410cffff097a6e657b8fb",
+   "bytes": 1509
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_delivery_api_v1_webhook_deliveries_delivery_id_get.py",
+   "sha256": "28db27a37df7a10df4a8726ecb7a216a094db91b2340ba2ca7cbf2ed79079cc9",
+   "bytes": 1578
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_dispute_api_admin_v1_environments_environment_id_disputes_case_id_get.py",
+   "sha256": "866e56ac20ce807ccfc663d4d8d2dde7c3be1c7c8706a447ed8bc96e93685593",
+   "bytes": 1667
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_merchant_account_balances_api_admin_v1_environments_environment_id_merchant_accounts_merchant_account_id_balances_get.py",
+   "sha256": "27bd4eb1e6e04cff32ed2965856bfccb770ecf50f07c121dea4226d4df57dfac",
+   "bytes": 1897
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_payment_evidence_api_v1_payment_intents_payment_id_evidence_get.py",
+   "sha256": "73d70e5bc37ceb19a5b78e66d6307e1fedeb8acc32e1c8ec0956e02362a7086e",
+   "bytes": 1639
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_portfolio_analytics_api_admin_v1_environments_environment_id_analytics_portfolio_get.py",
+   "sha256": "a94f3fbd94f566a2628a2a12f49292563b242306f2e0b159959be07936e41c3c",
+   "bytes": 1742
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_recovery_case_api_admin_v1_environments_environment_id_recovery_cases_case_id_get.py",
+   "sha256": "ec3491732c50a3b4e485042b622b81f3e36c405e9e31b21ce8a2068541096f19",
+   "bytes": 1723
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_risk_review_api_admin_v1_environments_environment_id_risk_reviews_review_id_get.py",
+   "sha256": "40de892a288fa6abc3a1f3805cb5b69002e1c4f99de813878da3e3f9e61639a0",
+   "bytes": 1713
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_scenario_api_demo_scenarios_scenario_run_id_get.py",
+   "sha256": "f9b8caf3e57e7ecaeda1294848421cfc62079b0fc7fedf47e4ff745c3fc4f46b",
+   "bytes": 1563
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_settlement_forecast_api_admin_v1_environments_environment_id_settlement_forecasts_forecast_id_get.py",
+   "sha256": "7c953b8efc3f4ec7b0f4733be55f76bef00bcb7849f5c1ee53b33b8fe72911b9",
+   "bytes": 1803
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_settlement_question_api_admin_v1_environments_environment_id_settlement_questions_question_id_get.py",
+   "sha256": "5462cd4a95dd8ab1adf94ef34b127a1197d1ac8977b5d4885e7294c542b597d4",
+   "bytes": 1803
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_get_workflow_run_api_admin_v1_environments_environment_id_workflow_runs_run_id_get.py",
+   "sha256": "f5d32e3d01a934d01430f1061ef5fdc9ad72258f20392da7c407e043b1a403c4",
+   "bytes": 1708
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_live_health_live_get.py",
+   "sha256": "31a118001c216f8a08484614cf0c4c43702de80cf661ad6ddf0535086eff79f4",
+   "bytes": 1418
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_logout_api_session_logout_post.py",
+   "sha256": "a9dd81e84d0d765c8aaed578cce128da760135358c69203953d7ae13929cceb0",
+   "bytes": 1469
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_patch_api_key_scopes_api_admin_v1_environments_environment_id_api_keys_key_id_scopes_patch.py",
+   "sha256": "69f895806235bdeda28fecc3d6a5005b9dac15121f7dc84e2be9a819b05be8e0",
+   "bytes": 1744
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_agent_dispute_draft_api_admin_v1_environments_environment_id_disputes_case_id_agent_drafts_post.py",
+   "sha256": "389d08d1a93ba1c9319277c22ceac1208ecfe51d3d2edd82ca0eeb48c197561b",
+   "bytes": 1794
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_analyst_dispute_draft_api_admin_v1_environments_environment_id_disputes_case_id_drafts_post.py",
+   "sha256": "954a506053dd5a66b54628f10726e035217c0ae0f5ce15447144bf77f0433f55",
+   "bytes": 1776
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_api_key_activation_api_admin_v1_environments_environment_id_api_keys_key_id_versions_version_activate_post.py",
+   "sha256": "5159aa88a9c781eee45b7e8478d2d409b80ead11df888639f1ce3b1b87eb6c72",
+   "bytes": 1845
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_api_key_api_admin_v1_environments_environment_id_api_keys_post.py",
+   "sha256": "e08ed42198457d0eb35ac326cced27aa3be1103c2760ee6043bc010a8738d31d",
+   "bytes": 1637
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_api_key_revocation_api_admin_v1_environments_environment_id_api_keys_key_id_revoke_post.py",
+   "sha256": "90ea2410e24d020889baff4070165f9c7822e410682ad02954d78d1fd702a208",
+   "bytes": 1754
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_api_key_rotation_api_admin_v1_environments_environment_id_api_keys_key_id_rotate_post.py",
+   "sha256": "12f85774d6f8166623a75b051776f6a99adc02ba11bcbad5142fcb2ab1c716cc",
+   "bytes": 1744
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_approval_decision_api_admin_v1_environments_environment_id_approval_requests_request_id_decisions_post.py",
+   "sha256": "b2dca33eb2cc78eaefa0123a12682ee1e1f2874448ae9f9b976cac03083a2c6b",
+   "bytes": 1831
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_beneficiary_api_admin_v1_environments_environment_id_beneficiaries_post.py",
+   "sha256": "30dca9e612543b4fda941530647564b7b00038fb1b39e78ec9a4030d1796d8a4",
+   "bytes": 1686
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_connector_version_api_admin_v1_environments_environment_id_connector_versions_post.py",
+   "sha256": "f89c201a715f8b755ddad9de8e172b7f1c913d01026eb5c2385564c3c52a6e6b",
+   "bytes": 1737
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_delivery_replay_api_v1_webhook_deliveries_delivery_id_replay_post.py",
+   "sha256": "fdcf9c549b7cf5a0b862a03aecf5d7595b11e321efb2787b878da2ac0ed6848b",
+   "bytes": 1654
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_dispute_package_api_admin_v1_environments_environment_id_disputes_case_id_packages_post.py",
+   "sha256": "4519469a27ed143cee9c9ac0ece88347be21ce29f4c75fa1276a549a0683f769",
+   "bytes": 1758
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_dispute_submission_api_admin_v1_environments_environment_id_dispute_packages_package_id_submit_post.py",
+   "sha256": "de616fe907c51a5d35d99334a8c9f52f5882ccee144058f38aa0c3fe9f2895f1",
+   "bytes": 1816
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_merchant_account_api_admin_v1_environments_environment_id_merchant_accounts_post.py",
+   "sha256": "373d930545063ebefcf48cde64bc48a45a18d148208c64686796a4b1b2ae48b3",
+   "bytes": 1727
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_mismatch_acknowledgement_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_acknowledge_post.py",
+   "sha256": "67762c29b4ac6a8983df8e0e4cbf9bf3dfe16a70c39fb2acea6a9026b308ad02",
+   "bytes": 1921
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_mismatch_evidence_version_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_evidence_versions_post.py",
+   "sha256": "ac3812adbc56ea0abb3fb1df2653e99206ecd0b89a6565d6cffa829fd5722c64",
+   "bytes": 1952
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_mismatch_resolution_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_resolve_post.py",
+   "sha256": "0ca16eda43d77ebc625a609aec1ff26c169402869832d9b9639fa83e266e1e4d",
+   "bytes": 1876
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_organisation_api_admin_v1_organisations_post.py",
+   "sha256": "14bd14ffe0ae43c113b4b8e16ac9753d7961b143367b3819e9a85ed045e5f693",
+   "bytes": 1557
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_recovery_action_api_admin_v1_environments_environment_id_recovery_actions_action_id_execute_post.py",
+   "sha256": "7f5559847e32972a5db394a9ca860bec73afe1119f16a3a58c6d67b458c12b81",
+   "bytes": 1801
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_recovery_opt_out_api_admin_v1_environments_environment_id_recovery_cases_case_id_opt_outs_post.py",
+   "sha256": "e3c9482f556d60c6e9a05219ff4b1c050dc3ad1a87c71f890d2eb936177996fc",
+   "bytes": 1787
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_recurring_failure_api_admin_v1_environments_environment_id_subscription_invoices_invoice_id_failures_post.py",
+   "sha256": "e98699e2ce35ff1207dec1d02464db6aaab2f8708c23f9b55f37fbeaff898727",
+   "bytes": 1846
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_risk_annotation_api_admin_v1_environments_environment_id_risk_reviews_review_id_annotations_post.py",
+   "sha256": "9481059c8f5292b4f61eef3526284a0836f42beef59f061dac5a48db16c20c4c",
+   "bytes": 1801
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_risk_disposition_api_admin_v1_environments_environment_id_risk_reviews_review_id_escalation_disposition_post.py",
+   "sha256": "b79c4947686b1e037100831ee932699a2000ccb555cc32a45cc44a4836735f5f",
+   "bytes": 1859
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_risk_review_api_admin_v1_environments_environment_id_risk_reviews_post.py",
+   "sha256": "15b638a372b945afae2690d5cb0f7f9998d3020d7059225eff25adaea65e6859",
+   "bytes": 1677
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_settlement_forecast_api_admin_v1_environments_environment_id_merchant_accounts_account_id_settlement_forecasts_post.py",
+   "sha256": "1657b724dea0832e5bc0edafcd0139c92301932093275287e15d6ff3b962628c",
+   "bytes": 1894
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_settlement_policy_api_admin_v1_environments_environment_id_settlement_policies_post.py",
+   "sha256": "bf4b4016ebfd20442480fe768bbcc46a291aea60d4d118002401997f9dc95f8b",
+   "bytes": 1742
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_settlement_question_api_admin_v1_environments_environment_id_settlement_questions_post.py",
+   "sha256": "3d4a7cad6d07019a21fa0d41066cecf27aa3772b6b285943db35248f5cc8adb5",
+   "bytes": 1757
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_subscription_api_admin_v1_environments_environment_id_subscriptions_post.py",
+   "sha256": "42224154aacaec56fd6ca4896ccc0c87254db056b03ae70cae25557eff029058",
+   "bytes": 1691
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_post_subscription_invoice_api_admin_v1_environments_environment_id_subscriptions_subscription_id_invoices_post.py",
+   "sha256": "3d079f651ecd36c71b15768467a78a01561e60f6abcb3ffdc911efdf457914cb",
+   "bytes": 1848
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_put_membership_api_admin_v1_memberships_put.py",
+   "sha256": "44da38fbc760958bde8f28049608d214ddfa08fc4feedc312ac266282ad0f474",
+   "bytes": 1527
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/response_ready_health_ready_get.py",
+   "sha256": "b01dd5b18ab2aa8b7e5ea53f5df67b195fd1550dc0a728c1e0e7bf6d70e562fc",
+   "bytes": 1428
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/risk_annotation_create.py",
+   "sha256": "20fbac15c4d5b5c285b36994eca7321af7a35876d42c3f55df066dadfc2e5967",
+   "bytes": 903
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/risk_disposition_create.py",
+   "sha256": "a5c42238f5bcf6b8919130a97edd60743adb039b35d4dac57aebfceee30efb76",
+   "bytes": 1311
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/risk_disposition_create_disposition.py",
+   "sha256": "cd73b175b014fb519eb920800655d5df31c86f0c6e291665d22355007c838f97",
+   "bytes": 265
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/risk_review_create.py",
+   "sha256": "cc747b43934316e4dbe7fc167e878eacca3ecc6d7f009671f78fa6458ad3e209",
+   "bytes": 1071
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/risk_review_create_siteref.py",
+   "sha256": "10c12ce6f0b5cfa1bff3199c743a4956415568013d819ae2405b4622899b60fb",
+   "bytes": 370
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/scenario_create.py",
+   "sha256": "8a9cc7e71514718718143d94753f9542616bb04f5d92bf7f13839a173896a431",
+   "bytes": 1260
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/session_response.py",
+   "sha256": "f3f92f3a72717bedc4b32493eb9b8ae852877b03515615e2583b308417f80fc5",
+   "bytes": 3763
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/settlement_policy_create.py",
+   "sha256": "9c035261689451d1ed32022d3f4f61a176d45fe672ffee7ccb975ab6c97ddaaa",
+   "bytes": 2468
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/settlement_policy_create_weekendhandling.py",
+   "sha256": "30856594ec74f0d814bb12f30a709c79d07a1887229c774e1c08cb383de876cb",
+   "bytes": 184
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/settlement_question_create.py",
+   "sha256": "0047d5ed80c5e5403be6d2f79901438a5b19e0bf1694f0c986cb85c5636f8c03",
+   "bytes": 1850
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/structured_dispute_draft.py",
+   "sha256": "d041e061f18282c1320c4c98121c0a9c7dda387eba19be26e18a5bb8a0e85f66",
+   "bytes": 2689
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/structured_dispute_draft_confidence.py",
+   "sha256": "d6666f73a6278e6da7c413c4903ba0aab530b1a520cf04b0eda529e02a016ff1",
+   "bytes": 193
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/subscription_consent.py",
+   "sha256": "8a269ab84d65642a66a12f88349f6f9b97bd0bf7565587ad44ac04a7c448bc10",
+   "bytes": 1671
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/subscription_consent_channels_item.py",
+   "sha256": "4705b21d652c6bce81f31de16e935f397d65cb4f560b861e31b34995b0539d9a",
+   "bytes": 204
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/subscription_create.py",
+   "sha256": "838bbefc1c9d37256f757193a0eb0a1f04a05d8eec35af55945c07d8a6e243f3",
+   "bytes": 2103
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/subscription_invoice_create.py",
+   "sha256": "ec2e913af0e6d1ef2b71af4aaa0d958aee05f6add6878e275bfe8cca8e40e3a2",
+   "bytes": 1268
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/models/validation_error.py",
+   "sha256": "c1a44f6c26dfa774c1610986a1277606bbf6f589a10e1eadf32bd013a516cb42",
+   "bytes": 3188
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/py.typed",
+   "sha256": "f19254b31662b8ecb5a0979586c4d64214c6ffaa535475579398492fbf5e6d39",
+   "bytes": 25
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/_relaypay_generated/types.py",
+   "sha256": "93df9d75883a4eafac77dd21bc6907f3ef612e3f7841e08656618dcf6c4ce494",
+   "bytes": 1350
+  },
+  {
+   "path": "packages/relaypay_sdk/_generated/pyproject.toml",
+   "sha256": "dc168f6b6a115a4f058b32279981c4b7a305c2868f44750bb6557161a6b055a0",
+   "bytes": 525
+  },
+  {
+   "path": "packages/relaypay_sdk/client.py",
+   "sha256": "cc511924a22ba441207fa38663ef34e9c3961c18f9f6ee7ab809c94d327c721b",
+   "bytes": 7578
+  },
+  {
+   "path": "packages/relaypay_sdk/errors.py",
+   "sha256": "2ba9ab36dcc9e5de5773212ceaffa8dd9fedd85439df768edd49a3171e78c0cf",
+   "bytes": 380
+  },
+  {
+   "path": "packages/relaypay_sdk/retry.py",
+   "sha256": "cae9e0c5f5f79dfe8787c4611eafb1f1a8c520c5e6722799265a23512a6b2834",
+   "bytes": 885
+  },
+  {
+   "path": "packages/relaypay_sdk/webhooks.py",
+   "sha256": "c66e9ef7e4da5b25076f3d099802aaf392a91818c56596296648544b4b79fbbf",
+   "bytes": 597
+  },
+  {
+   "path": "pyproject.toml",
+   "sha256": "6b2f37e2cca865493092079ad7dce3a3ec1f9ee63106acfb4bd8aae47b4e31a3",
+   "bytes": 2463
+  },
+  {
+   "path": "scripts/__init__.py",
+   "sha256": "bd63bb1f3caec43c8ae6f5adcf5f08171e41a9ed5b822dac9cb5ccb004149306",
+   "bytes": 52
+  },
+  {
+   "path": "scripts/bench_contended_postings.py",
+   "sha256": "5f20bb6b45a094250cad5b64d9732d7a50bc5be22266eabc62ae8ee73593333a",
+   "bytes": 11112
+  },
+  {
+   "path": "scripts/bench_payout_locking.py",
+   "sha256": "e65e32e80bfb0bb0c2e7ddbe5575b351acc107297377186ffde8af3b30472602",
+   "bytes": 12006
+  },
+  {
+   "path": "scripts/bootstrap_platform_admin.py",
+   "sha256": "eb5af8f7c723cec174dd3bb42c0d873019e5a3ae53d3b7d5d7469136cadee63f",
+   "bytes": 2344
+  },
+  {
+   "path": "scripts/build_m7_failure_report.py",
+   "sha256": "729ebfe1c26a0ba6584085eb44d4a504bf1da48d2766c6eb09e362a95734e9f9",
+   "bytes": 2070
+  },
+  {
+   "path": "scripts/capture_m7_query_plans.py",
+   "sha256": "be5cb204d3dd2f03904b15df04e115436dd9930335b91d564539032d53ad9eb6",
+   "bytes": 2858
+  },
+  {
+   "path": "scripts/capture_money_path_plans.py",
+   "sha256": "54b9db31d70870946dcb493f0c6f9fc0334354cb19b3825ab10c23971972dfd2",
+   "bytes": 21800
+  },
+  {
+   "path": "scripts/chaos/__init__.py",
+   "sha256": "9e399052530f9c6d125c32cabc5df9608aa43c758da95b8b5ad58482559d740a",
+   "bytes": 376
+  },
+  {
+   "path": "scripts/chaos/driver.py",
+   "sha256": "ebad3ee62151b7d511f40e8ad738468d27fe78abfd3d39faa3179b4b62fac4f5",
+   "bytes": 41427
+  },
+  {
+   "path": "scripts/chaos/faults.py",
+   "sha256": "d809c55ecaed2dbe14f944ddcfef951df3cc47134471b3cfe05bae07c68677d8",
+   "bytes": 2172
+  },
+  {
+   "path": "scripts/chaos/full.py",
+   "sha256": "d83e9bd3e2c993a3fa1a2be10100bd479754169de050c65e10857f3b4909bc7d",
+   "bytes": 30248
+  },
+  {
+   "path": "scripts/chaos/ops.py",
+   "sha256": "ae461f09ecb44ed36a6968d2b18d60bd58dacf2b528bdfaef2e9aa52579caff4",
+   "bytes": 11211
+  },
+  {
+   "path": "scripts/chaos/run.py",
+   "sha256": "1327dab31b04b86266dd1752b3954a80d5ccf60c739241ebfdda0d457be83c0a",
+   "bytes": 10132
+  },
+  {
+   "path": "scripts/check_api_compatibility.py",
+   "sha256": "397c03a53466b6bd610eef9692618db862f63a62d6dac2ce7b3fa27f1e54c74b",
+   "bytes": 1202
+  },
+  {
+   "path": "scripts/check_sdk_generation.py",
+   "sha256": "c2a39ead6feed170d576002e1fe51ade55ae6695c7fac8daba669cf5837816d1",
+   "bytes": 1630
+  },
+  {
+   "path": "scripts/ci_local.sh",
+   "sha256": "93fc69bcdf03cd42ac8506d10034f96591d685d3cd487ae31c461e8734151084",
+   "bytes": 2012
+  },
+  {
+   "path": "scripts/compare_live_providers.py",
+   "sha256": "af311eaef872fc259be68f1dc93520b9a1256d90be08d5c8eeb72976b147ef1e",
+   "bytes": 10156
+  },
+  {
+   "path": "scripts/connector_demo.py",
+   "sha256": "487bf45d0ac006b96421f68458dbac71713f40169b6a4629b8d98ec46ad97d5a",
+   "bytes": 6347
+  },
+  {
+   "path": "scripts/generate_openapi.py",
+   "sha256": "cbe06db30d5a955957a3e27987c751e1139b0a699b5c10fe367c94ebb5ddeb1e",
+   "bytes": 2356
+  },
+  {
+   "path": "scripts/generate_v1_eval_fixtures.py",
+   "sha256": "d5dc64d2cd218c2cc714418a10c876e2c99392c62ea436cddcd82cfc7b5daaca",
+   "bytes": 6947
+  },
+  {
+   "path": "scripts/live_psp_smoke.py",
+   "sha256": "1050a3fc01f681bb8ba6a12c336628058f1ffe3cac3b0c89396cb07aa5de2316",
+   "bytes": 3015
+  },
+  {
+   "path": "scripts/loadtest_seed.py",
+   "sha256": "ce20b25af6d66a5feff719ab1024ccce2c73a06ce7340a6f9a0ecda666ca7d15",
+   "bytes": 4566
+  },
+  {
+   "path": "scripts/lost_response_demo.py",
+   "sha256": "cbe20df272351e3208b88c47b3af04c07daa39d03c10c4855dd636a3ffc34300",
+   "bytes": 18007
+  },
+  {
+   "path": "scripts/machine_info.py",
+   "sha256": "11ebd0e4b1cee83f182eb070ecd4af797d228e64762f1baaa5b983eb9d4fecf7",
+   "bytes": 3760
+  },
+  {
+   "path": "scripts/measure_m7_performance.py",
+   "sha256": "f041f7cb4e8c108101e1acb7e7ebfa261885614fce8159ce75c54ea7ada3e858",
+   "bytes": 3288
+  },
+  {
+   "path": "scripts/merchant_balance_demo.py",
+   "sha256": "75ef9d5823e1eebeae08529430a87d4bd723d48882dfb8a46d271d34c63553cd",
+   "bytes": 4126
+  },
+  {
+   "path": "scripts/portfolio_demo.py",
+   "sha256": "df51d5c5138735d2922f9f2b7e3accbb9e1c132c9bd747a9f436971d764b9dcf",
+   "bytes": 15400
+  },
+  {
+   "path": "scripts/reconcile_scale_proof.py",
+   "sha256": "6f9548b2d3932d32de2f317acb3ad7a78e283171d67b71b36e947f95487c6e16",
+   "bytes": 17278
+  },
+  {
+   "path": "scripts/reconciliation_demo.py",
+   "sha256": "9e6988197366fd2fa9ded0789cb79bad27eeb2c89dcae45a43d690bea3cd108f",
+   "bytes": 3895
+  },
+  {
+   "path": "scripts/reset_sandbox.py",
+   "sha256": "fe54d402237f21c1932c84c2aed95755dd90d8042a08a03e09c7385faf4424ea",
+   "bytes": 2662
+  },
+  {
+   "path": "scripts/run_evaluations.py",
+   "sha256": "f67d5b0dbade425a8b03897898d31722f0f4611cb0318b9b8e427513cc9e0fd4",
+   "bytes": 25853
+  },
+  {
+   "path": "scripts/run_loadtest.py",
+   "sha256": "ff74c063f8a8298608cbd4a0cc4a9594d840928f1e2a4c0691ad5414576667e1",
+   "bytes": 2776
+  },
+  {
+   "path": "scripts/seed.py",
+   "sha256": "adaa88c8b220e20c941ea8d401f9fad0726a0f6c8986d8a96830cf5645b0071e",
+   "bytes": 24433
+  },
+  {
+   "path": "scripts/verify_m10_upgrade.py",
+   "sha256": "e7c4e30c1a2c65d8c100ca51ac60e5ef9d0f334c895292db65c2e37891dd4fd0",
+   "bytes": 2839
+  },
+  {
+   "path": "scripts/verify_m11_upgrade.py",
+   "sha256": "ab2ef796831a08947e8146e0048c2337e4ff8d408dc8f290687261cbe100a82f",
+   "bytes": 2271
+  },
+  {
+   "path": "scripts/verify_m12_upgrade.py",
+   "sha256": "b5c9bde03ad1388b07b30a9217d516b9dcb48e4336d1c5ef1e124cd07a25b89a",
+   "bytes": 2391
+  },
+  {
+   "path": "scripts/verify_m13_upgrade.py",
+   "sha256": "ef0c4971bfe6ba98f4824294bdeb09c6355c45e577c160d981cf3b3f9dc0a73e",
+   "bytes": 2304
+  },
+  {
+   "path": "scripts/verify_m14_upgrade.py",
+   "sha256": "779e9dc2aee760bbe890ff6fadbfbe72c8bf4f877658247e693c8fee153c467e",
+   "bytes": 2315
+  },
+  {
+   "path": "scripts/verify_m15_upgrade.py",
+   "sha256": "36eea832f7b02574df0cfbb7a728407fca02f7107afcc92fc93dc41e7c3b73a9",
+   "bytes": 17549
+  },
+  {
+   "path": "scripts/verify_m16_upgrade.py",
+   "sha256": "610c4ddb9cbe7a43da43f1c46a60afa50d5f146f53ba7e60b7992145579e002b",
+   "bytes": 22204
+  },
+  {
+   "path": "scripts/verify_m17_upgrade.py",
+   "sha256": "38f630a0f07de3f90a9f8562bbfb93d547d0672cb2ac773c53eb784127ba4380",
+   "bytes": 6366
+  },
+  {
+   "path": "scripts/verify_m18_upgrade.py",
+   "sha256": "2726f16e95f20bf7b43fedf3d70fb8f79356ba7a10105f572e2a87f4d7a98e43",
+   "bytes": 8175
+  },
+  {
+   "path": "scripts/verify_m1_upgrade.py",
+   "sha256": "cdc71fe54312c4e7311ca45d51a2315d1213bfa8ad622e1b2b99abee77856458",
+   "bytes": 15428
+  },
+  {
+   "path": "scripts/verify_m2_upgrade.py",
+   "sha256": "5ded1e99236f2c4d1fae2e2554860359af17edbde8c4d2839eacd711db4fcadc",
+   "bytes": 7930
+  },
+  {
+   "path": "scripts/verify_m3_upgrade.py",
+   "sha256": "108fff1a0600d1263aa0f394384339958e0df03488ec8073e53108684fc58d7c",
+   "bytes": 7259
+  },
+  {
+   "path": "scripts/verify_m4_upgrade.py",
+   "sha256": "b2d1c6772e614641c68123becd02495ccf22a6e06fe15e4391af63f3a5df856d",
+   "bytes": 3364
+  },
+  {
+   "path": "scripts/verify_m5_upgrade.py",
+   "sha256": "f9e06ff2a5f4c41fd3a4957bc5fd32ccf3d702c0fdadea972766c335dd1180cc",
+   "bytes": 2557
+  },
+  {
+   "path": "scripts/verify_m6_upgrade.py",
+   "sha256": "52ca791c9209492ec563f859d737349cb6853ba76e00293d403544c468992373",
+   "bytes": 2029
+  },
+  {
+   "path": "scripts/verify_m7_evidence.py",
+   "sha256": "c259b3e61b11757b41ca1665a20f767509c0384e65577158c6005bdd2dbde97a",
+   "bytes": 1335
+  },
+  {
+   "path": "scripts/verify_m7_upgrade.py",
+   "sha256": "e853c2f008f30a5c6e67bf2bb2d1b7e38c786c311451e638db07fbaf796bb0ce",
+   "bytes": 3457
+  },
+  {
+   "path": "scripts/verify_m8_upgrade.py",
+   "sha256": "ef7f8a552ad9c46597bec15f18c8984d222e011e39e866f5852d264249f1e550",
+   "bytes": 1369
+  },
+  {
+   "path": "scripts/video/build_release_video.sh",
+   "sha256": "f9f4c511e7468d3033793facd4a167ae1914f29239e7f809c0523f724a4e6782",
+   "bytes": 1966
+  },
+  {
+   "path": "tests/conftest.py",
+   "sha256": "21aa77d437b0fd791b5fce9211eba7f54bcee622b16ae2e611f3589a3083c9f5",
+   "bytes": 762
+  },
+  {
+   "path": "tests/fixtures/disputes-v1.json",
+   "sha256": "4956b7d6b70511356208f5613d825863f9b738fa1d1f2c3b6e09c31b23c62f62",
+   "bytes": 2106
+  },
+  {
+   "path": "tests/fixtures/evaluations/v1/adversarial-v1.json",
+   "sha256": "a6ef0f6387ceb6fd57f7ebd116849910d4ddbb447c7f539c99950efaab275f73",
+   "bytes": 1892
+  },
+  {
+   "path": "tests/fixtures/evaluations/v1/disputes-v1.json",
+   "sha256": "b5a2814b4f9c47de4716fb5d1444164765b72d1e08a9a29b5640430415941082",
+   "bytes": 16874
+  },
+  {
+   "path": "tests/fixtures/evaluations/v1/recovery-v1.json",
+   "sha256": "7b6af4db7b6dd8ebad1138e17117ccbb4280d108ea175563cc3fc31f676df89c",
+   "bytes": 9913
+  },
+  {
+   "path": "tests/fixtures/evaluations/v1/risk-v1.json",
+   "sha256": "6d57592f34b1bfc45ce28100bd5f07064e2473d4bbdaaa0fb2a5cb3755e156db",
+   "bytes": 4335
+  },
+  {
+   "path": "tests/fixtures/evaluations/v1/settlement-v1.json",
+   "sha256": "144bbf00c3b1a89429405034b6de286660a3c7e4947ba56e6689f9c92034ca8c",
+   "bytes": 4072
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/README.md",
+   "sha256": "4497933dbc1a6b72e29664abff1df1f4fab924fd7be60cbe0142428fafa022ee",
+   "bytes": 593
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/auto_refund_success.json",
+   "sha256": "46d37dee37b966e80b6d30aae968a5b707a96353a408d41f8a2f9d28e5ed0473",
+   "bytes": 644
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/payment_failed.json",
+   "sha256": "09d5c62db93c5337bba2ee9299158a6ea61da8b4cc146205e4b54fada79cd21e",
+   "bytes": 450
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/payment_success.json",
+   "sha256": "da18d7f4f415842fb904e10c0c427cfa635e30beeb3252271f1d105cd56d49bb",
+   "bytes": 431
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/payment_user_dropped.json",
+   "sha256": "86cb643084a230ce6aae61fad65d3f9dec75f9b7072a267674cc593703d31eb0",
+   "bytes": 423
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/refund_success.json",
+   "sha256": "efe94755a47efd96a0f6a407495a4cb134f1d3b983ee15398845fc92bfa9be6f",
+   "bytes": 619
+  },
+  {
+   "path": "tests/fixtures/psp/cashfree/settlement.csv",
+   "sha256": "c540a62e7ccff8078cf4db21b2058e5a105f282d937d93e5521055bb3992ed47",
+   "bytes": 138
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/README.md",
+   "sha256": "5aecf3c927509b326566434b609c8375dbe233bbdb142239436a4aa3e533e2ef",
+   "bytes": 883
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/payment.authorized.json",
+   "sha256": "42497911b1d61e1af0582e462c5468076545d013bf4c082a9d86fd2bfaed9817",
+   "bytes": 367
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/payment.captured.json",
+   "sha256": "230e6657f1cd16a3b6b68df6522631610a2c4ab148275c56cda24a0865b94f3d",
+   "bytes": 339
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/payment.failed.json",
+   "sha256": "803d07cae7273e85581a80a94be2275042b94730a5cc01d12d3d91c9fe9e9145",
+   "bytes": 349
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/refund.failed.json",
+   "sha256": "69eed575bf057c95cb89591a62f6503caaa5548a10500c0487225bbcbc6f1973",
+   "bytes": 465
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/refund.processed.json",
+   "sha256": "43570067c14e7fb1006b09654e68b416e92b34a62bb797b89160bf182a04c387",
+   "bytes": 491
+  },
+  {
+   "path": "tests/fixtures/psp/razorpay/settlement.csv",
+   "sha256": "500ecd0ac91a3cdda1ee099f998b91dfbe0b969623301dde801e36258829216e",
+   "bytes": 210
+  },
+  {
+   "path": "tests/fixtures/subscription-recovery-v1.json",
+   "sha256": "10d09b4205b9f86f56906938395b9d311cf99d5df822207c45c97a272b3d0088",
+   "bytes": 3589
+  },
+  {
+   "path": "tests/integration/test_api_keys.py",
+   "sha256": "4c410e95fd98368b50f70514eb103899d97b8fa81311880c2bc68be0fef5992c",
+   "bytes": 2778
+  },
+  {
+   "path": "tests/integration/test_api_rate_limit.py",
+   "sha256": "5c45159ce8c9400cfbc4f3c069795f114b94eab60286cd98fc1252d3104ff9a9",
+   "bytes": 9180
+  },
+  {
+   "path": "tests/integration/test_api_v2.py",
+   "sha256": "1a1570b89bedb9f32e35616a95c5ec4d6328d73648701bfd1d6043c56d68402e",
+   "bytes": 5848
+  },
+  {
+   "path": "tests/integration/test_authorization_expiry.py",
+   "sha256": "7bf744d751c3dfa47f3613f07c29421492a9f2151c9779a2fc27f06cfd17bdc5",
+   "bytes": 8039
+  },
+  {
+   "path": "tests/integration/test_c5_admin_resources.py",
+   "sha256": "8a346033ff93a3be3b90014affb068c11fc23cad8ac020d1aaac2ad3bc094aad",
+   "bytes": 15170
+  },
+  {
+   "path": "tests/integration/test_chaos_ci.py",
+   "sha256": "909251b6032b5504fd5e2632e5299e881d20f65539295b3d23d6e9e52e0d58c4",
+   "bytes": 2731
+  },
+  {
+   "path": "tests/integration/test_demo_scenarios.py",
+   "sha256": "817ae0ec026af492e1ef9eeec3904d5654bd9b3246091479d6aaf5eb68bf3db9",
+   "bytes": 14438
+  },
+  {
+   "path": "tests/integration/test_event_delivery_schema.py",
+   "sha256": "cc80e7c03befcb617f6b69e447327435982a144a5a7ec4ec0a2e94aa2b037c4c",
+   "bytes": 9918
+  },
+  {
+   "path": "tests/integration/test_f1_refund_vs_reserved_payout.py",
+   "sha256": "dee9e50dbe4b052af3228c55519b2c7136e5bf5b2c60bba0b03969da07b3f4ae",
+   "bytes": 10980
+  },
+  {
+   "path": "tests/integration/test_f2_payout_sent_recovery.py",
+   "sha256": "14e7fcb8bc2708a5da2d8ed17f22978afed378fc6cd73cbae85270e7efe2760a",
+   "bytes": 15033
+  },
+  {
+   "path": "tests/integration/test_f3_undispatched_operation_recovery.py",
+   "sha256": "8cffe9b6d2a72f49beacf9b520c3ea8369bc816e386275e37d5d499391d207d7",
+   "bytes": 8134
+  },
+  {
+   "path": "tests/integration/test_f4_signed_not_found.py",
+   "sha256": "961e02937124e4e7f0c9f27a18b5a1a442f274a805de79b596360f4a4e72cb22",
+   "bytes": 12114
+  },
+  {
+   "path": "tests/integration/test_fees_gst.py",
+   "sha256": "fa7509bfd1e472c700a62403f99886d4af315cec0c2bdfd42952f55af2104a5a",
+   "bytes": 9370
+  },
+  {
+   "path": "tests/integration/test_finalizer_locked_read.py",
+   "sha256": "8ca19df2369e237b8ec9ce9130ecaaaeae068060fe217cb5288e3747fb7a5212",
+   "bytes": 2690
+  },
+  {
+   "path": "tests/integration/test_http_duplicate_requests.py",
+   "sha256": "0e680900ee4cd01d55f57556efc5781eca75872ce1db8ae76c54603431e8773a",
+   "bytes": 9611
+  },
+  {
+   "path": "tests/integration/test_ledger.py",
+   "sha256": "468b3dbff5b006d03b02c27426ae1f4cfc4409749b395cc5f5dfb4f0debf3ad4",
+   "bytes": 14355
+  },
+  {
+   "path": "tests/integration/test_ledger_account_balances.py",
+   "sha256": "8f54cc6ebe9099c43a91d0eb2855faf4e1f54e143245fc34db3d2480e23fa60c",
+   "bytes": 20270
+  },
+  {
+   "path": "tests/integration/test_lost_response_demo.py",
+   "sha256": "84ecdaf1b6422e020bb87c61ced212038bb370a37dd302f54933004a08fe98f3",
+   "bytes": 4268
+  },
+  {
+   "path": "tests/integration/test_m10_agent_runtime.py",
+   "sha256": "55b348935444daef12f571e5490814fc2b8b1cff6fb580bd1b9a2bab9e877bac",
+   "bytes": 6947
+  },
+  {
+   "path": "tests/integration/test_m11_disputes.py",
+   "sha256": "0a64e4fca4b6d76a5beb0bf5f8f78da2ef7d7ac72b1cdbf0c380d4d2f3d78be6",
+   "bytes": 14021
+  },
+  {
+   "path": "tests/integration/test_m12_subscription_recovery.py",
+   "sha256": "c47dd473b57f034e992f2ca212c2617b0f4b2d79705a855fd2d08acc8d88eb15",
+   "bytes": 24073
+  },
+  {
+   "path": "tests/integration/test_m13_settlement_intelligence.py",
+   "sha256": "e0087cd834babbfb13ea91e28c8deb08283aabd9508c34350b74b1f69f67ba71",
+   "bytes": 42576
+  },
+  {
+   "path": "tests/integration/test_m14_risk_review.py",
+   "sha256": "6190732ece07d2ab93cee1c89d962d3544c34b324e93b63641dc516b0dc2d12a",
+   "bytes": 20818
+  },
+  {
+   "path": "tests/integration/test_m15_immutability.py",
+   "sha256": "fa7d7a28b7dbaf091a99ac079db5531524e3a7babc121b7c9f6485f858ddf757",
+   "bytes": 24640
+  },
+  {
+   "path": "tests/integration/test_m1_identity_environments.py",
+   "sha256": "1e9d71b37b64590dac4e765bc40445d51cce5d2d2a3d7b0660c8af06a68f3621",
+   "bytes": 15354
+  },
+  {
+   "path": "tests/integration/test_m2_reconciliation.py",
+   "sha256": "f685715dcf65f8f459fd2e183eaeef71f730e0b30fd23ddd532792ae4ecb893e",
+   "bytes": 30374
+  },
+  {
+   "path": "tests/integration/test_m3_merchant_balances.py",
+   "sha256": "0327ddb8ccdde0f3ca813d0292933fdb5bc3e70182307f92e0122cd02b28ffe6",
+   "bytes": 25839
+  },
+  {
+   "path": "tests/integration/test_m4_payouts.py",
+   "sha256": "63751b7bbda6bab73cd3a96c42cfb85e3d572dabf9fe54284a6e19c6b4187425",
+   "bytes": 17665
+  },
+  {
+   "path": "tests/integration/test_m5_connectors.py",
+   "sha256": "8e2ccf340bdf0b8f0857b537e9d0067ea8542d830f00274cd4afc2a7e9baa329",
+   "bytes": 18356
+  },
+  {
+   "path": "tests/integration/test_m7_observability.py",
+   "sha256": "17fcfaa0367f62a5e15d6df38ebafe673d9d10739eebfecde98ef5e14e78ecef",
+   "bytes": 6247
+  },
+  {
+   "path": "tests/integration/test_m8_operations.py",
+   "sha256": "2a4160215dfe05c5713a336475067e05d021f093ad18b5ec2df50768c92dc389",
+   "bytes": 4835
+  },
+  {
+   "path": "tests/integration/test_merchant_api.py",
+   "sha256": "14cbe464ab87df71d71b011727583740c81c9cce4330902a17b1d796c9253ec1",
+   "bytes": 9050
+  },
+  {
+   "path": "tests/integration/test_merchant_events_v2.py",
+   "sha256": "b066570c28c6c92c70bf957cfaac1bd3f96a614566355c11404daba650bb6a44",
+   "bytes": 10483
+  },
+  {
+   "path": "tests/integration/test_mock_provider.py",
+   "sha256": "7ea74281df999213c37dd00b9a16c7a3687f72e35a25cc33099aa87c702606da",
+   "bytes": 10998
+  },
+  {
+   "path": "tests/integration/test_partial_capture.py",
+   "sha256": "5f33cfcc3ec519250fd2aca9661985e12abf0dc32b62d1fc1119a9ca6fbba91e",
+   "bytes": 5892
+  },
+  {
+   "path": "tests/integration/test_payment_commands.py",
+   "sha256": "8e5cb9f71e69469ef972662c3188c8d4e4188c031c05f4403bcd9374a12c664e",
+   "bytes": 16817
+  },
+  {
+   "path": "tests/integration/test_payment_status_lifecycle.py",
+   "sha256": "d69d543b94ab6faa97898beab5d0c0ac432fbc6a248989fba8eea671bc018ce9",
+   "bytes": 9272
+  },
+  {
+   "path": "tests/integration/test_payout_500_way.py",
+   "sha256": "5b74e939d374823c3c7b01931a16ad3435fc5ff6c81d87a4614f2f7128872856",
+   "bytes": 10335
+  },
+  {
+   "path": "tests/integration/test_payout_overdraft_guard.py",
+   "sha256": "fef1170eb74704ddf44344ad0a2a7c2da8bc7c98b069a0abc099007f8c3a97e6",
+   "bytes": 5347
+  },
+  {
+   "path": "tests/integration/test_proof_snapshot.py",
+   "sha256": "7f19824f7045f229b29bc84e0c6534de7968480d8da857d08ccd2919cf65688a",
+   "bytes": 13172
+  },
+  {
+   "path": "tests/integration/test_property_refunds.py",
+   "sha256": "8bd995792557b9cc979416d2df054521617fcc2fec108a2f7eb89d824501ccd9",
+   "bytes": 10068
+  },
+  {
+   "path": "tests/integration/test_provider_chaos_webhooks.py",
+   "sha256": "855108f339782d9bcd7daa2af90c7130f3276af3dfb4dfbb6d7f21f991633894",
+   "bytes": 11736
+  },
+  {
+   "path": "tests/integration/test_provider_send_boundary.py",
+   "sha256": "2af578b32bd2c583363b875490c4da4f9a93894a82bb5f4d55d535c1a85eec08",
+   "bytes": 6248
+  },
+  {
+   "path": "tests/integration/test_psp_applier.py",
+   "sha256": "76fe75c457939224d99dcc869d482fa222e2e6c84df044a707dd43fb68c32abc",
+   "bytes": 11391
+  },
+  {
+   "path": "tests/integration/test_psp_inbox.py",
+   "sha256": "a685b5ebd1c38c65cd4c180a2d6df03069f179470b1b7ac790b10c6664edbe5f",
+   "bytes": 8330
+  },
+  {
+   "path": "tests/integration/test_reconciliation_scale.py",
+   "sha256": "8b058dcc2d222584eda9ec452deacfdc57002e27d03f8298b33e80d96c48ec16",
+   "bytes": 26269
+  },
+  {
+   "path": "tests/integration/test_reconciliation_schedule.py",
+   "sha256": "f79e14c787fd1a07517af30cab4dc4f9c5f41f06270540d633bb7b00304e1b1f",
+   "bytes": 13819
+  },
+  {
+   "path": "tests/integration/test_recurring_intake_replay_identity.py",
+   "sha256": "a6a19d52b764280ba059bfdc88faea8c004b14d4a74f91e6fc1ca32edfdd7974",
+   "bytes": 21412
+  },
+  {
+   "path": "tests/integration/test_seller_reconciliation_preview.py",
+   "sha256": "e73d07c23fb40d413e9dfb762b05324365eecbd8245af375a4d159b42166a020",
+   "bytes": 3844
+  },
+  {
+   "path": "tests/integration/test_sessions.py",
+   "sha256": "2c217fe8260c0d29d6f8faec3a1d78cad5217c495356222c6f3eefbf1ef47319",
+   "bytes": 9970
+  },
+  {
+   "path": "tests/integration/test_stateful_payments.py",
+   "sha256": "981513f07faf6809ec235237327f9f1d6658c50ebc1cd588a2bb1d84ec070169",
+   "bytes": 30647
+  },
+  {
+   "path": "tests/integration/test_statement_fees.py",
+   "sha256": "d7bfa206f9e49d33a9aa38483c1e80f63a9db209507acbab118a216d34527b3d",
+   "bytes": 8749
+  },
+  {
+   "path": "tests/integration/test_status_trigger.py",
+   "sha256": "83df0b596dbbf2186c0ce1b822052bcb920adc5b36b77443384817cfe9fb6cfe",
+   "bytes": 6435
+  },
+  {
+   "path": "tests/integration/test_support_world.py",
+   "sha256": "a91fa1fcfe144c17aeecec9ba52858bf798c8e07ce400bea2e90ac48209c9eeb",
+   "bytes": 7335
+  },
+  {
+   "path": "tests/integration/test_tenant_and_role_boundaries.py",
+   "sha256": "eb75dd2315969d008afa6a2f26c7f4601a81ec94aec2061db7f7ed997b527ee5",
+   "bytes": 2993
+  },
+  {
+   "path": "tests/integration/test_upi_collect.py",
+   "sha256": "eb584bba1ade84687abb42e139cddf08b740d7ccc562d3c92f521d241b3474e7",
+   "bytes": 12543
+  },
+  {
+   "path": "tests/integration/test_void.py",
+   "sha256": "7c8e57f27f1c7893439da7ade6dbbd41a2c4a9479760607115496740de4b6b36",
+   "bytes": 8125
+  },
+  {
+   "path": "tests/integration/test_week3_provider_recovery.py",
+   "sha256": "7bbbf7fa217ae81d98c063c6252c45c2d0ed07319b2c0719e9d9868a00a98b5b",
+   "bytes": 24640
+  },
+  {
+   "path": "tests/integration/test_week4_delivery.py",
+   "sha256": "44c56fce19ded02a8b2779031b54c8d61d66ba09dd5dc1764fcf4d814470e85b",
+   "bytes": 10516
+  },
+  {
+   "path": "tests/support/__init__.py",
+   "sha256": "b3fc2f375ea0fcca18b70c5827f9207be1fc489acacffc425e003b49b09588cf",
+   "bytes": 93
+  },
+  {
+   "path": "tests/support/db.py",
+   "sha256": "123a7dd58e50bb5bdbad9266157210fbebaddac18c38b0b4a6c699d8e6427cf2",
+   "bytes": 4690
+  },
+  {
+   "path": "tests/support/fake_provider.py",
+   "sha256": "cd2ed906f9d20002f011b614f4317751d71957c51c0a4f0d276a078a6ee75473",
+   "bytes": 9840
+  },
+  {
+   "path": "tests/support/m13_clock.py",
+   "sha256": "be6eec900f50621c0a3df0ba24932578b28bb00b566927544580a1a89a9ea566",
+   "bytes": 1531
+  },
+  {
+   "path": "tests/support/psp.py",
+   "sha256": "9163b81be74fdd500928e125a04da08e9ee74db5eaab30f2d50b97266534f5e4",
+   "bytes": 1474
+  },
+  {
+   "path": "tests/support/snapshots.py",
+   "sha256": "cca2eb9e1d635a0123885b8a8f9464d466888a88956887994d67fc6ed04be59d",
+   "bytes": 20990
+  },
+  {
+   "path": "tests/support/workflow_step_prototype.py",
+   "sha256": "afae232cc8697c83ff4125f02ad14997da911125e6c1c549799d9f663ffaa53d",
+   "bytes": 7957
+  },
+  {
+   "path": "tests/support/world.py",
+   "sha256": "4a69a86d1990aba532aa2d2f88b46695417c907f158968864633b6d9350647bf",
+   "bytes": 20014
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_cli.py",
+   "sha256": "4eba612d9fbfe2a9fa594295277fab01f204d52fbd147e09e5dd3e3c5c6aefd1",
+   "bytes": 18369
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_constraints.py",
+   "sha256": "59952c607e6a3aea0be224351c7cfde75a2bd959917ca761c7b34528866e2a59",
+   "bytes": 2070
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_examples.py",
+   "sha256": "8836f0520c522df7776644da261e6fd57412d59f7081722ad50af3c0ff98702f",
+   "bytes": 2087
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_ingest.py",
+   "sha256": "38cb8a61f405328cc00224104c6ce4ef98f7700cf3557a9102bda93ad0b4c777",
+   "bytes": 6884
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_mapping.py",
+   "sha256": "097d4310b14a66ca46de3e707849206440b11bda67b54aadaec9b918c5fad368",
+   "bytes": 7855
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_matching.py",
+   "sha256": "4ccc5070916b7d3c645923ada91af0ee02f909b7fedd16c59ab6fc4ce27e769f",
+   "bytes": 9581
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_memory_proof.py",
+   "sha256": "b75674a5f9fb4ac4220ce69b6932657257f67bdc8c219e5d5c76f7f82ee9ba67",
+   "bytes": 8299
+  },
+  {
+   "path": "tests/unit/reconcile/test_reconcile_money.py",
+   "sha256": "3c4b29f2864ef95dee5d80dcc83c81e32060f084add56244fbeea703ddf7149e",
+   "bytes": 1756
+  },
+  {
+   "path": "tests/unit/test_agent_runtime.py",
+   "sha256": "2a54ddec6895aabff2625c9ebbdef5b8c2ffb20883a23955d1e28d3491848820",
+   "bytes": 1979
+  },
+  {
+   "path": "tests/unit/test_chaos_ops.py",
+   "sha256": "25eb7809294dff2408e47bf85323a2fa5f1831ff35321ed76491b059bf34a33e",
+   "bytes": 8753
+  },
+  {
+   "path": "tests/unit/test_compose_production_overlay.py",
+   "sha256": "d95e469ea999f20a878116e2f44d8562f1ba03f9e50723bd336eabefce7fb7d4",
+   "bytes": 5359
+  },
+  {
+   "path": "tests/unit/test_contracts.py",
+   "sha256": "abc3bdfba30da7df3e0a122b632f7db120362b0d6f6a3c0c1990d23dedb78192",
+   "bytes": 906
+  },
+  {
+   "path": "tests/unit/test_crashpoints.py",
+   "sha256": "42238ffa1bb753939f608f3364772691e694149561ed3877cbcf721d9afb58ec",
+   "bytes": 5215
+  },
+  {
+   "path": "tests/unit/test_dispute_evaluation.py",
+   "sha256": "df3e844d099c9e6f929abed8d8c3333808408eade6fcda36aa6cf5579980bbcf",
+   "bytes": 1951
+  },
+  {
+   "path": "tests/unit/test_dispute_network.py",
+   "sha256": "8aa08569701846000341f0098144df623e7bf520aa32ec11174a4e4618faafde",
+   "bytes": 877
+  },
+  {
+   "path": "tests/unit/test_dispute_package.py",
+   "sha256": "c3e3d300f22f0a10e26e86de69ef5de9b13bce2a5320afbb5d2b7dfd458b2dcf",
+   "bytes": 1357
+  },
+  {
+   "path": "tests/unit/test_edge_origin.py",
+   "sha256": "a1c9a1dffa19438e39d0f9cc6a6ac2a7dabfcc5ae09b30f518d680ed7138d341",
+   "bytes": 2734
+  },
+  {
+   "path": "tests/unit/test_fee_calculator_spec.py",
+   "sha256": "f2da66efcd56f1524223b11b69d27f26ed8ad277ab86b3e8908d7b9864eec145",
+   "bytes": 3870
+  },
+  {
+   "path": "tests/unit/test_idempotency.py",
+   "sha256": "2f771f2aa2c3c31a10e70fc53edf98cc2a25d329ee1f6ce54ffba4ceca9abcd6",
+   "bytes": 1244
+  },
+  {
+   "path": "tests/unit/test_invariants_spec.py",
+   "sha256": "cf2aab26544579d004290fbf51905a5a7bff05c328983ad69d45b58518059dd7",
+   "bytes": 4787
+  },
+  {
+   "path": "tests/unit/test_live_provider_comparison.py",
+   "sha256": "1a4b419ed545308810bc53fbd1d0d321fd7e0995948e165b54760998bea0fa77",
+   "bytes": 3592
+  },
+  {
+   "path": "tests/unit/test_loadtest_credentials.py",
+   "sha256": "bceca60e366c4351427acd8b0d817b0bac037ea1b6129bd62d0c8947ccbe496a",
+   "bytes": 904
+  },
+  {
+   "path": "tests/unit/test_m13_scenario_clock.py",
+   "sha256": "7a6de3f0aa5563e3df6814b1e603cf34290d6c8501ce2221b687537a2426e172",
+   "bytes": 1856
+  },
+  {
+   "path": "tests/unit/test_m7_failure_contracts.py",
+   "sha256": "93a7ce1b41d203d5a5b6829c44d4c292a766de52cb4fcffbf919de5190808302",
+   "bytes": 841
+  },
+  {
+   "path": "tests/unit/test_m7_metrics.py",
+   "sha256": "7d569f56fde8d31cbb2e6a464a54ff2b2fe6e0c9742adcdfebac06c5bfcf5bd9",
+   "bytes": 4100
+  },
+  {
+   "path": "tests/unit/test_model_modules_resolve_foreign_keys.py",
+   "sha256": "dadf2f8c3b711483ac7bdc66959eefc0fa60215c15a3485cb2e23682ec946a66",
+   "bytes": 2170
+  },
+  {
+   "path": "tests/unit/test_pagination.py",
+   "sha256": "648d2113f7eabddb94d51616cafc1b470c7e7d60adb4e8cb263a4290d1d5460e",
+   "bytes": 1151
+  },
+  {
+   "path": "tests/unit/test_payout_locking_spec.py",
+   "sha256": "aac1b54eda610a4afa8342682a6d8a2f94324c2cf34a550686b4639ae1dca1c1",
+   "bytes": 6445
+  },
+  {
+   "path": "tests/unit/test_poller_scheduling.py",
+   "sha256": "320d593b9f3b5bbea52879fee781fee434e479a6de42849f399da796e4aca173",
+   "bytes": 8037
+  },
+  {
+   "path": "tests/unit/test_provider_chaos.py",
+   "sha256": "d33f746ed20b6ddf3527fa1228345298a07aa77625abc93bc6009f5d37f8b45c",
+   "bytes": 2439
+  },
+  {
+   "path": "tests/unit/test_provider_not_found_classification.py",
+   "sha256": "0042b496579f4e52bc17e593bf471da8e4bae4c67040b8ebe6fee0fede2cafb9",
+   "bytes": 2919
+  },
+  {
+   "path": "tests/unit/test_provider_response_validation.py",
+   "sha256": "172316618b391a0abe0f47a3e6f1a98fef109ee32d8cecd709f40b99329501a7",
+   "bytes": 4255
+  },
+  {
+   "path": "tests/unit/test_provider_router.py",
+   "sha256": "377462aad42a48144ff849dfaea8da8e4127ccb9d54d15978e1ae84c4f97b4a0",
+   "bytes": 1582
+  },
+  {
+   "path": "tests/unit/test_psp_adapters_cashfree.py",
+   "sha256": "75c03fabedee8a3b0917bfa9aae2b50c1f07d4606a048636e2385ebbab3b3870",
+   "bytes": 10010
+  },
+  {
+   "path": "tests/unit/test_psp_adapters_live_smoke.py",
+   "sha256": "6bae3fe0b611b4f98e7df158e3d56be92814e9fe9444df7c4cdb063f0d1d299f",
+   "bytes": 2947
+  },
+  {
+   "path": "tests/unit/test_psp_adapters_razorpay.py",
+   "sha256": "e2e4322f8e57755cd5b621ac8f4baf24aa68353887d5a1d9dbcac53cf0d001e0",
+   "bytes": 7826
+  },
+  {
+   "path": "tests/unit/test_psp_ordering_spec.py",
+   "sha256": "837d622c016e15f5867ddb6facd767782b2eec38c96be0d4ea0758871d8e9929",
+   "bytes": 4377
+  },
+  {
+   "path": "tests/unit/test_rate_limit.py",
+   "sha256": "d8f80d03f8212e1ed2a8bdb835f19914d526a787cb434fe167ab7aeffe1a560c",
+   "bytes": 1316
+  },
+  {
+   "path": "tests/unit/test_recovery_worker_config.py",
+   "sha256": "e45ad1894a079e17831e81b65ce8b6a8056eedc2845b8d6329d3f51f84c06076",
+   "bytes": 2128
+  },
+  {
+   "path": "tests/unit/test_request_body_limit.py",
+   "sha256": "6c8a453ee885403a4abd44e35d0d753c593dc9cf76df30afe694c63924cc0b83",
+   "bytes": 15056
+  },
+  {
+   "path": "tests/unit/test_reset_sandbox.py",
+   "sha256": "b7d69f28a5fedcea77b86578a9cd71299897ab225d50a1c53b9dc79a418bf782",
+   "bytes": 1794
+  },
+  {
+   "path": "tests/unit/test_risk_checks.py",
+   "sha256": "9e10527300afbc7f9db945c36bca90ae9c19b7ff3af4100b0dcaac56e20f67d7",
+   "bytes": 7325
+  },
+  {
+   "path": "tests/unit/test_risk_findings.py",
+   "sha256": "db448a0206bc18ae5e3252480b33ebb96153fb06e7d338dcd86bf5f78ee830ec",
+   "bytes": 3514
+  },
+  {
+   "path": "tests/unit/test_sdk.py",
+   "sha256": "1ceaa1553cd372e2c5ba2e0bc72323bc58cc10b0136554785293f7770f346a12",
+   "bytes": 5177
+  },
+  {
+   "path": "tests/unit/test_settlement_classification.py",
+   "sha256": "0d44b9309ecd7188b99e4491a5a78264a81ec14ec845c08845541c8d5ac49041",
+   "bytes": 3387
+  },
+  {
+   "path": "tests/unit/test_settlement_narrative.py",
+   "sha256": "bb409e60fa6e750ba6772e3fd4327793271b48a30c5c57ac97292df576f6840d",
+   "bytes": 5197
+  },
+  {
+   "path": "tests/unit/test_settlement_windows.py",
+   "sha256": "3b9adcb016c62f7b261f882f6189066c063abe48ec5d00fbb773c01dd2757415",
+   "bytes": 4648
+  },
+  {
+   "path": "tests/unit/test_stored_balance_invariant.py",
+   "sha256": "be960f8dd35a6bbcb6bee49c8133b3c044babc409c902a85e1880edb027fa8f0",
+   "bytes": 3080
+  },
+  {
+   "path": "tests/unit/test_subscription_evaluation.py",
+   "sha256": "398488341d8bf2aabdd75be25f8dcdde5cb48400537c072440cf838c7f981580",
+   "bytes": 998
+  },
+  {
+   "path": "tests/unit/test_subscription_intake.py",
+   "sha256": "8a89ef1d684494fa300fb9d5da79a3dc02053daee9403e1c1a3e05de17c8905b",
+   "bytes": 1763
+  },
+  {
+   "path": "tests/unit/test_subscription_network.py",
+   "sha256": "9f1edcd67edc09e52ab42ee196704214c38b96a45082ec46758bcd3aca54b313",
+   "bytes": 1939
+  },
+  {
+   "path": "tests/unit/test_subscription_policy.py",
+   "sha256": "5eb4687618f1478afaa0d3030abe4ff1540cc24fd221449dbee3c4f596a7f0ac",
+   "bytes": 1761
+  },
+  {
+   "path": "tests/unit/test_support_smoke.py",
+   "sha256": "3c8fad4773fcd198008506fc96148abf20fd45d9a223ce53c2e15a5ece54ce31",
+   "bytes": 3473
+  },
+  {
+   "path": "tests/unit/test_transitions.py",
+   "sha256": "3cdfe69cb42baf455bbff76ddf40cac48294ddf98f9abb559ad748c8bd7ba753",
+   "bytes": 4595
+  },
+  {
+   "path": "tests/unit/test_webhook_backoff.py",
+   "sha256": "116a04dcf695e96932a044544d440005ca7edac78a1703ccc66a0cf914aa2200",
+   "bytes": 1496
+  },
+  {
+   "path": "uv.lock",
+   "sha256": "543a0bdd6a75fd0fd2d2fcdeccde302f0a321c07a8f360a4f0540b94e18101c1",
+   "bytes": 361749
+  }
+ ]
+}

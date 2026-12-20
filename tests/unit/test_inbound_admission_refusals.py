@@ -31,6 +31,8 @@ def _no_database(*_: Any, **__: Any) -> Any:
 
 
 def _cases() -> list[tuple[dict[str, str], str, int]]:
+    # Built when each test runs, not at collection: a slow suite would otherwise push the
+    # timestamp outside the 300-second replay window before the case runs.
     now = str(int(time.time()))
     return [
         (
@@ -61,10 +63,12 @@ def _cases() -> list[tuple[dict[str, str], str, int]]:
     ]
 
 
-@pytest.mark.parametrize(("case", "code", "status"), _cases())
-def test_connector_inbound_refuses_malformed_headers(
-    case: dict[str, str], code: str, status: int
-) -> None:
+CASE_IDS = [code for _, code, _ in _cases()]
+
+
+@pytest.mark.parametrize("index", range(len(CASE_IDS)), ids=CASE_IDS)
+def test_connector_inbound_refuses_malformed_headers(index: int) -> None:
+    case, code, status = _cases()[index]
     with pytest.raises(RelayPayError) as refused:
         accept_inbound_webhook(
             _no_database,  # type: ignore[arg-type]
@@ -79,8 +83,9 @@ def test_connector_inbound_refuses_malformed_headers(
     assert (refused.value.code, refused.value.http_status) == (code, status)
 
 
-@pytest.mark.parametrize(("case", "code", "status"), _cases())
-def test_psp_inbox_refuses_malformed_headers(case: dict[str, str], code: str, status: int) -> None:
+@pytest.mark.parametrize("index", range(len(CASE_IDS)), ids=CASE_IDS)
+def test_psp_inbox_refuses_malformed_headers(index: int) -> None:
+    case, code, status = _cases()[index]
     headers = {
         "x-provider-event-id": case["event_id"],
         "x-provider-timestamp": case["timestamp"],
