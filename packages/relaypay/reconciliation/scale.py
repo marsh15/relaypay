@@ -678,6 +678,19 @@ def _record_mismatches(
     return len(entries)
 
 
+def _release_lease(
+    factory: sessionmaker[Session], run_id: uuid.UUID, lease_token: uuid.UUID
+) -> bool:
+    """Leave the run RUNNING at its saved progress, claimable again immediately."""
+    with factory() as session, session.begin():
+        run = _lock_run(session, run_id, lease_token)
+        if run is None:
+            return False
+        # A RUNNING run keeps a token; the next claim replaces it.
+        run.lease_expires_at = datetime.now(UTC)
+        return True
+
+
 def _lock_run(
     session: Session, claim_run_id: uuid.UUID, lease_token: uuid.UUID
 ) -> ReconciliationRun | None:
@@ -814,11 +827,18 @@ def complete_chunked_reconciliation(
     chunk_ordinals: int = CHUNK_ORDINALS,
     lease_seconds: int = 30,
     stop_after_chunks: int | None = None,
+    yield_after_chunks: int | None = None,
 ) -> bool:
     """Run (or resume) an algorithm-2 run. Returns False if the lease was lost.
 
     ``stop_after_chunks`` exists so a test can stop a run part-way and prove it resumes; it
     leaves the run RUNNING with its lease intact, exactly as a crashed worker would.
+
+    ``yield_after_chunks`` bounds the work done for one claim: once that many chunks are done
+    and more remain, the run stays RUNNING at its saved progress and its lease is released so
+    the next claim resumes it at once. A run that fits in one chunk still finishes in one claim.
+    The worker uses it so one large import cannot hold a poller tick for its whole length while
+    recovery, payouts and deliveries wait.
     """
     with factory() as session, session.begin():
         run = _lock_run(session, run_id, lease_token)
@@ -840,6 +860,10 @@ def complete_chunked_reconciliation(
                 return False
             if run.progress_ordinal >= total_items:
                 break
+            if yield_after_chunks is not None and chunks >= yield_after_chunks:
+                # More items remain: progress is saved; expire the lease to hand the run back.
+                run.lease_expires_at = datetime.now(UTC)
+                return True
             _item_chunk(
                 session,
                 run,
@@ -875,3 +899,5 @@ def complete_chunked_reconciliation(
         chunks += 1
         if stop_after_chunks is not None and chunks >= stop_after_chunks:
             return True
+        if yield_after_chunks is not None and chunks >= yield_after_chunks:
+            return _release_lease(factory, run_id, lease_token)

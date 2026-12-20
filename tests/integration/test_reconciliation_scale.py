@@ -375,6 +375,55 @@ def test_a_run_that_stops_part_way_resumes_without_redoing_or_losing_chunks(
         )
 
 
+def test_the_worker_advances_a_large_run_a_chunk_at_a_time_and_hands_it_back(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One claim must not run a whole streamed import inside a single poller tick.
+
+    Before the fix the worker ran every chunk of a run (up to 10 million rows) in one tick, so
+    recovery, payouts and deliveries for every tenant waited for it to finish.
+    """
+    from relaypay.reconciliation import scale
+
+    world, pairs = _world_with_payments(factory, "recon-yield")
+    when = datetime.now(UTC)
+    items = _exception_statement(pairs, when)
+    assert len(items) > 3
+    reference_run = _import_v1(factory, world, _json_bytes(items), when=when)
+    _run(factory, reference_run)
+    expected = _outcome(factory, reference_run)
+
+    real = scale.complete_chunked_reconciliation
+    monkeypatch.setattr(
+        scale,
+        "complete_chunked_reconciliation",
+        lambda *args, **kwargs: real(*args, chunk_ordinals=3, **kwargs),
+    )
+    _, run, _ = _import_v2(factory, world, _csv_bytes(items), when=when)
+    claim = claim_reconciliation_run(factory, run_id=run.id)
+    assert claim is not None
+    assert process_reconciliation_claim(factory, claim, max_chunks=1)
+    with factory() as session, session.begin():
+        paused = session.get(ReconciliationRun, run.id)
+        assert paused is not None
+        assert (paused.status, paused.progress_ordinal) == ("RUNNING", 3)
+        assert paused.lease_expires_at is not None
+        assert paused.lease_expires_at <= datetime.now(UTC)
+
+    # A batch never claims the same run twice, and the run is claimable again at once.
+    assert claim_reconciliation_run(factory, run_id=run.id, exclude={run.id}) is None
+    again = claim_reconciliation_run(factory, run_id=run.id)
+    assert again is not None
+    assert process_reconciliation_claim(factory, again)
+
+    resumed = _outcome(factory, run)
+    assert resumed.matched_items == expected.matched_items
+    assert resumed.types == expected.types
+    with factory() as session, session.begin():
+        done = session.get(ReconciliationRun, run.id)
+        assert done is not None and done.status == "COMPLETED"
+
+
 def test_a_worker_that_lost_its_lease_cannot_advance_the_run(
     factory: sessionmaker[Session],
 ) -> None:

@@ -3,7 +3,9 @@ import hashlib
 import io
 import json
 import re
+import time
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -43,6 +45,12 @@ _FIELDS = {
     "status",
     "occurredAt",
 }
+
+
+# One worker tick advances each claimed streamed run by this many 50,000-row chunks, and claims
+# no further run once this much time has passed, so other periodic tasks keep running.
+WORKER_CHUNKS_PER_RUN = 1
+WORKER_TIME_BUDGET_SECONDS = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,6 +331,7 @@ def claim_reconciliation_run(
     *,
     lease_seconds: int = 30,
     run_id: uuid.UUID | None = None,
+    exclude: Collection[uuid.UUID] = (),
 ) -> ReconciliationClaim | None:
     now = datetime.now(UTC)
     with factory() as session, session.begin():
@@ -330,6 +339,7 @@ def claim_reconciliation_run(
             select(ReconciliationRun)
             .where(
                 ReconciliationRun.id == run_id if run_id is not None else true(),
+                ReconciliationRun.id.not_in(list(exclude)) if exclude else true(),
                 or_(
                     ReconciliationRun.status == "PENDING",
                     and_(
@@ -659,7 +669,10 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
 
 
 def process_reconciliation_claim(
-    factory: sessionmaker[Session], claim: ReconciliationClaim
+    factory: sessionmaker[Session],
+    claim: ReconciliationClaim,
+    *,
+    max_chunks: int | None = None,
 ) -> bool:
     # scale.py builds on this module's result types, so it is imported here to avoid a cycle.
     from relaypay.reconciliation.scale import (
@@ -676,7 +689,9 @@ def process_reconciliation_claim(
             )
         if algorithm_version == STREAM_ALGORITHM_VERSION:
             # Chunked runs commit as they go, so they cannot share algorithm 1's single transaction.
-            return complete_chunked_reconciliation(factory, claim.run_id, claim.lease_token)
+            return complete_chunked_reconciliation(
+                factory, claim.run_id, claim.lease_token, yield_after_chunks=max_chunks
+            )
         with factory() as session, session.begin():
             return _complete_reconciliation(session, claim)
     except Exception:
@@ -700,14 +715,31 @@ def process_reconciliation_claim(
 
 
 def run_reconciliation_batch(
-    factory: sessionmaker[Session], *, limit: int = 10, lease_seconds: int = 30
+    factory: sessionmaker[Session],
+    *,
+    limit: int = 10,
+    lease_seconds: int = 30,
+    chunks_per_run: int = WORKER_CHUNKS_PER_RUN,
+    time_budget_seconds: float = WORKER_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Advance due runs within one worker tick's budget.
+
+    The poller runs every task in one loop, so a whole streamed run here would stall recovery,
+    payouts and deliveries for every tenant. Each claimed chunked run advances at most
+    ``chunks_per_run`` chunks and then yields its lease; no run is claimed twice in a batch;
+    and no new run is claimed once ``time_budget_seconds`` have passed. Later ticks resume.
+    """
     completed = 0
+    seen: set[uuid.UUID] = set()
+    deadline = time.monotonic() + time_budget_seconds
     for _ in range(limit):
-        claim = claim_reconciliation_run(factory, lease_seconds=lease_seconds)
+        if seen and time.monotonic() >= deadline:
+            break
+        claim = claim_reconciliation_run(factory, lease_seconds=lease_seconds, exclude=seen)
         if claim is None:
             break
-        if process_reconciliation_claim(factory, claim):
+        seen.add(claim.run_id)
+        if process_reconciliation_claim(factory, claim, max_chunks=chunks_per_run):
             completed += 1
     return completed
 
