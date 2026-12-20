@@ -13,6 +13,7 @@ Full-repository audit of RelayPay: the API, worker, edge Worker, console, simula
 
 - Coverage stopped early. After wave 3 the post-wave critic proposed 4 more units and 1 reassignment. The remaining budget was kept for candidate validation, so those 5 units are deferred (section 7). The final-clean critic did not run, so this report makes no claim of complete coverage.
 - Two Claude usage-limit failures cost agent invocations with no output (one Phase 3 verifier and one Phase 5 verifier). Both were rerun, and the remaining Phase 5 records were packed into two batches of 13 to stay within budget.
+- The throwaway audit database stopped at 08:05 IST on December 20, through no action in this run. The p3-v07 rerun and both Phase 5 verifiers ran after that, so their database-backed checks failed and were treated as unavailable. Their decisions rest on source reading plus the earlier Phase 3 local evidence. The affected p3-v07 candidates all remained needs-validation. Every confirmed record had already been reproduced locally in Phase 3 before the database stopped.
 - The 60-invocation budget was spent before Phase 5 finished. Two Phase 5 replacements were material, and no fresh verifier was left to check them, so both records were removed from findings.json and remain unresolved ledger candidates (listed below). They are not findings. run_status is incomplete.
 
 Phase 5 outcome:

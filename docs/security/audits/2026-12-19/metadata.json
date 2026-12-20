@@ -40,7 +40,11 @@
   "second_opinion": "Codex CLI security review of 41f3774..b7c8002",
   "run_status": "incomplete",
   "sandbox_changes": [
-    "2026-12-17: scratch changed from 64 MiB disk images (externally detached) to a plain directory mounted read-only in the container; container writes only to a 64 MiB tmpfs /tmp"
+    "2026-12-17: scratch changed from 64 MiB disk images (externally detached) to a plain directory mounted read-only in the container; container writes only to a 64 MiB tmpfs /tmp",
+    {
+      "when": "2026-12-20T08:05+05:30",
+      "change": "relaypay-audit-db exited (code 0) without action by this run; p3-v07 rerun, p5-v01 and p5-v02 database checks failed name resolution and were treated as unavailable (source plus Phase 3 evidence only)."
+    }
   ],
   "deviations": [
     {
