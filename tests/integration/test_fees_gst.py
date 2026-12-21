@@ -1,9 +1,8 @@
 """M16 / D7: platform fee and GST on captures, posted at capture; the merchant is paid net.
 
-The calculator is hand-written by the maintainer, so these ledger tests inject a constant test
-double (``FIXED_SPLIT``). It encodes none of the real rounding rules; it only lets the ledger,
-settlement and refund plumbing be checked independently. The calculator's own specification
-lives in tests/unit/test_fee_calculator_spec.py.
+Most tests inject a constant split to isolate ledger behavior. The partial capture journey uses
+the real calculator so it also checks the amount and rounding across service boundaries. The
+calculator's own specification lives in tests/unit/test_fee_calculator_spec.py.
 """
 
 import threading
@@ -12,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from relaypay.fees.calculator import compute_capture_fee
 from relaypay.fees.models import FeeScheduleVersion
 from relaypay.fees.service import create_fee_schedule_version
 from relaypay.fees.types import FeeBreakdown, FeeScheduleTerms
@@ -183,6 +183,49 @@ def test_refund_retains_fee_and_gst_and_merchant_bears_the_full_refund(
     # The customer gets the gross back; the merchant only ever held the net, so it owes the rest.
     assert (after.pending, after.available, after.receivable) == (0, 0, FEE + GST)
     assert _account_balance(factory, world, "PLATFORM_FEE_REVENUE") == ("INCOME", FEE)
+
+
+def test_partial_capture_settlement_and_split_refunds_use_captured_gross(
+    factory: sessionmaker[Session],
+) -> None:
+    world, provider = _with_schedule(factory, "partial-fee-refund")
+    payment = create_payment(factory, world, amount=GROSS)
+    authorize(factory, world, payment, provider)
+
+    # At 2%, 60,025 paise gives 1,200.5 rounded up to 1,201. GST rounds to 216.
+    op = capture(
+        factory, world, payment, provider, amount=60_025, fee_calculator=compute_capture_fee
+    )
+    assert operation_status(factory, world, op) == "SUCCEEDED"
+    row = _capture_row(factory, payment)
+    assert (row.amount, row.fee_amount, row.gst_amount, row.net_amount) == (
+        60_025,
+        1_201,
+        216,
+        58_608,
+    )
+    assert balances(factory, world).pending == 58_608
+    assert settle(factory, world) == 58_608
+
+    first = refund(factory, world, payment, 10_000, provider)
+    assert operation_status(factory, world, first) == "SUCCEEDED"
+    interim = balances(factory, world)
+    assert (interim.pending, interim.available, interim.receivable) == (0, 48_608, 0)
+
+    last = refund(factory, world, payment, 50_025, provider)
+    assert operation_status(factory, world, last) == "SUCCEEDED"
+    final = balances(factory, world)
+    assert (final.pending, final.available, final.receivable) == (0, 0, 1_417)
+    assert _account_balance(factory, world, "PLATFORM_FEE_REVENUE") == ("INCOME", 1_201)
+    assert _account_balance(factory, world, "GST_PAYABLE_LIABILITY") == ("LIABILITY", 216)
+    provider.assert_exactly_once()
+    snapshot = capture_snapshot(
+        factory,
+        None,
+        organisation_ids=[world.organisation_id],
+        extra_provider_effects=fake_provider_effects(provider),
+    )
+    assert check_invariants(snapshot, quiesced=True) == []
 
 
 def test_inconsistent_calculator_output_is_refused(factory: sessionmaker[Session]) -> None:

@@ -55,6 +55,11 @@
   day.
 - Merchant settlement and payout administration are API-first. The synthetic bank is a
   deterministic test boundary, not a real transfer rail.
+- A ledger settlement run has no cutoff or business calendar. An admin starts it per merchant,
+  and it moves every succeeded, unsettled capture, net of fees, GST and refunds, out of pending.
+  It first clears any merchant receivable and credits the rest to available. Timestamps are
+  stored in UTC. Only settlement intelligence applies a cutoff, T+N delay and weekend rule, by
+  default 17:00 Asia/Kolkata (ADR 008).
 - Connector and commerce integrations are synthetic. Version health checks record connector
   circuit state for operator visibility. Payment and payout dispatch use their own simulator clients.
   Commerce covers orders and refunds and excludes inventory, fulfillment, and taxes.
@@ -79,6 +84,12 @@
 - Redpanda runs in `dev-container` mode with no data volume, in the production overlay as well.
 - Merchant webhooks support seven event types (see the API reference) to one bundled receiver. The
   bundled demo endpoint subscribes to all seven. Merchant events describe successful voids and refunds.
+- Merchant webhook delivery is at least once and unordered. Each delivery retries on its own
+  jittered backoff, so a retried event can arrive after a later one, and an expired lease is
+  claimed and sent again. Receivers should deduplicate by `X-RelayPay-Event-Id` and order by the
+  payload's `occurredAt` or the resource's current state. After eight attempts, or at once on a
+  4xx other than 408 or 429, a delivery moves to `DEAD_LETTER`; an organization admin can replay
+  it.
 - Inbound PSP webhooks are accepted only from the provider simulator (`SIMULATOR`). The Razorpay and
   Cashfree adapters are parsers and verifiers. They are not routed into the inbox, and they have no
   per-provider secrets in configuration.
@@ -92,6 +103,14 @@
 
 - The console and edge lockfiles use TypeScript ESLint 8.74.0 with minimatch 11.0.9. The
   2026-11-26 lockfile audits reported zero known vulnerabilities in both workspaces.
+- Every Python container receives every secret, including the internet-facing receiver and the
+  simulators, because Compose and the production overlay share one environment block. The API,
+  poller, receiver and the provider, bank and commerce simulators also share one settings class
+  that validates all production secrets at startup, so per-service secrets would need
+  per-service settings. A compromised container therefore exposes all of them.
+- CI actions are pinned to commit SHAs, with the release tag in a comment; nothing updates the
+  pins automatically. Container images and Dockerfile base images are pinned to exact version
+  tags, not digests, so a re-pushed tag would change what is pulled.
 - Local Compose seeds two demo organisations with public development passwords. The production
   overlay requires private operator provisioning and disables existing demo identities and their
   original organisations.
@@ -141,6 +160,11 @@
   A queued webhook the origin keeps failing with a timeout, rate limit, or 5xx is dropped after three
   delivery retries (`max_retries` in `wrangler.jsonc`). A permanent 4xx origin rejection is
   acknowledged at once and counted as `origin_rejected`.
+- Turning on `EDGE_ORIGIN_SIGNATURE_REQUIRED` guards every path under `/api/v1` and
+  `/api/inbound/v1`, whatever its authentication. Requests that do not pass through the Worker are
+  then rejected with `401 EDGE_ORIGIN_SIGNATURE_INVALID`. That includes console session calls
+  under `/api/v1`, such as webhook delivery replay and retry lookup, and the provider simulator's
+  direct push to `/api/inbound/v1/psp/SIMULATOR`. The flag is off in every shipped configuration.
 
 ## Operations
 

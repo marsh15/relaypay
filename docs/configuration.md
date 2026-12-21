@@ -65,7 +65,7 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 | `API_RATE_LIMIT_ENABLED` | `true` | no | Per-API-key GCRA limiter on `/api/v1` and `/api/v2`. Fails open if PostgreSQL errors |
 | `API_RATE_LIMIT_RPS`, `API_RATE_LIMIT_BURST` | `100`, `200` (each at least 1) | no | Sustained rate and burst for a key with no limits of its own. `api_keys.rate_limit_rps` and `rate_limit_burst` override them per key |
 | `PSP_WEBHOOK_REPLAY_SECONDS` | `300`, minimum 30 | no | Replay window for inbound PSP webhooks (`/api/inbound/v1/psp/{provider}`) |
-| `PROVIDER_WEBHOOK_URL` | unset | no | Where the provider simulator pushes its webhooks. Unset disables the push. Compose sets it to `http://api:8000/api/inbound/v1/psp/SIMULATOR`; `compose.production.yaml` does not set it, so production containers do not push |
+| `PROVIDER_WEBHOOK_URL` | unset | no | Where the provider simulator pushes its webhooks. Unset disables the push. Compose sets it to `http://api:8000/api/inbound/v1/psp/SIMULATOR` for every service, and the production overlay inherits it, so production containers push too. An empty value in the env file still selects that default; turning the push off means removing the line from `compose.yaml` |
 | `PROVIDER_WEBHOOK_PUSH_SECONDS` | `0.5`, greater than 0 | no | Interval between push batches |
 | `BANK_BASE_URL`, `BANK_ACCOUNT_ID` | `http://localhost:8003`, `bank_relaypay_demo` | no | Bank simulator |
 | `BANK_SIGNING_SECRET`, `BANK_CONTROL_SECRET` | dev defaults | yes | Bank response signature and control |

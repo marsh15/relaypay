@@ -35,6 +35,79 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 21, 2026 payment and accounting verification
+
+Targeted runs against `6bcb03a` plus a new partial-capture test, on macOS arm64 with a throwaway
+PostgreSQL 17.6 on port 55432 (`max_connections=700`). Integration groups ran with
+`-m 'not live_psp'` and `HYPOTHESIS_PROFILE=ci`. No group failed.
+
+| Area | Tests | Result |
+| --- | --- | --- |
+| Fee, invariant and settlement specifications (six `tests/unit` spec files) | 121 | Passed |
+| Payment lifecycle: v2 API, commands, status, partial capture, expiry, void, duplicates, UPI collect | 71 | Passed |
+| Ledger: balances, fees and GST, proof snapshot, locked finalizer read, immutability | 67 | Passed |
+| Provider recovery: lost responses, send boundary, undispatched and signed-not-found operations, webhooks, PSP inbox and applier | 59 | Passed |
+| Offline reconciliation (`tests/unit/reconcile`, `not proof`) | 151 | Passed, 1 Linux-only skip |
+| Database reconciliation: imports, scale and worker budget, schedule, seller preview, statement fees | 45 | Passed |
+| Balances, payouts, refund against reserved payout, payout-sent recovery, settlement intelligence | 37 | Passed |
+| CI chaos, PSP ordering spec, payout locking spec | 44 | Passed |
+| Refund property tests | 2 | Passed |
+| 500-way payout race, all four strategies | 4 | Passed |
+
+New test: `test_partial_capture_settlement_and_split_refunds_use_captured_gross` authorizes
+100,000 paise and captures 60,025 with the real fee calculator. The fee is 1,201 and GST 216,
+so 58,608 settles. Refunds of 10,000 and 50,025 then leave a merchant receivable of exactly
+1,417, and the invariant checker reports no violations.
+
+Each payout race strategy reserved exactly 250 of 500 concurrent requests, with 250 conflicts
+and no errors:
+
+| Strategy | Retries | p50 | p95 | Elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| legacy_pessimistic | 0 | 25.8 s | 28.6 s | 33.9 s |
+| pessimistic | 0 | 23.3 s | 27.0 s | 28.0 s |
+| optimistic | 26,265 | 998.2 s | 1,003.8 s | 1,004.3 s |
+| constraint_guard | 0 | 31.7 s | 35.8 s | 36.7 s |
+
+The optimistic strategy stays correct under 500-way contention on one merchant, but its retries
+make it about 30 times slower than locking. Production payouts use the legacy pessimistic path;
+the other three strategies are benchmark alternatives that nothing in the service imports. The
+figures come from one laptop run and are not a capacity benchmark.
+
+Business workflows, on the same database:
+
+| Area | Tests | Result |
+| --- | --- | --- |
+| Subscription, dispute, risk, agent runtime and webhook backoff unit specifications (12 files) | 73 | Passed |
+| Subscription recovery, recurring intake replay, batch isolation | 23 | Passed |
+| Disputes | 2 | Passed |
+| Risk review | 10 | Passed |
+| Agent runtime | 1 | Passed |
+| Webhook delivery, event delivery schema, v2 merchant events | 13 | Passed |
+
+`make evaluations` passed every deterministic threshold: 20 adversarial cases with no
+violations, dispute precision 0.92 over 30 cases, 30 recovery cases with no policy violations,
+30 risk cases with no disagreements or unexpected escalations, and 24 settlement cases with no
+citation, numeric or schema failures. Dispute and agent-runtime integration coverage is thin
+(three tests); their unit specifications and evaluations carry most of the weight.
+
+API, access control, configuration and tooling:
+
+| Check | Result |
+| --- | --- |
+| `make api-contract` | Frozen `/api/v1` compatibility passed |
+| `make sdk-drift`, `make sdk-example` | No generated SDK drift; exact-byte webhook verification passed |
+| `make compose-check` | All four development and production graphs valid |
+| `make load-check` | Passed |
+| `make dependency-audit` | No known vulnerabilities in Python, console or edge |
+| `make edge-check`, `make console-check` | Passed, including lint, type checks, build and audits |
+| API keys, sessions, tenant and role boundaries, identity, admin resources, rate limits | 37 passed |
+| Observability, operations, connectors, demo scenarios | 17 passed |
+| Stateful payments, provider simulator, support world | 13 passed |
+
+`make console-e2e` did not run. Building the isolated stack failed because the host disk was
+full, so the browser journeys and accessibility scans have no December 21 result.
+
 ## December 19, 2026 security audit fixes
 
 The [remediation report](evidence/2026-12-19.md) covers the later reconciliation worker
