@@ -105,8 +105,10 @@ API, access control, configuration and tooling:
 | Observability, operations, connectors, demo scenarios | 17 passed |
 | Stateful payments, provider simulator, support world | 13 passed |
 
-`make console-e2e` did not run. Building the isolated stack failed because the host disk was
-full, so the browser journeys and accessibility scans have no December 21 result.
+`make console-e2e` did not run locally. Building the isolated stack failed because the host
+disk was full. The browser journeys and accessibility scans ran in CI instead: GitHub Actions
+run 50874494396 on commit 22428ba passed the release-gate step "Console browser journeys and
+accessibility checks", along with core-spec-gate and proof-gate.
 
 ## December 19, 2026 security audit fixes
 
