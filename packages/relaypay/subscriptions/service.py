@@ -347,6 +347,12 @@ def open_recovery_case(
 def terminate_case(
     session: Session, *, case: RecoveryCase, reason: str, now: datetime, recovered: bool = False
 ) -> None:
+    """Close a case and cancel every action that has not been sent.
+
+    An EXECUTING or AMBIGUOUS action was already sent, so its charge or message may have taken
+    effect. It stays open and the worker resolves it by lookup only: cancelling it would lose
+    track of money that may have moved. Callers hold the case's row lock.
+    """
     if case.status in TERMINAL_CASE_STATES:
         return
     case.status = "RECOVERED" if recovered else "TERMINATED"
@@ -356,7 +362,7 @@ def terminate_case(
         update(ScheduledRecoveryAction)
         .where(
             ScheduledRecoveryAction.recovery_case_id == case.id,
-            ScheduledRecoveryAction.status.in_(("SCHEDULED", "EXECUTING", "AMBIGUOUS")),
+            ScheduledRecoveryAction.status == "SCHEDULED",
         )
         .values(status="CANCELLED")
     )

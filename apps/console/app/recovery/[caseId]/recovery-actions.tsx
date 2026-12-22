@@ -69,7 +69,7 @@ export function RecoveryActions({
         {dueAction ? (
           <button
             className="button button-primary"
-            disabled={busy || terminal}
+            disabled={busy}
             onClick={() => command(`/recovery-actions/${dueAction.id}/execute`)}
           >
             {dueAction.status === "AMBIGUOUS"
