@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -35,6 +36,8 @@ from relaypay.payouts.models import (
 from relaypay.proof.crashpoints import maybe_crash
 from relaypay.provider_operations.service_types import ProviderObservation
 from relaypay.signatures import constant_time_equal
+
+logger = logging.getLogger(__name__)
 
 
 class BankTransport(Protocol):
@@ -1049,6 +1052,21 @@ def claim_stale_sent_attempts(
         return [str(row[1]) for row in rows]
 
 
+def _defer_failed_attempt(factory: sessionmaker[Session], payout_public_id: str) -> None:
+    """Move a payout whose dispatch raised behind the others waiting in the shared batch."""
+    with factory() as session, session.begin():
+        session.execute(
+            update(PayoutAttempt)
+            .where(
+                PayoutAttempt.payout_id == Payout.id,
+                Payout.public_id == payout_public_id,
+                PayoutAttempt.status.in_(("PREPARED", "AMBIGUOUS")),
+            )
+            .values(updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+
+
 def run_payout_batch(
     factory: sessionmaker[Session],
     *,
@@ -1083,15 +1101,28 @@ def run_payout_batch(
             limit=limit,
         )
     )
+    failed = 0
     for payout_id in payout_ids:
-        dispatch_payout_attempt(
-            factory,
-            payout_public_id=payout_id,
-            bank_account_id=bank_account_id,
-            bank_signing_secret=bank_signing_secret,
-            transport=transport,
-            not_found_grace_seconds=not_found_grace_seconds,
-        )
+        # One payout's failure is that payout's alone. Uncontained, it would end the batch, and
+        # the same payout would come first again on the next tick, blocking every merchant.
+        try:
+            dispatch_payout_attempt(
+                factory,
+                payout_public_id=payout_id,
+                bank_account_id=bank_account_id,
+                bank_signing_secret=bank_signing_secret,
+                transport=transport,
+                not_found_grace_seconds=not_found_grace_seconds,
+            )
+        except Exception:
+            failed += 1
+            logger.exception("payout dispatch failed for %s", payout_id)
+            try:
+                _defer_failed_attempt(factory, payout_id)
+            except Exception:
+                logger.exception("could not defer failed payout %s", payout_id)
     if payout_ids:
         operations_metrics().payouts.labels("attempted").inc(len(payout_ids))
-    return len(payout_ids)
+    if failed:
+        operations_metrics().payouts.labels("dispatch_failed").inc(failed)
+    return len(payout_ids) - failed

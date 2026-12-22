@@ -150,6 +150,8 @@ def dispatch_unsent_operations(
     grace_seconds: int = UNSENT_DISPATCH_GRACE_SECONDS,
     batch_size: int = 20,
     organisation_id: uuid.UUID | None = None,
+    not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
+    pending_deadline_seconds: int = DEFAULT_PENDING_DEADLINE_SECONDS,
 ) -> int:
     """First-send operations whose dispatcher died after the API committed them."""
     claims = claim_unsent_operations(
@@ -172,6 +174,8 @@ def dispatch_unsent_operations(
                 provider_account_id=provider_account_id,
                 transport=transport,
                 provider_signing_secret=provider_signing_secret,
+                not_found_grace_seconds=not_found_grace_seconds,
+                pending_deadline_seconds=pending_deadline_seconds,
             )
         except Exception:
             logger.exception("first send of unsent operation %s failed", claim.operation_public_id)
@@ -297,18 +301,29 @@ def run_recovery_batch(
         transport=transport,
         batch_size=batch_size,
         organisation_id=organisation_id,
+        not_found_grace_seconds=not_found_grace_seconds,
+        pending_deadline_seconds=pending_deadline_seconds,
     )
     claims = claim_due_operations(factory, batch_size=batch_size, organisation_id=organisation_id)
+    recovered = 0
     for claim in claims:
-        recover_claim(
-            factory,
-            claim=claim,
-            provider_account_id=provider_account_id,
-            provider_signing_secret=provider_signing_secret,
-            transport=transport,
-            not_found_grace_seconds=not_found_grace_seconds,
-            pending_deadline_seconds=pending_deadline_seconds,
-        )
-    if claims:
-        operations_metrics().recoveries.labels("provider_lookup").inc(len(claims))
-    return dispatched + len(claims)
+        # As in dispatch_unsent_operations: one bad operation must not poison the batch. Its
+        # lease keeps it out of the next ticks, so the others move ahead before it is retried.
+        try:
+            recover_claim(
+                factory,
+                claim=claim,
+                provider_account_id=provider_account_id,
+                provider_signing_secret=provider_signing_secret,
+                transport=transport,
+                not_found_grace_seconds=not_found_grace_seconds,
+                pending_deadline_seconds=pending_deadline_seconds,
+            )
+        except Exception:
+            logger.exception("recovery of operation %s failed", claim.operation_public_id)
+            operations_metrics().recoveries.labels("provider_lookup_failed").inc()
+            continue
+        recovered += 1
+    if recovered:
+        operations_metrics().recoveries.labels("provider_lookup").inc(recovered)
+    return dispatched + recovered

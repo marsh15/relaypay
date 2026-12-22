@@ -13,6 +13,7 @@ API's own late inline dispatch still sends exactly once.
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from relaypay.ledger.models import Journal
@@ -22,11 +23,11 @@ from relaypay.provider_operations.recovery import (
     dispatch_unsent_operations,
     run_recovery_batch,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.support.db import relaypay_factory, require_postgres
-from tests.support.fake_provider import FakeProvider
+from tests.support.fake_provider import FakeProvider, Outcome
 from tests.support.world import (
     World,
     authorize,
@@ -215,5 +216,47 @@ def test_one_failing_first_send_does_not_block_the_batch(factory: sessionmaker[S
 
     assert _sweep(factory, world, provider) == 1
 
+    assert operation_status(factory, world, healthy) == "SUCCEEDED"
+    assert operation_status(factory, world, poisoned) == "PROCESSING"
+
+
+def test_one_failing_lookup_does_not_block_the_batch(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from relaypay.provider_operations import recovery
+
+    world = build_world(factory, label="lookup-poison")
+    provider = FakeProvider()
+    operations = [authorize(factory, world, create_payment(factory, world)) for _ in range(2)]
+    for operation in operations:
+        provider.script(_stable_key(factory, world, operation), Outcome.PENDING)
+        dispatch(factory, world, operation, provider)
+        provider.resolve(_stable_key(factory, world, operation), Outcome.SUCCEED)
+    with factory() as session, session.begin():
+        # Both are due now, the poisoned one first.
+        for age, operation in zip((20, 10), operations, strict=True):
+            session.execute(
+                update(ProviderOperation)
+                .where(ProviderOperation.public_id == operation)
+                .values(next_lookup_at=datetime.now(UTC) - timedelta(seconds=age))
+            )
+    poisoned, healthy = operations
+    real_recover = recovery.recover_claim
+
+    def recover(*args: object, **kwargs: object) -> None:
+        if kwargs["claim"].operation_public_id == poisoned:  # type: ignore[attr-defined]
+            raise RuntimeError("unreadable operation evidence")
+        real_recover(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(recovery, "recover_claim", recover)
+    recovered = run_recovery_batch(
+        factory,
+        provider_account_id=world.provider_account_id,
+        provider_signing_secret=world.provider_signing_secret,
+        transport=provider,
+        organisation_id=world.organisation_id,
+    )
+
+    assert recovered == 1
     assert operation_status(factory, world, healthy) == "SUCCEEDED"
     assert operation_status(factory, world, poisoned) == "PROCESSING"

@@ -10,9 +10,11 @@ import hashlib
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
+from relaypay.config import Settings
 from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
 from relaypay.mock_provider.service import (
     EffectCommand,
@@ -21,12 +23,13 @@ from relaypay.mock_provider.service import (
     lookup_effect,
 )
 from relaypay.payments.models import Authorization, PaymentIntent
-from relaypay.payments.service import read_payment_v2
+from relaypay.payments.service import HTTPResult, read_payment_v2
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.provider_operations.validation import ProviderResult
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from apps.api.routes.payments import merchant_dependencies
 from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome
 from tests.support.world import (
@@ -318,3 +321,32 @@ def test_the_upi_collect_fault_applies_only_to_authorizations(
     body = json.loads(apply_effect(factory, command=capture, signing_secret=secret).body)
 
     assert body["outcome"] == "SUCCEEDED" and "nextAction" not in body
+
+
+def test_the_api_request_path_uses_the_configured_pending_deadline(
+    factory: sessionmaker[Session],
+) -> None:
+    """Before the fix the first provider call always armed the 900-second default."""
+    world = build_world(factory, label="upi-configured-deadline")
+    provider = FakeProvider(upi_collect_pending=True)
+    operation_id = authorize(factory, world, create_payment(factory, world))
+    provider.script(_stable_key(factory, operation_id), Outcome.PENDING)
+    settings = Settings.model_construct(
+        PROVIDER_ACCOUNT_ID=world.provider_account_id,
+        PROVIDER_SIGNING_SECRET=SecretStr(world.provider_signing_secret),
+        PROVIDER_PENDING_DEADLINE_SECONDS=120,
+    )
+    dependencies = merchant_dependencies(
+        settings=settings, session_factory=factory, provider_transport=provider
+    )
+
+    dependencies.dispatch_after_commit(
+        HTTPResult(202, json.dumps({"operationId": operation_id}).encode(), {}),
+        SimpleNamespace(  # type: ignore[arg-type]
+            organisation_id=world.organisation_id, environment_id=world.environment_id
+        ),
+    )
+
+    deadline = _operation(factory, operation_id).pending_deadline_at
+    assert deadline is not None
+    assert timedelta(seconds=90) < deadline - datetime.now(UTC) <= timedelta(seconds=120)

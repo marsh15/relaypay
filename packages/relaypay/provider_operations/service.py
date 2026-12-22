@@ -201,10 +201,10 @@ def prepare_first_send(
     )
 
 
-# Default for ADR-011's not-found grace period; the poller passes the configured value.
+# Default for ADR-011's not-found grace period; the API and the poller pass the configured value.
 DEFAULT_NOT_FOUND_GRACE_SECONDS = 600
 # How long a pending authorization that waits for the customer may stay pending before a person
-# decides (migration 0034). Fixed here; the poller may pass a configured value.
+# decides (migration 0034). The API and the poller pass the configured value.
 DEFAULT_PENDING_DEADLINE_SECONDS = 900
 
 
@@ -252,6 +252,7 @@ def _complete_mutation(
     operation_id: uuid.UUID,
     observation: ProviderObservation | None,
     classified: ClassifiedProviderResult,
+    pending_deadline_seconds: int,
 ) -> RecordedOutcome | None:
     with factory() as session, session.begin():
         operation = session.scalar(
@@ -274,7 +275,7 @@ def _complete_mutation(
         operation.next_lookup_at = (
             now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
         )
-        _arm_pending_deadline(operation, classified, now, DEFAULT_PENDING_DEADLINE_SECONDS)
+        _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         return RecordedOutcome(
             attempt.id,
             classified.action,
@@ -479,6 +480,8 @@ def dispatch_operation(
     provider_account_id: str,
     transport: ProviderTransport,
     provider_signing_secret: str,
+    not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
+    pending_deadline_seconds: int = DEFAULT_PENDING_DEADLINE_SECONDS,
 ) -> None:
     prepared = prepare_first_send(
         factory,
@@ -518,6 +521,8 @@ def dispatch_operation(
             lease_token=None,
             observation=observation,
             classified=classified,
+            not_found_grace_seconds=not_found_grace_seconds,
+            pending_deadline_seconds=pending_deadline_seconds,
         )
     else:
         maybe_crash("provider.after_prepare_send")
@@ -541,6 +546,7 @@ def dispatch_operation(
             operation_id=prepared.operation_id,
             observation=observation,
             classified=classified,
+            pending_deadline_seconds=pending_deadline_seconds,
         )
     apply_recorded_outcome(
         factory,

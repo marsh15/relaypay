@@ -121,6 +121,8 @@ def merchant_dependencies(
                 provider_account_id=settings.PROVIDER_ACCOUNT_ID,
                 provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
                 transport=provider_transport,
+                not_found_grace_seconds=settings.PROVIDER_NOT_FOUND_GRACE_SECONDS,
+                pending_deadline_seconds=settings.PROVIDER_PENDING_DEADLINE_SECONDS,
             )
             return read_operation(
                 session_factory,

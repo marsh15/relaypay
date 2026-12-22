@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import random
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -24,6 +25,9 @@ from relaypay.observability.metrics import operations_metrics
 MAX_ATTEMPTS = 8
 RETRY_BASE_SECONDS = 5
 RETRY_CAP_SECONDS = 3600
+# The poller runs every task in one loop, so a batch stops claiming once this much time has
+# passed. A hung receiver then costs one tick at most this plus a single request's timeout.
+DELIVERY_TIME_BUDGET_SECONDS = 3.0
 
 
 def next_backoff(sequence: int, delivery_id: uuid.UUID) -> timedelta:
@@ -291,9 +295,14 @@ def run_delivery_batch(
     encryption_key: str,
     transport: WebhookTransport,
     batch_size: int = 50,
+    time_budget_seconds: float = DELIVERY_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Send due deliveries within one tick's time budget; at least one is always attempted."""
     processed = 0
-    for _ in range(batch_size):
+    deadline = time.monotonic() + time_budget_seconds
+    for attempted in range(batch_size):
+        if attempted and time.monotonic() >= deadline:
+            break
         claim = claim_delivery(factory)
         if claim is None:
             break
