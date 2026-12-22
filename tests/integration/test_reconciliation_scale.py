@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from relaypay.config import Settings
@@ -53,6 +54,7 @@ from relaypay.reconciliation.service import (
     run_reconciliation_batch,
 )
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
@@ -815,3 +817,55 @@ def test_http_streamed_import_refuses_non_admins_before_reading_the_body(
         )
 
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (psycopg.errors.DeadlockDetected("deadlock detected"), "RUNNING"),
+        (psycopg.errors.CheckViolation("broken evidence"), "FAILED"),
+    ],
+)
+def test_a_transient_error_resumes_the_run_and_a_permanent_one_fails_it(
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    error: psycopg.Error,
+    status: str,
+) -> None:
+    from relaypay.reconciliation import scale
+
+    world, pairs = _world_with_payments(factory, f"recon-error-{status.lower()}")
+    when = datetime.now(UTC)
+    items = _exception_statement(pairs, when)
+    _, run, _ = _import_v2(factory, world, _csv_bytes(items), when=when)
+    real_chunk = scale._item_chunk
+    calls = 0
+
+    def second_chunk_fails(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise DBAPIError.instance("INSERT", {}, error, psycopg.Error)
+        return real_chunk(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(scale, "_item_chunk", second_chunk_fails)
+    claim = claim_reconciliation_run(factory, run_id=run.id)
+    assert claim is not None
+    assert not process_reconciliation_claim(factory, claim, chunk_ordinals=3)
+
+    with factory() as session, session.begin():
+        stopped = session.get(ReconciliationRun, run.id)
+        assert stopped is not None
+        assert (stopped.status, stopped.progress_ordinal) == (status, 3)
+        if status == "FAILED":
+            assert stopped.safe_error_code == "RECONCILIATION_FAILED"
+            return
+        stopped.lease_expires_at = datetime.now(UTC)  # let the lease lapse without waiting
+
+    resumed = claim_reconciliation_run(factory, run_id=run.id)
+    assert resumed is not None
+    assert process_reconciliation_claim(factory, resumed, chunk_ordinals=3)
+    with factory() as session, session.begin():
+        done = session.get(ReconciliationRun, run.id)
+        assert done is not None
+        assert (done.status, done.progress_ordinal) == ("COMPLETED", len(items))

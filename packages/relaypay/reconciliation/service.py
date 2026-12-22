@@ -2,6 +2,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import re
 import time
 import uuid
@@ -13,6 +14,7 @@ from typing import cast
 from sqlalchemy import and_, func, or_, select, text, true
 from sqlalchemy.orm import Session, sessionmaker
 
+from relaypay.database import is_transient_database_error
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.models import Environment
@@ -32,6 +34,8 @@ from relaypay.reconciliation.models import (
     StatementItem,
 )
 from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
+
+logger = logging.getLogger(__name__)
 
 MAX_STATEMENT_BYTES = 1_048_576
 MAX_STATEMENT_ITEMS = 10_000
@@ -703,7 +707,12 @@ def process_reconciliation_claim(
             )
         with factory() as session, session.begin():
             return _complete_reconciliation(session, claim)
-    except Exception:
+    except Exception as error:
+        logger.exception("reconciliation run %s failed", claim.run_id)
+        if is_transient_database_error(error):
+            # Committed chunks are intact, so leave the run RUNNING. Once its lease lapses the
+            # next claim resumes at the saved progress (algorithm 1 starts over).
+            return False
         with factory() as session, session.begin():
             run = session.scalar(
                 select(ReconciliationRun)
