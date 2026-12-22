@@ -205,3 +205,17 @@ def test_price_outliers_ignore_the_snapshot_median(median: object) -> None:
     outlier = next(item for item in checks if item.check_key == "pricing_outliers")
     assert outlier.classification == "UNREALISTIC_CLAIM"
     assert outlier.earned == 0
+
+
+@pytest.mark.parametrize("created", ["2019-01-01", "2019-01-01T00:00:00"])
+def test_whois_date_without_a_timezone_is_read_as_utc(created: str) -> None:
+    def age(value: str) -> tuple[str, str]:
+        snapshot = _snapshot("COMPLETE_CLEAN")
+        whois = snapshot["whois"]
+        assert isinstance(whois, dict)
+        snapshot["whois"] = {**whois, "createdAt": value}
+        checks, _ = deterministic_checks(snapshot, now=NOW)
+        result = next(item for item in checks if item.check_key == "domain_age")
+        return result.classification, result.detail
+
+    assert age(created) == age("2019-01-01T00:00:00Z")

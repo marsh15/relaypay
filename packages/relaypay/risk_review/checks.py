@@ -158,6 +158,9 @@ def check_domain(snapshot: dict[str, object], *, now: datetime) -> list[CheckRes
     if isinstance(created_raw, str):
         try:
             created = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                # WHOIS records often carry a bare date or time; read those as UTC.
+                created = created.replace(tzinfo=UTC)
             age_years = (now - created).days / 365.25
         except ValueError:
             age_years = None

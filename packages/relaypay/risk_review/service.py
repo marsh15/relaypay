@@ -131,7 +131,9 @@ def prepare_review(
                 snapshot_id=snapshot_row.id,
                 snapshot=snapshot_row.snapshot,
                 snapshot_sha256=snapshot_row.snapshot_sha256,
-                replayed=True,
+                # A PENDING review never finished: its first run failed before the results
+                # committed. Run it again rather than replaying an empty review forever.
+                replayed=existing.status != "PENDING",
                 organisation_public_id=organisation_public_id,
                 environment_public_id=environment_public_id,
             )
@@ -240,9 +242,12 @@ def execute_review(
         )
     findings = validate_model_findings(raw_findings, prepared.snapshot)
     with session_factory() as session, session.begin():
-        review = session.get(RiskReview, prepared.review_id)
+        review = session.get(RiskReview, prepared.review_id, with_for_update=True)
         if review is None:
             raise not_found("Risk review")
+        if review.status != "PENDING":
+            # A concurrent run of the same review committed first; its result stands.
+            return _review_payload(session, review)
         checks, base = deterministic_checks(prepared.snapshot, now=now)
         deterministic_classifications = {item.classification for item in checks} - {"NONE"}
         hard_stop = False
@@ -422,79 +427,81 @@ def read_review_payload(
         review = session.scalar(statement)
         if review is None:
             raise not_found("Risk review")
-        versions = list(
-            session.scalars(
-                select(RiskReviewVersion)
-                .where(RiskReviewVersion.risk_review_id == review.id)
-                .order_by(RiskReviewVersion.version)
-            ).all()
-        )
-        findings = list(
-            session.scalars(
-                select(RiskFinding)
-                .where(RiskFinding.risk_review_id == review.id)
-                .order_by(RiskFinding.position)
-            ).all()
-        )
-        escalation = session.scalar(
-            select(RiskEscalation).where(RiskEscalation.risk_review_id == review.id)
-        )
-        snapshot_row = session.get(OnboardingSnapshot, review.onboarding_snapshot_id)
-        return {
-            "id": review.public_id,
-            "status": review.status,
-            "siteRef": snapshot_row.site_ref if snapshot_row is not None else None,
-            "snapshotSha256": snapshot_row.snapshot_sha256.hex()
-            if snapshot_row is not None
+        return _review_payload(session, review)
+
+
+def _review_payload(session: Session, review: RiskReview) -> dict[str, object]:
+    versions = list(
+        session.scalars(
+            select(RiskReviewVersion)
+            .where(RiskReviewVersion.risk_review_id == review.id)
+            .order_by(RiskReviewVersion.version)
+        ).all()
+    )
+    findings = list(
+        session.scalars(
+            select(RiskFinding)
+            .where(RiskFinding.risk_review_id == review.id)
+            .order_by(RiskFinding.position)
+        ).all()
+    )
+    escalation = session.scalar(
+        select(RiskEscalation).where(RiskEscalation.risk_review_id == review.id)
+    )
+    snapshot_row = session.get(OnboardingSnapshot, review.onboarding_snapshot_id)
+    return {
+        "id": review.public_id,
+        "status": review.status,
+        "siteRef": snapshot_row.site_ref if snapshot_row is not None else None,
+        "snapshotSha256": snapshot_row.snapshot_sha256.hex() if snapshot_row is not None else None,
+        "scoreVersion": review.score_version,
+        "versions": [
+            {
+                "id": version.public_id,
+                "version": version.version,
+                "totalScore": version.total_score,
+                "completeness": version.completeness_score,
+                "domain": version.domain_score,
+                "category": version.category_score,
+                "pricing": version.pricing_score,
+                "claims": version.claims_score,
+                "severity": version.severity,
+                "confidence": version.confidence,
+                "hardStop": version.hard_stop,
+                "reviewSha256": version.review_sha256.hex(),
+                "breakdown": version.breakdown,
+            }
+            for version in versions
+        ],
+        "findings": [
+            {
+                "id": finding.public_id,
+                "type": finding.finding_type,
+                "checkKey": finding.check_key,
+                "classification": finding.classification,
+                "severity": finding.severity,
+                "confidence": finding.confidence,
+                "detail": finding.detail,
+                "quote": finding.quote,
+                "sourcePath": finding.source_path,
+                "snapshotSha256": finding.snapshot_sha256.hex(),
+                "hardStop": finding.hard_stop,
+            }
+            for finding in findings
+        ],
+        "escalation": None
+        if escalation is None
+        else {
+            "id": escalation.public_id,
+            "reason": escalation.reason,
+            "status": escalation.status,
+            "disposition": escalation.disposition,
+            "dispositionNote": escalation.disposition_note,
+            "dispositionedAt": escalation.dispositioned_at.isoformat()
+            if escalation.dispositioned_at
             else None,
-            "scoreVersion": review.score_version,
-            "versions": [
-                {
-                    "id": version.public_id,
-                    "version": version.version,
-                    "totalScore": version.total_score,
-                    "completeness": version.completeness_score,
-                    "domain": version.domain_score,
-                    "category": version.category_score,
-                    "pricing": version.pricing_score,
-                    "claims": version.claims_score,
-                    "severity": version.severity,
-                    "confidence": version.confidence,
-                    "hardStop": version.hard_stop,
-                    "reviewSha256": version.review_sha256.hex(),
-                    "breakdown": version.breakdown,
-                }
-                for version in versions
-            ],
-            "findings": [
-                {
-                    "id": finding.public_id,
-                    "type": finding.finding_type,
-                    "checkKey": finding.check_key,
-                    "classification": finding.classification,
-                    "severity": finding.severity,
-                    "confidence": finding.confidence,
-                    "detail": finding.detail,
-                    "quote": finding.quote,
-                    "sourcePath": finding.source_path,
-                    "snapshotSha256": finding.snapshot_sha256.hex(),
-                    "hardStop": finding.hard_stop,
-                }
-                for finding in findings
-            ],
-            "escalation": None
-            if escalation is None
-            else {
-                "id": escalation.public_id,
-                "reason": escalation.reason,
-                "status": escalation.status,
-                "disposition": escalation.disposition,
-                "dispositionNote": escalation.disposition_note,
-                "dispositionedAt": escalation.dispositioned_at.isoformat()
-                if escalation.dispositioned_at
-                else None,
-            },
-        }
+        },
+    }
 
 
 def list_reviews(
