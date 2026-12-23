@@ -1,9 +1,9 @@
 """The persisted payment status machine and its single writer.
 
 ``payment_intents.status`` is changed only by :func:`transition` (and set once at creation by
-:func:`record_creation`). A BEFORE UPDATE OF status trigger created by migration 0019 enforces
-the same table in SQL, so a raw UPDATE cannot make an illegal move either. The migration inlines
-the table as SQL VALUES and ``tests/unit/test_transitions.py`` fails if it drifts from
+:func:`record_creation`). A BEFORE UPDATE OF status trigger (migration 0019, narrowed by 0039)
+enforces the same table in SQL, so a raw UPDATE cannot make an illegal move either. The migration
+inlines the table as SQL VALUES and ``tests/unit/test_transitions.py`` fails if it drifts from
 :data:`ALLOWED`.
 
 Capture decline maps to ``failed`` (``authorised -> failed``), not to "stay authorised": the
@@ -12,8 +12,9 @@ capture is terminal today, exactly like a FAILED authorization. Leaving the paym
 would advertise a capture that can never be retried. If a later task makes capture retryable,
 that task decides the mapping again.
 
-``requires_action`` is reachable (``created -> requires_action``) but unused: the provider
-result exposes no "next action" field yet. M17 (UPI collect) will move payments there.
+``requires_action`` means the provider is waiting for the customer (a UPI collect request). Only
+an authorization can be in that state, so it leads to ``authorised`` or ``failed``. ``cancelled``
+needs a void and ``expired`` needs a hold, so both are reachable only from ``authorised``.
 """
 
 import uuid
@@ -47,11 +48,8 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset(
         (_S.CREATED, _S.REQUIRES_ACTION),
         (_S.CREATED, _S.AUTHORISED),
         (_S.CREATED, _S.FAILED),
-        (_S.CREATED, _S.CANCELLED),
         (_S.REQUIRES_ACTION, _S.AUTHORISED),
         (_S.REQUIRES_ACTION, _S.FAILED),
-        (_S.REQUIRES_ACTION, _S.CANCELLED),
-        (_S.REQUIRES_ACTION, _S.EXPIRED),
         (_S.AUTHORISED, _S.CAPTURED),
         (_S.AUTHORISED, _S.CANCELLED),
         (_S.AUTHORISED, _S.EXPIRED),

@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -56,7 +57,17 @@ class DisputeCase(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     source_snapshot: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     source_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[
+        Literal[
+            "OPEN",
+            "DRAFTED",
+            "WAITING_FOR_APPROVAL",
+            "APPROVED",
+            "SUBMITTING",
+            "SUBMITTED",
+            "REQUIRES_REVIEW",
+        ]
+    ] = mapped_column(String(32), nullable=False)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -111,7 +122,9 @@ class DisputePackageVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     package_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     package_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     byte_length: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["FROZEN", "APPROVED", "INVALIDATED", "SUBMITTED"]] = mapped_column(
+        String(16), nullable=False
+    )
 
 
 class DisputeSubmissionAttempt(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
@@ -134,7 +147,9 @@ class DisputeSubmissionAttempt(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
     stable_key: Mapped[str] = mapped_column(String(192), nullable=False)
     request_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["SENT", "AMBIGUOUS", "SUCCEEDED", "FAILED"]] = mapped_column(
+        String(16), nullable=False
+    )
     response_code: Mapped[str | None] = mapped_column(String(64))
     response_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

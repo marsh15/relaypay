@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     ARRAY,
@@ -50,7 +51,9 @@ class WebhookEndpoint(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
 
 
 class WebhookEndpointVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -253,12 +256,10 @@ class WebhookDelivery(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ),
         UniqueConstraint("organisation_id", "environment_id", "id"),
         UniqueConstraint("organisation_id", "id"),
-        CheckConstraint(
-            "status IN ('PENDING', 'DELIVERING', 'RETRY_WAIT', 'DELIVERED', 'DEAD_LETTER')"
-        ),
+        CheckConstraint("status IN ('PENDING', 'DELIVERING', 'DELIVERED', 'DEAD_LETTER')"),
         CheckConstraint("attempt_count >= 0"),
         CheckConstraint(
-            "(status IN ('PENDING', 'RETRY_WAIT') AND lease_token IS NULL "
+            "(status = 'PENDING' AND lease_token IS NULL "
             "AND lease_expires_at IS NULL AND delivered_at IS NULL "
             "AND dead_lettered_at IS NULL) OR "
             "(status = 'DELIVERING' AND lease_token IS NOT NULL "
@@ -288,7 +289,9 @@ class WebhookDelivery(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     event_recipient_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     replay_of_delivery_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    status: Mapped[Literal["PENDING", "DELIVERING", "DELIVERED", "DEAD_LETTER"]] = mapped_column(
+        String(16), nullable=False, default="PENDING"
+    )
     attempt_count: Mapped[int] = mapped_column(nullable=False, default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     lease_token: Mapped[uuid.UUID | None] = mapped_column(nullable=True)

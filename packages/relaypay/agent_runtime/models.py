@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -19,17 +20,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from relaypay.database import Base
 from relaypay.model_mixins import CreatedAtMixin, UpdatedAtMixin, UUIDPrimaryKeyMixin
 
-WORKFLOW_STATES = (
-    "QUEUED",
-    "RUNNING",
-    "WAITING_UNTIL",
-    "WAITING_FOR_APPROVAL",
-    "REQUIRES_REVIEW",
-    "SUCCEEDED",
-    "FAILED",
-    "CANCELLED",
-    "DEAD_LETTER",
-)
+WORKFLOW_RUN_STATES = ("RUNNING", "REQUIRES_REVIEW", "SUCCEEDED", "FAILED", "CANCELLED")
+WORKFLOW_STEP_STATES = ("QUEUED", "RUNNING", "REQUIRES_REVIEW", "SUCCEEDED", "DEAD_LETTER")
 
 
 class ScopedMixin:
@@ -98,7 +90,7 @@ class WorkflowDefinition(ScopedMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     definition_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     definition: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["ACTIVE", "RETIRED"]] = mapped_column(String(16), nullable=False)
 
 
 class WorkflowRun(ScopedMixin, UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
@@ -108,7 +100,7 @@ class WorkflowRun(ScopedMixin, UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ForeignKeyConstraint(["workflow_definition_id"], ["workflow_definitions.id"]),
         UniqueConstraint("public_id"),
         UniqueConstraint("organisation_id", "environment_id", "route", "idempotency_digest"),
-        CheckConstraint(f"status IN {WORKFLOW_STATES!r}"),
+        CheckConstraint(f"status IN {WORKFLOW_RUN_STATES!r}"),
         CheckConstraint("token_budget >= 0 AND cost_budget_usd_micros >= 0"),
         Index("ix_workflow_runs_scope_created", "organisation_id", "environment_id", "created_at"),
     )
@@ -133,7 +125,7 @@ class WorkflowStep(ScopedMixin, UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ForeignKeyConstraint(["workflow_run_id"], ["workflow_runs.id"]),
         UniqueConstraint("public_id"),
         UniqueConstraint("workflow_run_id", "step_key"),
-        CheckConstraint(f"status IN {WORKFLOW_STATES!r}"),
+        CheckConstraint(f"status IN {WORKFLOW_STEP_STATES!r}"),
         CheckConstraint("attempt_count >= 0 AND max_attempts > 0"),
         CheckConstraint("step_kind IN ('TOOL', 'MODEL', 'APPROVAL', 'SYSTEM')"),
         Index("ix_workflow_steps_claim", "status", "next_attempt_at", "lease_expires_at"),
@@ -189,7 +181,9 @@ class ApprovalRequest(ScopedMixin, UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     artifact_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     artifact_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     maker_user_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["PENDING", "APPROVED", "REJECTED", "INVALIDATED"]] = mapped_column(
+        String(16), nullable=False
+    )
 
 
 class ApprovalDecision(ScopedMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -339,7 +333,9 @@ class EvaluationRun(ScopedMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     public_id: Mapped[str] = mapped_column(String(64), nullable=False)
     evaluation_dataset_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     workflow_definition_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["RUNNING", "SUCCEEDED", "FAILED"]] = mapped_column(
+        String(16), nullable=False
+    )
     result: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     result_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -140,7 +140,7 @@ def refresh_operational_gauges(session: Session, metrics: OperationsMetrics) -> 
         .where(ProviderOperation.status.in_(("PROCESSING", "REQUIRES_REVIEW"))),
         "webhook_delivery": select(func.count())
         .select_from(WebhookDelivery)
-        .where(WebhookDelivery.status.in_(("PENDING", "RETRY_WAIT"))),
+        .where(WebhookDelivery.status == "PENDING"),
         "payout": select(func.count())
         .select_from(Payout)
         .where(Payout.status.in_(("PROCESSING", "REQUIRES_REVIEW"))),
@@ -149,7 +149,7 @@ def refresh_operational_gauges(session: Session, metrics: OperationsMetrics) -> 
         metrics.claim_depth.labels(queue).set(session.scalar(query) or 0)
     connectors = list(session.execute(select(Connector.public_id, Connector.circuit_state)))
     for connector_id, current_state in connectors:
-        for state in ("CLOSED", "OPEN", "HALF_OPEN"):
+        for state in ("CLOSED", "OPEN"):
             metrics.circuit_state.labels(connector_id, state.lower()).set(
                 1 if current_state == state else 0
             )

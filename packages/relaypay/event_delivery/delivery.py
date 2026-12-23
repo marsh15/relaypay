@@ -106,7 +106,7 @@ def claim_delivery(
                 WebhookDelivery.id == delivery_id if delivery_id is not None else true(),
                 or_(
                     and_(
-                        WebhookDelivery.status.in_(("PENDING", "RETRY_WAIT")),
+                        WebhookDelivery.status == "PENDING",
                         WebhookDelivery.next_attempt_at <= now,
                     ),
                     and_(
@@ -228,7 +228,7 @@ def _record_attempt(
             delivery.dead_lettered_at = now
             metric_outcome = "dead_letter"
         else:
-            delivery.status = "RETRY_WAIT"
+            delivery.status = "PENDING"
             delivery.next_attempt_at = now + next_backoff(sequence, delivery.id)
             metric_outcome = "retry"
     operations_metrics().webhooks.labels(metric_outcome).inc()

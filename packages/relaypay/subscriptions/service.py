@@ -24,11 +24,12 @@ from relaypay.subscriptions.models import (
 from relaypay.subscriptions.policy import (
     FailureClassification,
     PolicyDefinition,
+    ProposedAction,
     classify_provider_code,
     propose_actions,
 )
 
-TERMINAL_CASE_STATES = frozenset({"RECOVERED", "TERMINATED", "EXPIRED"})
+TERMINAL_CASE_STATES = frozenset({"RECOVERED", "TERMINATED"})
 # Stable keys of scheduled recovery actions; also their recurring attempts' provider ids.
 RECOVERY_KEY_PREFIX = "recovery:"
 
@@ -278,7 +279,20 @@ def open_recovery_case(
     if trigger_attempt.failure_classification is None:
         raise ValueError("failed payment attempt requires a failure classification")
     classification: FailureClassification = trigger_attempt.failure_classification  # type: ignore[assignment]
-    hard_stop = classification == "NON_RETRYABLE_HARD_DECLINE"
+    # Decided before the insert so a case is never written in a state it immediately leaves.
+    proposed: tuple[ProposedAction, ...] = ()
+    closed_because: str | None = None
+    if classification == "NON_RETRYABLE_HARD_DECLINE":
+        closed_because = "NON_RETRYABLE_FAILURE"
+    else:
+        proposed = propose_actions(
+            classification=classification,
+            consent=subscription.consent,
+            started_at=now,
+            policy=policy_definition(policy),
+        )
+        if not proposed:
+            closed_because = "NO_CONSENTED_ACTION"
     item = RecoveryCase(
         id=new_uuid(),
         public_id=new_public_id("rcy"),
@@ -289,28 +303,22 @@ def open_recovery_case(
         trigger_attempt_id=trigger_attempt.id,
         policy_version_id=policy.id,
         workflow_run_id=workflow_run.id,
-        status="TERMINATED" if hard_stop else "OPEN",
+        status="TERMINATED" if closed_because else "SCHEDULED",
         classification=classification,
         payment_retry_count=0,
         message_count=0,
         started_at=now,
         expires_at=now + timedelta(days=policy.window_days),
-        terminated_at=now if hard_stop else None,
-        termination_reason="NON_RETRYABLE_FAILURE" if hard_stop else None,
+        terminated_at=now if closed_because else None,
+        termination_reason=closed_because,
     )
     subscription.status = "PAST_DUE"
     session.add(item)
     session.flush([item])
-    if hard_stop:
+    if closed_because:
         workflow_run.status = "CANCELLED"
         workflow_run.completed_at = now
         return item
-    proposed = propose_actions(
-        classification=classification,
-        consent=subscription.consent,
-        started_at=now,
-        policy=policy_definition(policy),
-    )
     for sequence, action in enumerate(proposed, start=1):
         payload = {
             "caseId": item.public_id,
@@ -335,12 +343,6 @@ def open_recovery_case(
                 status="SCHEDULED",
             )
         )
-    item.status = "SCHEDULED" if proposed else "TERMINATED"
-    if not proposed:
-        item.terminated_at = now
-        item.termination_reason = "NO_CONSENTED_ACTION"
-        workflow_run.status = "CANCELLED"
-        workflow_run.completed_at = now
     return item
 
 

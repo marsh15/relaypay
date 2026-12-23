@@ -11,7 +11,7 @@ type Action = {
   due: boolean;
 };
 
-const terminalStates = new Set(["RECOVERED", "TERMINATED", "EXPIRED"]);
+const terminalStates = new Set(["RECOVERED", "TERMINATED"]);
 
 export function RecoveryActions({
   environmentId,

@@ -151,8 +151,7 @@ def test_a_charge_with_a_lost_response_is_still_found_after_the_case_closes(
 
     assert recovery.action(recovery.payment).status == "EXECUTED"
     assert payments.charged.count(sent.stable_key) == 1  # found by lookup, never charged again
-    case_status = "TERMINATED" if closed_by == "CUSTOMER_OPT_OUT" else "EXPIRED"
-    assert recovery.outcome() == (case_status, closed_by, "PAID", "RECOVERED")
+    assert recovery.outcome() == ("TERMINATED", closed_by, "PAID", "RECOVERED")
     with factory() as session, session.begin():
         case = session.get(RecoveryCase, recovery.case_id)
         assert case is not None

@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -40,7 +41,9 @@ class Beneficiary(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     display_name: Mapped[str] = mapped_column(String(128), nullable=False)
     bank_account_reference: Mapped[str] = mapped_column(String(128), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
 
 
 class Payout(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
@@ -86,7 +89,9 @@ class Payout(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     beneficiary_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED", "FAILED"]] = mapped_column(
+        String(24), nullable=False, default="PROCESSING"
+    )
     failure_code: Mapped[str | None] = mapped_column(String(64))
     review_reason: Mapped[str | None] = mapped_column(String(64))
     journal_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
@@ -169,7 +174,9 @@ class PayoutAttempt(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     payout_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
     stable_provider_key: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PREPARED")
+    status: Mapped[Literal["PREPARED", "SENT", "AMBIGUOUS", "SUCCEEDED", "FAILED"]] = mapped_column(
+        String(24), nullable=False, default="PREPARED"
+    )
     request_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
     request_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -211,7 +218,9 @@ class PayoutAttemptEvidence(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     payout_attempt_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     evidence_kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    state: Mapped[str] = mapped_column(String(24), nullable=False)
+    state: Mapped[
+        Literal["SENT", "RESPONSE_RECEIVED", "TRANSPORT_ERROR", "VALIDATION_REJECTED"]
+    ] = mapped_column(String(24), nullable=False)
     request_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     response_http_status: Mapped[int | None] = mapped_column(SmallInteger)
     response_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)

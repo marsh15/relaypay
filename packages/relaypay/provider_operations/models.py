@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -81,7 +82,9 @@ class ProviderOperation(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     resource_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     stable_provider_key: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "SUCCEEDED", "FAILED", "REQUIRES_REVIEW"]] = mapped_column(
+        String(24), nullable=False, default="PROCESSING"
+    )
     review_reason: Mapped[str | None] = mapped_column(String(64))
     provider_request_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
     provider_request_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -147,7 +150,9 @@ class ProviderAttempt(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     provider_operation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     sequence: Mapped[int] = mapped_column(nullable=False)
     attempt_kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    state: Mapped[str] = mapped_column(String(24), nullable=False)
+    state: Mapped[
+        Literal["SENT", "RESPONSE_RECEIVED", "TRANSPORT_ERROR", "VALIDATION_REJECTED"]
+    ] = mapped_column(String(24), nullable=False)
     request_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     response_http_status: Mapped[int | None] = mapped_column(SmallInteger)
     response_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)

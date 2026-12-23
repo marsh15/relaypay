@@ -110,7 +110,7 @@ def start_run(
         workflow_definition_id=definition.id,
         route=route,
         idempotency_digest=digest,
-        status="QUEUED",
+        status="RUNNING",
         token_budget=token_budget,
         cost_budget_usd_micros=cost_budget_usd_micros,
         tokens_used=0,
@@ -173,7 +173,7 @@ def claim_step(
         select(WorkflowStep)
         .join(WorkflowRun, WorkflowRun.id == WorkflowStep.workflow_run_id)
         .where(
-            WorkflowStep.status.in_(("QUEUED", "WAITING_UNTIL", "RUNNING")),
+            WorkflowStep.status.in_(("QUEUED", "RUNNING")),
             WorkflowRun.organisation_id == organisation_id
             if organisation_id is not None
             else true(),

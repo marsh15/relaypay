@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -33,7 +34,7 @@ class Subscription(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ForeignKeyConstraint(["customer_id"], ["customers.id"]),
         UniqueConstraint("public_id"),
         UniqueConstraint("organisation_id", "environment_id", "external_id"),
-        CheckConstraint("status IN ('ACTIVE', 'PAST_DUE', 'RECOVERED', 'CANCELLED', 'EXPIRED')"),
+        CheckConstraint("status IN ('ACTIVE', 'PAST_DUE', 'RECOVERED')"),
         CheckConstraint("amount > 0 AND currency = 'INR'"),
         Index("ix_subscriptions_scope_created", "organisation_id", "environment_id", "created_at"),
     )
@@ -47,7 +48,9 @@ class Subscription(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     consent: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     consent_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["ACTIVE", "PAST_DUE", "RECOVERED"]] = mapped_column(
+        String(16), nullable=False
+    )
 
 
 class SubscriptionInvoice(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
@@ -57,7 +60,7 @@ class SubscriptionInvoice(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ForeignKeyConstraint(["subscription_id"], ["subscriptions.id"]),
         UniqueConstraint("public_id"),
         UniqueConstraint("subscription_id", "external_id"),
-        CheckConstraint("status IN ('OPEN', 'FAILED', 'PAID', 'VOID')"),
+        CheckConstraint("status IN ('OPEN', 'FAILED', 'PAID')"),
         CheckConstraint("amount > 0 AND currency = 'INR'"),
         Index(
             "ix_subscription_invoices_scope_created",
@@ -74,7 +77,7 @@ class SubscriptionInvoice(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     amount: Mapped[int] = mapped_column(Integer, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["OPEN", "FAILED", "PAID"]] = mapped_column(String(16), nullable=False)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -132,7 +135,7 @@ class RecoveryPolicyVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     retry_windows_hours: Mapped[list[int]] = mapped_column(JSONB, nullable=False)
     message_windows_hours: Mapped[list[int]] = mapped_column(JSONB, nullable=False)
     policy_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["ACTIVE", "RETIRED"]] = mapped_column(String(16), nullable=False)
 
 
 class RecoveryCase(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
@@ -146,10 +149,7 @@ class RecoveryCase(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         ForeignKeyConstraint(["workflow_run_id"], ["workflow_runs.id"]),
         UniqueConstraint("public_id"),
         UniqueConstraint("invoice_id"),
-        CheckConstraint(
-            "status IN ('OPEN', 'SCHEDULED', 'RECOVERED', 'TERMINATED', 'EXPIRED', "
-            "'REQUIRES_REVIEW')"
-        ),
+        CheckConstraint("status IN ('SCHEDULED', 'RECOVERED', 'TERMINATED')"),
         CheckConstraint("payment_retry_count BETWEEN 0 AND 3"),
         CheckConstraint("message_count BETWEEN 0 AND 3"),
         Index("ix_recovery_cases_scope_created", "organisation_id", "environment_id", "created_at"),
@@ -162,7 +162,9 @@ class RecoveryCase(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     trigger_attempt_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     policy_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     workflow_run_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[Literal["SCHEDULED", "RECOVERED", "TERMINATED"]] = mapped_column(
+        String(24), nullable=False
+    )
     classification: Mapped[str] = mapped_column(String(40), nullable=False)
     payment_retry_count: Mapped[int] = mapped_column(Integer, nullable=False)
     message_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -184,8 +186,7 @@ class ScheduledRecoveryAction(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         CheckConstraint("action_type IN ('PAYMENT_RETRY', 'MESSAGE')"),
         CheckConstraint("channel IS NULL OR channel IN ('EMAIL', 'WHATSAPP', 'IN_APP')"),
         CheckConstraint(
-            "status IN ('SCHEDULED', 'EXECUTING', 'EXECUTED', 'AMBIGUOUS', 'CANCELLED', "
-            "'SUPPRESSED')"
+            "status IN ('SCHEDULED', 'EXECUTING', 'EXECUTED', 'AMBIGUOUS', 'CANCELLED')"
         ),
         Index("ix_scheduled_recovery_actions_due", "status", "scheduled_for", "created_at"),
     )
@@ -200,7 +201,9 @@ class ScheduledRecoveryAction(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     stable_key: Mapped[str] = mapped_column(String(192), nullable=False)
     payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     payload_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["SCHEDULED", "EXECUTING", "EXECUTED", "AMBIGUOUS", "CANCELLED"]] = (
+        mapped_column(String(16), nullable=False)
+    )
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     response_code: Mapped[str | None] = mapped_column(String(64))
     response_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -228,7 +231,9 @@ class CommunicationRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     tokenized_body: Mapped[str] = mapped_column(Text, nullable=False)
     rendered_body: Mapped[str] = mapped_column(Text, nullable=False)
     request_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["SENT", "AMBIGUOUS", "DELIVERED", "FAILED"]] = mapped_column(
+        String(16), nullable=False
+    )
     response_code: Mapped[str | None] = mapped_column(String(64))
     response_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
 

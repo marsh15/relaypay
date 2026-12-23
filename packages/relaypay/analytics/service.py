@@ -82,7 +82,6 @@ class PortfolioAnalytics:
     model_latency: dict[str, object] = field(default_factory=dict)
     model_cost_usd_micros_per_completed_workflow: int = 0
     completion_rate_raw: dict[str, object] = field(default_factory=dict)
-    completion_rate_approval_adjusted: dict[str, object] = field(default_factory=dict)
     risk_reviews_total: int = 0
     risk_escalations_open: int = 0
     settlement_questions_total: int = 0
@@ -299,7 +298,7 @@ def invalid_actions(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Rat
             .where(
                 ScheduledRecoveryAction.organisation_id == organisation_id,
                 ScheduledRecoveryAction.environment_id == environment_id,
-                ScheduledRecoveryAction.status.in_(("CANCELLED", "SUPPRESSED")),
+                ScheduledRecoveryAction.status == "CANCELLED",
             )
         )
         or 0
@@ -368,7 +367,7 @@ def model_latency_and_cost(
     return payload, int(cost)
 
 
-def completion_rates(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> tuple[Ratio, Ratio]:
+def completion_rate(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Ratio:
     organisation_id, environment_id = scope
     total = (
         session.scalar(
@@ -393,21 +392,7 @@ def completion_rates(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> tu
         )
         or 0
     )
-    waiting = (
-        session.scalar(
-            select(func.count())
-            .select_from(WorkflowRun)
-            .where(
-                WorkflowRun.organisation_id == organisation_id,
-                WorkflowRun.environment_id == environment_id,
-                WorkflowRun.status == "WAITING_FOR_APPROVAL",
-            )
-        )
-        or 0
-    )
-    raw = Ratio(int(succeeded), int(total))
-    adjusted = Ratio(int(succeeded), int(total) - int(waiting))
-    return raw, adjusted
+    return Ratio(int(succeeded), int(total))
 
 
 def step_counts(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> tuple[int, int]:
@@ -445,7 +430,7 @@ def portfolio_analytics(
     packages = dispute_completion(session, scope)
     precision = evidence_precision(session, scope)
     recovery_ratio, recovered_invoices, recovered_inr = recovery_outcomes(session, scope)
-    raw, adjusted = completion_rates(session, scope)
+    completion = completion_rate(session, scope)
     model_latency, model_cost = model_latency_and_cost(session, scope)
     completed_for_cost = (
         session.scalar(
@@ -514,8 +499,7 @@ def portfolio_analytics(
         model_cost_usd_micros_per_completed_workflow=(
             model_cost // completed_for_cost if completed_for_cost else 0
         ),
-        completion_rate_raw=raw.as_dict(),
-        completion_rate_approval_adjusted=adjusted.as_dict(),
+        completion_rate_raw=completion.as_dict(),
         risk_reviews_total=int(risk_reviews),
         risk_escalations_open=int(open_escalations),
         settlement_questions_total=int(questions),
@@ -542,9 +526,6 @@ def refresh_portfolio_metrics(
         session, organisation_id=organisation_id, environment_id=environment_id
     )
     metrics.portfolio_completion.labels("raw").set(as_rate(analytics.completion_rate_raw))
-    metrics.portfolio_completion.labels("approval_adjusted").set(
-        as_rate(analytics.completion_rate_approval_adjusted)
-    )
     recovery_value = analytics.recovery.get("rate")
     recovery_rate = as_rate(recovery_value) if isinstance(recovery_value, dict) else 0.0
     metrics.portfolio_recovery_rate.set(recovery_rate)

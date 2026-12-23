@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -100,7 +101,9 @@ class StatementItem(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     operation_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    provider_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider_status: Mapped[Literal["PENDING", "SUCCEEDED", "DECLINED"]] = mapped_column(
+        String(16), nullable=False
+    )
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # What the provider charged for the item, when its statement says (paise).
     fee_amount: Mapped[int | None] = mapped_column(BigInteger)
@@ -144,7 +147,9 @@ class ReconciliationRun(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     statement_import_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     algorithm_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    status: Mapped[Literal["PENDING", "RUNNING", "COMPLETED", "FAILED"]] = mapped_column(
+        String(16), nullable=False, default="PENDING"
+    )
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     lease_token: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -279,7 +284,9 @@ class ReconciliationMismatch(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     mismatch_type: Mapped[str] = mapped_column(String(40), nullable=False)
     statement_item_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     provider_operation_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
-    workflow_status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
+    workflow_status: Mapped[Literal["OPEN", "ACKNOWLEDGED", "RESOLVED"]] = mapped_column(
+        String(16), nullable=False, default="OPEN"
+    )
     acknowledgement_note: Mapped[str | None] = mapped_column(String(1000))
     resolution_note: Mapped[str | None] = mapped_column(String(1000))
     compensating_journal_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
@@ -345,7 +352,9 @@ class MismatchWorkflowHistory(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     reconciliation_mismatch_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     from_status: Mapped[str | None] = mapped_column(String(16))
-    to_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_status: Mapped[Literal["OPEN", "ACKNOWLEDGED", "RESOLVED"]] = mapped_column(
+        String(16), nullable=False
+    )
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     note: Mapped[str | None] = mapped_column(String(1000))
 

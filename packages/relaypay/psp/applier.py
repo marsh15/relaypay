@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Literal
 
 from pydantic import ValidationError
 from sqlalchemy import func, or_, select
@@ -50,7 +50,6 @@ from relaypay.psp.types import (
     Decision,
     Ignore,
     NormalizedPspEvent,
-    OperationStatus,
     OperationView,
 )
 
@@ -119,7 +118,11 @@ def claim_psp_events(
     return claims
 
 
-def _finish(event: PspEvent, status: str, outcome_code: str | None = None) -> None:
+def _finish(
+    event: PspEvent,
+    status: Literal["APPLIED", "IGNORED", "REVIEW", "DEAD_LETTER"],
+    outcome_code: str | None = None,
+) -> None:
     event.status = status
     event.outcome_code = outcome_code
     event.lease_token = None
@@ -206,7 +209,7 @@ def _prepare(
             )
         )
         view = OperationView(
-            status=cast(OperationStatus, operation.status),
+            status=operation.status,
             kind=operation.kind,
             amount=result.amount,
             applied_event_ids=applied,
@@ -217,11 +220,7 @@ def _prepare(
             outcome=result.outcome,
             decline_code=result.declineCode,
         )
-        try:
-            decision = decider(view, normalized)
-        except NotImplementedError:
-            _finish(event, "DEFERRED", "ORDERING_DECISION_UNAVAILABLE")
-            return _Prepared("DEFERRED", None, operation.id)
+        decision = decider(view, normalized)
         if isinstance(decision, Ignore):
             _finish(event, "IGNORED", decision.reason)
             return _Prepared("IGNORED", None, operation.id)

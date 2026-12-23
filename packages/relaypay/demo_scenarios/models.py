@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -53,7 +54,9 @@ class ScenarioRun(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     payment_intent_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     scenario_type: Mapped[str] = mapped_column(String(40), nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="RUNNING")
+    status: Mapped[Literal["RUNNING", "SUCCEEDED", "NEEDS_INSPECTION"]] = mapped_column(
+        String(24), nullable=False, default="RUNNING"
+    )
     correlation_id: Mapped[str] = mapped_column(String(64), nullable=False)
     steps: Mapped[list[dict[str, object]]] = mapped_column(JSONB, nullable=False, default=list)
     assertions: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)

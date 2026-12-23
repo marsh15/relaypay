@@ -13,7 +13,7 @@ of an empty data volume. It does not run again.
 
 | Database | Migrator role | App role | Alembic tree | Head revision |
 | --- | --- | --- | --- | --- |
-| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0038_request_log_id_not_unique` |
+| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0040_terminal_state_guards` |
 | `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0008_statement_period_index` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
 | `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0001_commerce` |
@@ -124,6 +124,11 @@ The workflow-step, dead-letter, and tool-invocation tables remain readable for h
   (with its payment), a payout (`payout.succeeded.v1` only), or a payment alone
   (`payment.expired.v1` only, because expiry is local). `payout_events` remains the internal log.
 - **Maker-checker.** `approval_decisions` checks `decision_maker_user_id <> maker_user_id`.
+- **Finished means finished.** Once a row reaches a terminal status, triggers from migration 0040
+  freeze it: `provider_operations` and `payout_attempts` (`SUCCEEDED`, `FAILED`), `payouts`
+  (`SUCCEEDED`; a failed payout can be retried), `recovery_cases` (`RECOVERED`, `TERMINATED`) and
+  `scheduled_recovery_actions` (`EXECUTED`, `CANCELLED`). A closed case still counts a charge or
+  message that was already in flight. `payment_intents` has its own transition trigger.
 - **Bounded recovery.** `recovery_cases.payment_retry_count` and `message_count` are each
   limited to 0 to 3.
 

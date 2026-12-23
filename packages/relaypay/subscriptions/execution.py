@@ -3,7 +3,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 from sqlalchemy import and_, exists, or_, select
@@ -128,7 +128,7 @@ def _prepare_action(
             message="Scheduled recovery action is not due",
             http_status=409,
         )
-    if action.status in {"EXECUTED", "CANCELLED", "SUPPRESSED"}:
+    if action.status in {"EXECUTED", "CANCELLED"}:
         return PreparedAction(
             action.id,
             case.id,
@@ -237,7 +237,7 @@ def _lock_action_and_case(
 
 def _unresolved_status(
     case: RecoveryCase, observation: RecoveryNetworkObservation, now: datetime
-) -> str:
+) -> Literal["CANCELLED", "AMBIGUOUS"]:
     """Status for an action whose outcome is still unknown after this observation."""
     if (
         observation.code == "NOT_FOUND"
@@ -260,7 +260,6 @@ def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int
         select(RecoveryCase)
         .where(
             ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),
-            RecoveryCase.status != "REQUIRES_REVIEW",
             RecoveryCase.expires_at <= now,
         )
         .order_by(RecoveryCase.expires_at, RecoveryCase.id)
@@ -269,7 +268,6 @@ def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int
     ).all()
     for case in cases:
         terminate_case(session, case=case, reason="POLICY_EXPIRED", now=now)
-        case.status = "EXPIRED"
     return len(cases)
 
 
@@ -497,7 +495,6 @@ def run_recovery_action_batch(
                 action, case = candidate
                 if case.status not in TERMINAL_CASE_STATES and timestamp >= case.expires_at:
                     terminate_case(session, case=case, reason="POLICY_EXPIRED", now=timestamp)
-                    case.status = "EXPIRED"
                     processed += 1
                     continue
         if candidate is None:

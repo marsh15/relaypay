@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
-from tests.support.world import World, build_world, paid_payment
+from tests.support.world import World, authorize, build_world, capture, create_payment, dispatch
 
 pytestmark = pytest.mark.integration
 
@@ -52,13 +52,18 @@ def _world_with_yesterdays_payment(
     factory: sessionmaker[Session], label: str, yesterday: datetime
 ) -> World:
     world = build_world(factory, label=label)
-    paid_payment(factory, world, FakeProvider())
-    with factory() as session, session.begin():
-        session.execute(
-            update(ProviderOperation)
-            .where(ProviderOperation.organisation_id == world.organisation_id)
-            .values(created_at=yesterday)
-        )
+    provider = FakeProvider()
+    payment_id = create_payment(factory, world)
+    for command in (authorize, capture):
+        operation_id = command(factory, world, payment_id)
+        # Backdate before dispatch: a finished operation can no longer be edited.
+        with factory() as session, session.begin():
+            session.execute(
+                update(ProviderOperation)
+                .where(ProviderOperation.public_id == operation_id)
+                .values(created_at=yesterday)
+            )
+        dispatch(factory, world, operation_id, provider)
     return world
 
 

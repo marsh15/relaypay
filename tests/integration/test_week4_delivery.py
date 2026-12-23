@@ -242,7 +242,7 @@ def test_retry_budget_ends_in_dead_letter(
             assert delivery is not None
             assert delivery.attempt_count == sequence
             if sequence < MAX_ATTEMPTS:
-                assert delivery.status == "RETRY_WAIT"
+                assert delivery.status == "PENDING"
                 delivery.next_attempt_at = datetime.now(UTC)
     with relaypay() as session, session.begin():
         delivery = session.get(WebhookDelivery, delivery_id)

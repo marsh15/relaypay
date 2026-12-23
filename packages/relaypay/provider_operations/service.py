@@ -272,10 +272,13 @@ def _complete_mutation(
             return None
         now = datetime.now(UTC)
         _record_classification(attempt, observation=observation, classified=classified, now=now)
-        operation.next_lookup_at = (
-            now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
-        )
-        _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
+        if operation.status not in {"SUCCEEDED", "FAILED"}:
+            # A lookup or webhook may have finished the operation while this reply was on its
+            # way. The reply is still recorded as evidence, but there is nothing left to schedule.
+            operation.next_lookup_at = (
+                now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
+            )
+            _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         return RecordedOutcome(
             attempt.id,
             classified.action,

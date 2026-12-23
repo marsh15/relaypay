@@ -1,5 +1,6 @@
 import hashlib
 import uuid
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -170,7 +171,7 @@ def decide_approval(
     principal: Principal,
     environment_public_id: str,
     request_public_id: str,
-    decision: str,
+    decision: Literal["APPROVED", "REJECTED"],
     note: str | None,
 ) -> ApprovalDecision:
     organisation_id, environment_id = resolve_admin_scope(

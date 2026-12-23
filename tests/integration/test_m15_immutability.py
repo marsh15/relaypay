@@ -105,7 +105,7 @@ COLUMN_SCOPED: dict[str, tuple[tuple[str, ...], str]] = {
     "settlement_policies": (("status",), "status = 'RETIRED'"),
 }
 
-# Class C: mutable workflow state; must stay trigger-free. Value is a legitimate UPDATE.
+# Class C: mutable workflow state; no full-row or column trigger. Value is a legitimate UPDATE.
 MUTABLE: dict[str, str] = {
     "business_event_outbox": "publish_attempts = publish_attempts + 1, published_at = now()",
     "workflow_runs": "status = 'SUCCEEDED', completed_at = now()",
@@ -497,7 +497,7 @@ def _seed(
             trigger_attempt_id=attempt_id,
             policy_version_id=policy_version_id,
             workflow_run_id=run_id,
-            status="OPEN",
+            status="SCHEDULED",
             classification="RETRYABLE_SOFT_DECLINE",
             payment_retry_count=0,
             message_count=0,
@@ -785,7 +785,13 @@ def test_mutable_workflow_tables_stay_unprotected(
     seeded: tuple[Session, dict[str, uuid.UUID]], table: str
 ) -> None:
     session, ids = seeded
-    assert _triggers(session, table) == {}
+    # Two of them freeze once finished (migration 0040, tests in test_terminal_state_guards).
+    frozen_when_finished = (
+        {f"{table}_terminal_frozen": "relaypay_prevent_frozen_column_mutation"}
+        if table in {"recovery_cases", "scheduled_recovery_actions"}
+        else {}
+    )
+    assert _triggers(session, table) == frozen_when_finished
     with session.begin_nested():
         result = session.execute(
             text(f"UPDATE {table} SET {MUTABLE[table]} WHERE id = :id"),
@@ -804,8 +810,8 @@ def test_every_table_from_migrations_0012_to_0017_is_classified(
         table
         for table in classified
         if any(
-            function.startswith("relaypay_prevent_")
-            for function in _triggers(session, table).values()
+            function.startswith("relaypay_prevent_") and not name.endswith("_terminal_frozen")
+            for name, function in _triggers(session, table).items()
         )
     }
     assert with_trigger == set(ALL_PROTECTED)

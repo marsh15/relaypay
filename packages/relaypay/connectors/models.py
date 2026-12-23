@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -28,7 +29,7 @@ class Connector(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
         UniqueConstraint("organisation_id", "environment_id", "reference"),
         CheckConstraint("kind IN ('PAYMENT', 'BANK', 'COMMERCE')"),
         CheckConstraint("status IN ('ACTIVE', 'DISABLED')"),
-        CheckConstraint("circuit_state IN ('CLOSED', 'OPEN', 'HALF_OPEN')"),
+        CheckConstraint("circuit_state IN ('CLOSED', 'OPEN')"),
     )
 
     public_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
@@ -36,8 +37,12 @@ class Connector(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     reference: Mapped[str] = mapped_column(String(128), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
-    circuit_state: Mapped[str] = mapped_column(String(16), nullable=False, default="CLOSED")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
+    circuit_state: Mapped[Literal["CLOSED", "OPEN"]] = mapped_column(
+        String(16), nullable=False, default="CLOSED"
+    )
     consecutive_failures: Mapped[int] = mapped_column(nullable=False, default=0)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -61,7 +66,9 @@ class ConnectorVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     connector_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     version: Mapped[int] = mapped_column(nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["PENDING", "ACTIVE", "REVOKED"]] = mapped_column(
+        String(16), nullable=False
+    )
     base_url: Mapped[str] = mapped_column(String(512), nullable=False)
     capabilities: Mapped[str] = mapped_column(String(256), nullable=False)
     timeout_ms: Mapped[int] = mapped_column(nullable=False)
@@ -104,7 +111,7 @@ class ConnectorHealthObservation(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             ["connectors.organisation_id", "connectors.environment_id", "connectors.id"],
         ),
         UniqueConstraint("organisation_id", "environment_id", "id"),
-        CheckConstraint("status IN ('HEALTHY', 'DEGRADED', 'UNAVAILABLE')"),
+        CheckConstraint("status IN ('HEALTHY', 'UNAVAILABLE')"),
         CheckConstraint(
             "error_category IS NULL OR "
             "error_category IN ('TEMPORARY', 'PERMANENT', 'AMBIGUOUS', 'RATE_LIMITED')"
@@ -114,7 +121,7 @@ class ConnectorHealthObservation(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     organisation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     connector_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["HEALTHY", "UNAVAILABLE"]] = mapped_column(String(16), nullable=False)
     latency_ms: Mapped[int] = mapped_column(nullable=False)
     error_category: Mapped[str | None] = mapped_column(String(16))
     safe_error_code: Mapped[str | None] = mapped_column(String(64))
@@ -151,7 +158,9 @@ class InboundWebhookEvent(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     signature_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     payload_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     payload_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    status: Mapped[Literal["PENDING", "PROCESSING", "PROCESSED", "DEAD_LETTER"]] = mapped_column(
+        String(16), nullable=False, default="PENDING"
+    )
     attempt_count: Mapped[int] = mapped_column(nullable=False, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lease_token: Mapped[uuid.UUID | None] = mapped_column()

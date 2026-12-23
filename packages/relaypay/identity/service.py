@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -118,7 +119,7 @@ def set_membership(
     principal: Principal,
     email: str,
     role: str,
-    status: str,
+    status: Literal["ACTIVE", "DISABLED"],
 ) -> OrganisationMembership:
     require_organisation_admin(principal)
     user = session.scalar(select(User).where(User.email_normalized == email.strip().casefold()))

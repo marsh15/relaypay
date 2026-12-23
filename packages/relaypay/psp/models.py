@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -22,7 +23,6 @@ PSP_EVENT_STATUSES = (
     "PROCESSING",  # leased by the poller
     "APPLIED",  # recorded as WEBHOOK evidence and finalized the operation
     "IGNORED",  # duplicate or stale for the operation's state
-    "DEFERRED",  # not applied (ordering decision unavailable); polling remains the guarantee
     "REVIEW",  # contradicts the operation's terminal state
     "UNMATCHED",  # names no operation RelayPay knows; kept for reconciliation
     "DEAD_LETTER",  # processing kept failing
@@ -43,7 +43,7 @@ class PspEvent(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
             "provider IN ('SIMULATOR', 'RAZORPAY', 'CASHFREE')", name="psp_events_provider_check"
         ),
         CheckConstraint(
-            "status IN ('PENDING', 'PROCESSING', 'APPLIED', 'IGNORED', 'DEFERRED', 'REVIEW', "
+            "status IN ('PENDING', 'PROCESSING', 'APPLIED', 'IGNORED', 'REVIEW', "
             "'UNMATCHED', 'DEAD_LETTER')",
             name="psp_events_status_check",
         ),
@@ -74,7 +74,9 @@ class PspEvent(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     provider_operation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("provider_operations.id")
     )
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[
+        Literal["PENDING", "PROCESSING", "APPLIED", "IGNORED", "REVIEW", "UNMATCHED", "DEAD_LETTER"]
+    ] = mapped_column(String(16), nullable=False)
     outcome_code: Mapped[str | None] = mapped_column(String(64))
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
