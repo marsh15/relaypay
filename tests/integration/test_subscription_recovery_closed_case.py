@@ -352,3 +352,10 @@ def test_a_failing_lookup_moves_to_the_back_of_the_queue(
     after = recovery.action(recovery.payment)
     assert after.status == "AMBIGUOUS"
     assert after.updated_at > before
+
+    # Once the lookup works again the charge is found. This also leaves nothing in flight: only
+    # this network knows the charge, so any later test that drains the shared batch would look it
+    # up forever.
+    monkeypatch.undo()
+    recovery.batch(payments, recovery.payment_due)
+    assert recovery.action(recovery.payment).status == "EXECUTED"
