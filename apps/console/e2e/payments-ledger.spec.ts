@@ -33,7 +33,7 @@ test("administrator filters payments by status and opens the evidence trail", as
   expect(accessibility.violations).toEqual([]);
 
   await table.getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/payments\/pay_[0-9a-f]{32}$/);
+  await expect(page).toHaveURL(/\/payments\/pay_[0-9a-f]{32}\?environment=env_[0-9a-f]{32}$/);
   await expect(page.getByRole("heading", { name: "Trace the committed proof" })).toBeVisible();
 
   await page.setViewportSize({ width: 320, height: 900 });

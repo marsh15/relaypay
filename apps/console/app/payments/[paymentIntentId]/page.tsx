@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { DeliverySection } from "@/components/evidence/delivery-section";
 import { IdempotencySection } from "@/components/evidence/idempotency-section";
@@ -9,8 +9,10 @@ import { LifecycleSection } from "@/components/evidence/lifecycle-section";
 import { ProofSummary } from "@/components/evidence/proof-summary";
 import { ProviderSection } from "@/components/evidence/provider-section";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import type { Evidence } from "@/lib/evidence-types";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { permissionsFor } from "@/lib/permissions";
+import { readRecord, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Payment evidence" };
 
@@ -24,22 +26,34 @@ const sections = [
 
 export default async function PaymentEvidencePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ paymentIntentId: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const { paymentIntentId } = await params;
-  const session = await getSession();
-  if (!session) redirect(`/login?next=/payments/${encodeURIComponent(paymentIntentId)}`);
-  const response = await backendFetch(`/api/v1/payment_intents/${paymentIntentId}/evidence`);
-  if (response.status === 404) notFound();
-  if (!response.ok) throw new Error("Payment evidence is temporarily unavailable.");
-  const evidence = (await response.json()) as Evidence;
+  const [{ paymentIntentId }, query] = await Promise.all([params, searchParams]);
+  const path = `/payments/${encodeURIComponent(paymentIntentId)}`;
+  const session = await requireSession(path, query.environment);
+  const login = consoleLoginPath(path, query.environment);
+  const [{ environments }, evidence] = await Promise.all([
+    selectEnvironment(query.environment, login),
+    readRecord<Evidence>(
+      `/api/v1/payment_intents/${encodeURIComponent(paymentIntentId)}/evidence`,
+      login,
+    ),
+  ]);
+  // Evidence is readable across the organisation's environments, so the page takes its scope from
+  // the payment. Otherwise a TEST payment would open under a LIVE_LIKE console.
+  const environmentId = evidence.paymentIntent.environmentId;
+  if (query.environment !== environmentId) redirect(withEnvironment(path, environmentId));
+  const environment = environments.find((item) => item.id === environmentId);
+  const canAdminister = permissionsFor(session.organisationRole).administer;
   return (
     <ConsoleShell session={session}>
       <main id="main-content" className="page page-evidence">
         <header className="evidence-page-header">
           <div>
-            <Link className="back-link" href="/payments">
+            <Link className="back-link" href={withEnvironment("/payments", environmentId)}>
               ← Payments
             </Link>
             <h1>Trace the committed proof</h1>
@@ -48,6 +62,10 @@ export default async function PaymentEvidencePage({
             <div>
               <dt>Payment intent</dt>
               <dd>{evidence.paymentIntent.id}</dd>
+            </div>
+            <div>
+              <dt>Environment</dt>
+              <dd>{environment ? `${environment.name} · ${environment.type.replaceAll("_", " ")}` : environmentId}</dd>
             </div>
             <div>
               <dt>Merchant reference</dt>
@@ -68,9 +86,17 @@ export default async function PaymentEvidencePage({
           <div className="evidence-column">
             <LifecycleSection evidence={evidence} />
             <IdempotencySection evidence={evidence} />
-            <ProviderSection evidence={evidence} csrfToken={session.csrfToken} />
+            <ProviderSection
+              evidence={evidence}
+              csrfToken={session.csrfToken}
+              canAdminister={canAdminister}
+            />
             <LedgerSection evidence={evidence} />
-            <DeliverySection evidence={evidence} csrfToken={session.csrfToken} />
+            <DeliverySection
+              evidence={evidence}
+              csrfToken={session.csrfToken}
+              canAdminister={canAdminister}
+            />
             <SafeJson value={evidence} />
           </div>
         </div>

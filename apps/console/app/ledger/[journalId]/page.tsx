@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { CheckMark, Money } from "@/components/evidence/shared";
+import { CheckMark, Money, Timestamp } from "@/components/evidence/shared";
 import { SafeJson } from "@/components/evidence/safe-json";
-import { consoleLoginPath } from "@/lib/console-redirect";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readRecord, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Journal postings" };
 
-type Environment = { id: string; name: string; type: string; status: string };
 type Posting = {
   accountCode: string;
   accountName: string;
@@ -34,25 +33,18 @@ export default async function JournalPostings({
   searchParams,
 }: {
   params: Promise<{ journalId: string }>;
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const { journalId } = await params;
-  const session = await getSession();
-  const query = await searchParams;
-  if (!session) redirect(consoleLoginPath(`/ledger/${encodeURIComponent(journalId)}`, query.environment));
-  const environmentsResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentsResponse.ok
-    ? ((await environmentsResponse.json()) as Environment[])
-    : [];
-  const environment = environments.find((item) => item.id === query.environment) ?? environments[0];
+  const [{ journalId }, query] = await Promise.all([params, searchParams]);
+  const path = `/ledger/${encodeURIComponent(journalId)}`;
+  const session = await requireSession(path, query.environment);
+  const login = consoleLoginPath(path, query.environment);
+  const { environment } = await selectEnvironment(query.environment, login);
   if (!environment) notFound();
-
-  const response = await backendFetch(
+  const journal = await readRecord<JournalDetail>(
     `/api/admin/v1/environments/${encodeURIComponent(environment.id)}/journals/${encodeURIComponent(journalId)}`,
+    login,
   );
-  if (response.status === 404) notFound();
-  if (!response.ok) throw new Error("Journal postings are temporarily unavailable.");
-  const journal = (await response.json()) as JournalDetail;
 
   return (
     <ConsoleShell session={session}>
@@ -72,6 +64,10 @@ export default async function JournalPostings({
             <div>
               <dt>Reference</dt>
               <dd>{journal.referenceType.replaceAll("_", " ")}</dd>
+            </div>
+            <div>
+              <dt>Posted</dt>
+              <dd><Timestamp value={journal.postedAt} /></dd>
             </div>
           </dl>
         </header>

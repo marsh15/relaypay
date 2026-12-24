@@ -1,14 +1,17 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { getSession } from "@/lib/server-api";
+import type { QueryValue } from "@/lib/console-redirect";
+import { requireSession } from "@/lib/server-reads";
 import { ReconcileForm } from "./reconcile-form";
 
 export const metadata: Metadata = { title: "Seller reconciliation" };
 
-export default async function ReconcilePage() {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/reconcile");
+export default async function ReconcilePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ environment?: QueryValue }>;
+}) {
+  const session = await requireSession("/reconcile", (await searchParams).environment);
 
   return (
     <ConsoleShell session={session}>

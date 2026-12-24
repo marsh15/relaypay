@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
-import { StateBadge } from "@/components/evidence/shared";
-import { consoleLoginPath } from "@/lib/console-redirect";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { permissionsFor } from "@/lib/permissions";
+import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
 import { RecoveryActions } from "./recovery-actions";
 
 export const metadata: Metadata = { title: "Recovery case" };
@@ -35,17 +35,16 @@ export default async function RecoveryCasePage({
   searchParams,
 }: {
   params: Promise<{ caseId: string }>;
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
   const [{ caseId }, query] = await Promise.all([params, searchParams]);
-  if (!session) redirect(consoleLoginPath(`/recovery/${encodeURIComponent(caseId)}`, query.environment));
-  if (!query.environment) notFound();
-  const response = await backendFetch(
-    `/api/admin/v1/environments/${query.environment}/recovery-cases/${caseId}`,
+  const path = `/recovery/${encodeURIComponent(caseId)}`;
+  const session = await requireSession(path, query.environment);
+  const environmentId = requireEnvironmentId(query.environment);
+  const item = await readRecord<RecoveryCase>(
+    `/api/admin/v1/environments/${environmentId}/recovery-cases/${encodeURIComponent(caseId)}`,
+    consoleLoginPath(path, environmentId),
   );
-  if (!response.ok) notFound();
-  const item = (await response.json()) as RecoveryCase;
   return (
     <ConsoleShell session={session}>
       <main id="main-content" className="page page-operations">
@@ -59,9 +58,10 @@ export default async function RecoveryCasePage({
           </div>
         </header>
         <RecoveryActions
-          environmentId={query.environment}
+          environmentId={environmentId}
           caseId={item.id}
           csrfToken={session.csrfToken}
+          permitted={permissionsFor(session.organisationRole).operate}
           status={item.status}
           actions={item.actions.map(({ id, type, status, scheduledFor, due }) => ({
             id,
@@ -105,7 +105,7 @@ export default async function RecoveryCasePage({
                       <td>
                         <StateBadge state={action.status} />
                       </td>
-                      <td>{new Date(action.scheduledFor).toLocaleString()}</td>
+                      <td><Timestamp value={action.scheduledFor} /></td>
                       <td>{action.responseCode ?? "Not executed"}</td>
                     </tr>
                   ))}

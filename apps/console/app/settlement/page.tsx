@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { listLimit, RecordCount, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 import { SettlementAsk } from "./ask";
 
 export const metadata: Metadata = { title: "Settlement intelligence" };
 
-type Environment = { id: string; name: string; type: string };
 type Policy = {
   id: string;
   merchantAccountId: string | null;
@@ -39,35 +39,21 @@ type Question = {
 export default async function SettlementPage({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/settlement");
   const query = await searchParams;
-  const environmentResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentResponse.ok
-    ? ((await environmentResponse.json()) as Environment[])
-    : [];
-  const environment =
-    environments.find((item) => item.id === query.environment) ?? environments[0];
+  const session = await requireSession("/settlement", query.environment);
+  const login = consoleLoginPath("/settlement", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
   const base = environment
     ? `/api/admin/v1/environments/${environment.id}`
     : null;
-  const [policiesResponse, forecastsResponse, questionsResponse] = await Promise.all([
-    base ? backendFetch(`${base}/settlement-policies`) : null,
-    base ? backendFetch(`${base}/settlement-forecasts`) : null,
-    base ? backendFetch(`${base}/settlement-questions`) : null,
+  const [policies, forecasts, questions] = await Promise.all([
+    base ? readList<Policy[]>(`${base}/settlement-policies?limit=${listLimit}`, login) : [],
+    base ? readList<Forecast[]>(`${base}/settlement-forecasts?limit=${listLimit}`, login) : [],
+    base ? readList<Question[]>(`${base}/settlement-questions?limit=${listLimit}`, login) : [],
   ]);
-  const policies = policiesResponse?.ok
-    ? ((await policiesResponse.json()) as Policy[])
-    : [];
-  const forecasts = forecastsResponse?.ok
-    ? ((await forecastsResponse.json()) as Forecast[])
-    : [];
-  const questions = questionsResponse?.ok
-    ? ((await questionsResponse.json()) as Question[])
-    : [];
-  const activePolicy = policies.find((item) => item.status === "ACTIVE");
+  const activePolicy = policies?.find((item) => item.status === "ACTIVE");
 
   return (
     <ConsoleShell session={session}>
@@ -103,7 +89,9 @@ export default async function SettlementPage({
               <h2 id="settlement-policy-title">Settlement policy</h2>
             </div>
           </div>
-          {activePolicy ? (
+          {policies === null ? (
+            <div className="callout callout-danger" role="alert">Settlement policies are temporarily unavailable.</div>
+          ) : activePolicy ? (
             <p className="supporting-copy">
               {`${activePolicy.timezone} · cutoff ${activePolicy.cutoff} · T+${activePolicy.settlementDelayDays} · weekends ${
                 activePolicy.weekendHandling === "SKIP" ? "skipped" : "included"
@@ -120,14 +108,16 @@ export default async function SettlementPage({
           <div className="resource-heading">
             <div>
               <h2 id="settlement-forecast-title">Forecasts</h2>
-              <p className="resource-note">One snapshot per business date, taken before cutoff</p>
+              <p className="resource-note">Newest first, taken before cutoff; a re-forecast adds a sequence</p>
             </div>
-            <span className="record-count">{forecasts.length} forecasts</span>
+            {forecasts ? <RecordCount count={forecasts.length} noun="forecasts" /> : null}
           </div>
-          {forecasts.length === 0 ? (
+          {forecasts === null ? (
+            <div className="callout callout-danger" role="alert">Forecasts are temporarily unavailable.</div>
+          ) : forecasts.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No forecasts yet</h3>
-              <p>The worker records one immutable forecast per business date.</p>
+              <p>The worker records one immutable forecast per merchant account and business date.</p>
             </div>
           ) : (
             <div className="table-scroll" tabIndex={0} aria-label="Scrollable forecasts">
@@ -135,7 +125,9 @@ export default async function SettlementPage({
                 <thead>
                   <tr>
                     <th scope="col">Forecast</th>
+                    <th scope="col">Merchant account</th>
                     <th scope="col">Business date</th>
+                    <th scope="col">Sequence</th>
                     <th scope="col">Expected</th>
                     <th scope="col">Arrival</th>
                     <th scope="col">Snapshot digest</th>
@@ -145,7 +137,9 @@ export default async function SettlementPage({
                   {forecasts.map((item) => (
                     <tr key={item.id}>
                       <td>{item.id}</td>
+                      <td>{item.merchantAccountId ?? "—"}</td>
                       <td>{item.businessDate}</td>
+                      <td>{item.sequence}</td>
                       <td>{item.expectedSettlementFormatted}</td>
                       <td>{item.expectedArrivalDate}</td>
                       <td>{item.snapshotSha256.slice(0, 16)}…</td>
@@ -161,9 +155,11 @@ export default async function SettlementPage({
             <div>
               <h2 id="settlement-questions-title">Questions</h2>
             </div>
-            <span className="record-count">{questions.length} questions</span>
+            {questions ? <RecordCount count={questions.length} noun="questions" /> : null}
           </div>
-          {questions.length === 0 ? (
+          {questions === null ? (
+            <div className="callout callout-danger" role="alert">Questions are temporarily unavailable.</div>
+          ) : questions.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No questions yet</h3>
               <p>Ask one of the four supported questions above.</p>
@@ -193,7 +189,7 @@ export default async function SettlementPage({
                       </td>
                       <td>{item.intent.replaceAll("_", " ")}</td>
                       <td>{item.status.replaceAll("_", " ").toLowerCase()}</td>
-                      <td>{new Date(item.askedAt).toLocaleString()}</td>
+                      <td><Timestamp value={item.askedAt} /></td>
                     </tr>
                   ))}
                 </tbody>

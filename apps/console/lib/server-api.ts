@@ -20,6 +20,7 @@ export async function backendFetch(path: string, init?: RequestInit): Promise<Re
 
 export async function getSession(): Promise<Session | null> {
   const response = await backendFetch("/api/session/me");
-  if (!response.ok) return null;
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error("The console session is temporarily unavailable.");
   return (await response.json()) as Session;
 }

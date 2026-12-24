@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
-import { StateBadge } from "@/components/evidence/shared";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Operations workspace" };
 
-type Environment = { id: string; name: string; type: string; status: string };
 type OperationsPage = { data: Array<Record<string, unknown>>; nextCursor: string | null };
 
 const resources = [
@@ -23,7 +22,6 @@ const resources = [
   ["reconciliation", "Reconciliation"],
   ["api-keys", "API keys"],
   ["audit-logs", "Audit logs"],
-  ["usage", "Usage"],
   ["operational-metrics", "Operational metrics"],
 ] as const;
 
@@ -32,11 +30,18 @@ function columnLabel(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+const moneyColumns = new Set(["amount", "settledAmount"]);
+// Only fixed vocabularies are reworded. References, codes, routes and actions show as recorded.
+const vocabularyColumns = new Set(["kind", "type", "circuitState", "actorType", "targetType"]);
+
 const publicId = /^[a-z]{2,5}_[0-9a-f]{16,}$/;
 
 function Cell({ column, value }: { column: string; value: unknown }) {
   if (typeof value === "string" && publicId.test(value)) return <code>{value}</code>;
   if (typeof value === "string" && /(^|[a-z])status$/i.test(column)) return <StateBadge state={value} />;
+  if (typeof value === "number" && moneyColumns.has(column)) return <Money paise={value} />;
+  if (typeof value === "string" && /[a-z]At$/.test(column)) return <Timestamp value={value} />;
+  if (typeof value === "string" && vocabularyColumns.has(column)) return <>{value.replaceAll("_", " ")}</>;
   return <>{displayValue(value)}</>;
 }
 
@@ -44,35 +49,32 @@ function displayValue(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "object") return "Structured data";
-  return String(value).replaceAll("_", " ");
+  return String(value);
 }
 
 export default async function OperationsWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string; resource?: string; after?: string }>;
+  searchParams: Promise<{ environment?: QueryValue; resource?: string; after?: string }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/operations");
   const query = await searchParams;
-  const environmentsResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentsResponse.ok
-    ? ((await environmentsResponse.json()) as Environment[])
-    : [];
-  const environment = environments.find((item) => item.id === query.environment) ?? environments[0];
-  const resource = resources.some(([key]) => key === query.resource)
-    ? query.resource!
-    : resources[0][0];
+  const session = await requireSession("/operations", query.environment);
+  const login = consoleLoginPath("/operations", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
+  // "usage" was a second name for the same request log; keep its old links working.
+  const requested = query.resource === "usage" ? "operational-metrics" : query.resource;
+  const resource = resources.find(([key]) => key === requested)?.[0] ?? resources[0][0];
 
   let page: OperationsPage = { data: [], nextCursor: null };
   let error: string | null = null;
   if (environment) {
     const params = new URLSearchParams({ limit: "25" });
     if (query.after) params.set("after", query.after);
-    const response = await backendFetch(
+    const records = await readList<OperationsPage>(
       `/api/admin/v1/environments/${environment.id}/operations/${resource}?${params}`,
+      login,
     );
-    if (response.ok) page = (await response.json()) as OperationsPage;
+    if (records) page = records;
     else error = "This operational view is temporarily unavailable.";
   }
 
@@ -140,11 +142,11 @@ export default async function OperationsWorkspace({
             {page.data.length > 0 ? (
               <div className="table-scroll" tabIndex={0} aria-label="Scrollable operational records">
                 <table className="operations-table">
-                  <thead><tr>{columns.map((column) => <th scope="col" key={column}>{columnLabel(column)}</th>)}<th scope="col">Evidence</th></tr></thead>
+                  <thead><tr>{columns.map((column) => <th scope="col" key={column} className={moneyColumns.has(column) ? "numeric" : undefined}>{columnLabel(column)}</th>)}<th scope="col">Evidence</th></tr></thead>
                   <tbody>
                     {page.data.map((item, index) => (
                       <tr key={String(item.id ?? index)}>
-                        {columns.map((column) => <td key={column}><Cell column={column} value={item[column]} /></td>)}
+                        {columns.map((column) => <td key={column} className={moneyColumns.has(column) ? "numeric" : undefined}><Cell column={column} value={item[column]} /></td>)}
                         <td><SafeJson value={item} /></td>
                       </tr>
                     ))}

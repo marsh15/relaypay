@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
-import { consoleLoginPath } from "@/lib/console-redirect";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Settlement answer" };
 
@@ -19,39 +19,43 @@ type Answer = {
   dates: Record<string, string>;
   calculationSteps: string[];
   citations: Citation[];
+  citationsTruncated?: boolean;
   trace: string[];
   narrative: string;
   clarification?: { message: string; supportedIntents: string[] };
 };
-type Question = {
+type QuestionRecord = {
   id: string;
   question: string;
   intent: string;
-  status: string;
   classification: Record<string, unknown>;
-  answer: Answer | null;
   answerSha256: string | null;
   askedAt: string;
   answeredAt: string | null;
 };
+// A failed question stores its failure code where an answered one stores the answer.
+type Question = QuestionRecord &
+  (
+    | { status: "FAILED"; answer: { failureCode?: string } | null }
+    | { status: "PROCESSING" | "ANSWERED" | "CLARIFICATION"; answer: Answer | null }
+  );
 
 export default async function SettlementQuestionPage({
   params,
   searchParams,
 }: {
   params: Promise<{ questionId: string }>;
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
   const [{ questionId }, query] = await Promise.all([params, searchParams]);
-  if (!session) redirect(consoleLoginPath(`/settlement/${encodeURIComponent(questionId)}`, query.environment));
-  if (!query.environment) notFound();
-  const response = await backendFetch(
-    `/api/admin/v1/environments/${query.environment}/settlement-questions/${questionId}`,
+  const path = `/settlement/${encodeURIComponent(questionId)}`;
+  const session = await requireSession(path, query.environment);
+  const environmentId = requireEnvironmentId(query.environment);
+  const item = await readRecord<Question>(
+    `/api/admin/v1/environments/${environmentId}/settlement-questions/${encodeURIComponent(questionId)}`,
+    consoleLoginPath(path, environmentId),
   );
-  if (!response.ok) notFound();
-  const item = (await response.json()) as Question;
-  const answer = item.answer;
+  const answer = item.status === "FAILED" ? null : item.answer;
 
   return (
     <ConsoleShell session={session}>
@@ -61,11 +65,23 @@ export default async function SettlementQuestionPage({
             <h1>{item.question}</h1>
             <p>
               {item.intent.replaceAll("_", " ")} · {item.status.replaceAll("_", " ").toLowerCase()}{" "}
-              · asked {new Date(item.askedAt).toLocaleString()}
+              · asked <Timestamp value={item.askedAt} />
             </p>
           </div>
         </header>
-        {answer ? (
+        {item.status === "FAILED" ? (
+          <section className="resource-panel" aria-labelledby="answer-failed-title">
+            <div className="resource-heading">
+              <div>
+                <h2 id="answer-failed-title">The question failed</h2>
+              </div>
+            </div>
+            <p>
+              No answer or numbers were recorded. Failure code:{" "}
+              <code>{item.answer?.failureCode ?? "not recorded"}</code>
+            </p>
+          </section>
+        ) : answer ? (
           <>
             <section className="resource-panel" aria-labelledby="answer-narrative-title">
               <div className="resource-heading">
@@ -139,7 +155,7 @@ export default async function SettlementQuestionPage({
                   <div>
                     <h2 id="answer-citations-title">Citations</h2>
                   </div>
-                  <span className="record-count">{answer.citations.length} citations</span>
+                  <span className="record-count">{answer.citations.length} citations{answer.citationsTruncated ? " (first records only; the totals cover all of them)" : ""}</span>
                 </div>
                 <div className="table-scroll" tabIndex={0} aria-label="Answer citations">
                   <table className="operations-table">

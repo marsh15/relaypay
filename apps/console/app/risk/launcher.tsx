@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { sendCommand } from "@/lib/console-command";
+import { needsRole } from "@/lib/permissions";
 
 const SITES = [
   "COMPLETE_CLEAN",
@@ -15,9 +17,11 @@ const SITES = [
 export function RiskReviewLauncher({
   environmentId,
   csrfToken,
+  permitted,
 }: {
   environmentId: string;
   csrfToken: string;
+  permitted: boolean;
 }) {
   const router = useRouter();
   const [siteRef, setSiteRef] = useState(SITES[0]);
@@ -27,28 +31,17 @@ export function RiskReviewLauncher({
   async function start() {
     setBusy(true);
     setMessage("");
-    const response = await fetch(
-      `/backend/api/admin/v1/environments/${environmentId}/risk-reviews`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: JSON.stringify({ siteRef }),
-      },
+    const result = await sendCommand<{ id: string }>(
+      `/api/admin/v1/environments/${environmentId}/risk-reviews`,
+      csrfToken,
+      { siteRef },
     );
-    const value = (await response.json().catch(() => ({}))) as {
-      id?: string;
-      error?: { message?: string };
-    };
     setBusy(false);
-    if (!response.ok || !value.id) {
-      setMessage(value.error?.message ?? "Request failed.");
+    if (!result.ok) {
+      setMessage(result.message);
       return;
     }
-    router.push(`/risk/${value.id}?environment=${environmentId}`);
+    router.push(`/risk/${result.value.id}?environment=${environmentId}`);
   }
 
   return (
@@ -75,11 +68,12 @@ export function RiskReviewLauncher({
         <button
           type="button"
           className="button button-primary"
-          disabled={busy}
+          disabled={busy || !permitted}
           onClick={() => void start()}
         >
           {busy ? "Reviewing…" : "Run risk review"}
         </button>
+        {permitted ? null : <p className="supporting-copy">Running a review {needsRole.operate}</p>}
         {message ? (
           <p role="status" aria-live="polite">
             {message}

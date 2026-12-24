@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { ScopedLink } from "./scoped-link";
 
 const groups = [
   { label: "Proof", links: [["/lab", "Scenario Lab"]] },
@@ -19,6 +19,7 @@ const groups = [
     links: [
       ["/settlement", "Settlement"],
       ["/reconcile", "Reconcile"],
+      ["/mismatches", "Mismatches"],
     ],
   },
   {
@@ -64,13 +65,13 @@ export function PrimaryNav({ children }: { children: ReactNode }) {
                   const current = pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <li key={href}>
-                      <Link
+                      <ScopedLink
                         className="nav-link"
                         href={href}
                         aria-current={current ? "page" : undefined}
                       >
                         {label}
-                      </Link>
+                      </ScopedLink>
                     </li>
                   );
                 })}

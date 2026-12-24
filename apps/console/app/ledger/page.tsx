@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Ledger journals" };
 
-type Environment = { id: string; name: string; type: string; status: string };
 type Journal = {
   id: string;
   journalType: string;
@@ -20,26 +20,23 @@ type JournalsPage = { data: Journal[]; nextCursor: string | null };
 export default async function LedgerWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string; after?: string }>;
+  searchParams: Promise<{ environment?: QueryValue; after?: string }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/ledger");
   const query = await searchParams;
-  const environmentsResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentsResponse.ok
-    ? ((await environmentsResponse.json()) as Environment[])
-    : [];
-  const environment = environments.find((item) => item.id === query.environment) ?? environments[0];
+  const session = await requireSession("/ledger", query.environment);
+  const login = consoleLoginPath("/ledger", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
 
   let page: JournalsPage = { data: [], nextCursor: null };
   let error: string | null = null;
   if (environment) {
     const params = new URLSearchParams({ limit: "25" });
     if (query.after) params.set("after", query.after);
-    const response = await backendFetch(
+    const journals = await readList<JournalsPage>(
       `/api/admin/v1/environments/${encodeURIComponent(environment.id)}/operations/journals?${params}`,
+      login,
     );
-    if (response.ok) page = (await response.json()) as JournalsPage;
+    if (journals) page = journals;
     else error = "Ledger journals are temporarily unavailable.";
   }
 
@@ -110,7 +107,7 @@ export default async function LedgerWorkspace({
                       <td>{journal.journalType.replaceAll("_", " ")}</td>
                       <td>{journal.referenceType.replaceAll("_", " ")}</td>
                       <td>{journal.currency}</td>
-                      <td>{new Date(journal.postedAt).toLocaleString("en-IN")}</td>
+                      <td><Timestamp value={journal.postedAt} /></td>
                     </tr>
                   ))}
                 </tbody>

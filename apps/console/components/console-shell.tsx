@@ -1,22 +1,22 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import type { Session } from "@/lib/types";
 import { LogoutButton } from "./logout-button";
 import { PrimaryNav } from "./primary-nav";
 import { RecordJump } from "./record-jump";
+import { ScopedLink } from "./scoped-link";
 
 export function ConsoleShell({ session, children }: { session: Session; children: ReactNode }) {
   return (
     <div className="console-shell">
       <header className="binding">
         <div className="binding-head">
-          <Link className="compact-wordmark" href="/lab" aria-label="RelayPay Scenario Lab">
+          <ScopedLink className="compact-wordmark" href="/lab" aria-label="RelayPay Scenario Lab">
             <svg className="wordmark-mark" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 5.5h16M4 18.5h16" />
               <path d="M4 9h9.5a3.5 3.5 0 0 1 0 7H4" />
             </svg>
             RelayPay
-          </Link>
+          </ScopedLink>
         </div>
         <PrimaryNav>
           <RecordJump />

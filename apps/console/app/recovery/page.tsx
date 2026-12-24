@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { StateBadge } from "@/components/evidence/shared";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { listLimit, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Subscription recovery" };
 
-type Environment = { id: string; name: string; type: string };
 type RecoveryCase = {
   id: string;
   status: string;
@@ -20,21 +19,18 @@ type RecoveryCase = {
 export default async function RecoveryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/recovery");
   const query = await searchParams;
-  const environmentResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentResponse.ok
-    ? ((await environmentResponse.json()) as Environment[])
+  const session = await requireSession("/recovery", query.environment);
+  const login = consoleLoginPath("/recovery", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
+  const cases = environment
+    ? await readList<RecoveryCase[]>(
+        `/api/admin/v1/environments/${environment.id}/recovery-cases?limit=${listLimit}`,
+        login,
+      )
     : [];
-  const environment =
-    environments.find((item) => item.id === query.environment) ?? environments[0];
-  const response = environment
-    ? await backendFetch(`/api/admin/v1/environments/${environment.id}/recovery-cases`)
-    : null;
-  const cases = response?.ok ? ((await response.json()) as RecoveryCase[]) : [];
 
   return (
     <ConsoleShell session={session}>
@@ -64,11 +60,13 @@ export default async function RecoveryPage({
           <div className="resource-heading">
             <div>
               <h2 id="recovery-queue-title">Recovery cases</h2>
-              <p className="resource-note">Earliest expiry first</p>
+              <p className="resource-note">Newest first</p>
             </div>
-            <span className="record-count">{cases.length} cases</span>
+            {cases ? <RecordCount count={cases.length} noun="cases" /> : null}
           </div>
-          {cases.length === 0 ? (
+          {cases === null ? (
+            <div className="callout callout-danger" role="alert">Recovery cases are temporarily unavailable.</div>
+          ) : cases.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No recovery cases</h3>
               <p>Verified synthetic recurring-payment failures will appear here.</p>
@@ -100,7 +98,7 @@ export default async function RecoveryPage({
                       <td>
                         {item.paymentRetryCount} retries · {item.messageCount} messages
                       </td>
-                      <td>{new Date(item.expiresAt).toLocaleDateString()}</td>
+                      <td><Timestamp value={item.expiresAt} /></td>
                     </tr>
                   ))}
                 </tbody>

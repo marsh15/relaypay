@@ -8,6 +8,7 @@ export type MoneyEquation = {
 export type Evidence = {
   paymentIntent: {
     id: string;
+    environmentId: string;
     merchantReference: string;
     amount: number;
     currency: "INR";

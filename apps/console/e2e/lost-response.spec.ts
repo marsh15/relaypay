@@ -37,7 +37,7 @@ test("administrator navigates every scoped operations view accessibly", async ({
   for (const name of [
     "Merchant accounts", "Settlements", "Beneficiaries", "Payouts", "Connectors",
     "Inbound webhooks", "Outbound webhooks", "Dead letters", "Reconciliation", "API keys",
-    "Audit logs", "Usage", "Operational metrics",
+    "Audit logs", "Operational metrics",
   ]) {
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();

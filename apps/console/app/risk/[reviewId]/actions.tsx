@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { sendCommand } from "@/lib/console-command";
+import { needsRole, type Permissions } from "@/lib/permissions";
 
 const DISPOSITIONS = ["REJECT_ONBOARDING", "REQUEST_DOCUMENTS", "CLOSE_NO_ACTION"] as const;
 
@@ -9,11 +11,13 @@ export function RiskActions({
   environmentId,
   reviewId,
   csrfToken,
+  permissions,
   escalationStatus,
 }: {
   environmentId: string;
   reviewId: string;
   csrfToken: string;
+  permissions: Permissions;
   escalationStatus: string | null;
 }) {
   const router = useRouter();
@@ -27,28 +31,20 @@ export function RiskActions({
   async function command(path: string, body: unknown) {
     setBusy(true);
     setMessage("");
-    const response = await fetch(
-      `/backend/api/admin/v1/environments/${environmentId}/risk-reviews/${reviewId}${path}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: JSON.stringify(body),
-      },
+    const result = await sendCommand(
+      `/api/admin/v1/environments/${environmentId}/risk-reviews/${reviewId}${path}`,
+      csrfToken,
+      body,
     );
-    const value = (await response.json().catch(() => ({}))) as {
-      error?: { message?: string };
-    };
     setBusy(false);
     setMessage(
-      response.ok
+      result.ok
         ? "Recorded. Immutable evidence, findings, and scores are unchanged."
-        : (value.error?.message ?? "Request failed."),
+        : result.message,
     );
-    if (response.ok) router.refresh();
+    if (!result.ok) return;
+    setNote("");
+    router.refresh();
   }
 
   const open = escalationStatus === "OPEN";
@@ -72,14 +68,14 @@ export function RiskActions({
         <button
           type="button"
           className="button button-secondary"
-          disabled={busy || note.trim().length === 0}
-          onClick={() => {
-            void command("/annotations", { note });
-            setNote("");
-          }}
+          disabled={busy || !permissions.operate || note.trim().length === 0}
+          onClick={() => void command("/annotations", { note })}
         >
           Add annotation
         </button>
+        {permissions.operate ? null : (
+          <p className="supporting-copy">Adding an annotation {needsRole.operate}</p>
+        )}
         {open ? (
           <>
             <label htmlFor="risk-disposition">Disposition</label>
@@ -99,14 +95,14 @@ export function RiskActions({
             <button
               type="button"
               className="button button-primary"
-              disabled={busy || note.trim().length === 0}
-              onClick={() => {
-                void command("/escalation/disposition", { disposition, note });
-                setNote("");
-              }}
+              disabled={busy || !permissions.decide || note.trim().length === 0}
+              onClick={() => void command("/escalation/disposition", { disposition, note })}
             >
               Record disposition
             </button>
+            {permissions.decide ? null : (
+              <p className="supporting-copy">Recording a disposition {needsRole.decide}</p>
+            )}
           </>
         ) : (
           <p className="supporting-copy">

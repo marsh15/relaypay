@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import { formatUtc } from "@/lib/format-time";
 
-const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded"]);
-const struck = new Set(["failed", "declined", "dead_letter", "expired", "cancelled", "canceled", "terminated", "rejected", "error"]);
+const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded", "processed", "resolved", "executed"]);
+const struck = new Set(["failed", "declined", "dead_letter", "expired", "cancelled", "canceled", "terminated", "rejected", "error", "revoked"]);
 
 /** Ink = committed fact, pencil = provisional or ambiguous, struck = terminal failure. */
 export function stateTone(state: string): "ink" | "pencil" | "struck" {
@@ -48,6 +49,21 @@ export function Money({ paise }: { paise: number }) {
   return (
     <span className="money" aria-label={`${paise} paise, Indian rupees ${(paise / 100).toFixed(2)}`}>
       ₹{(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+    </span>
+  );
+}
+
+export function Timestamp({ value }: { value: string }) {
+  return <time dateTime={value}>{formatUtc(value)}</time>;
+}
+
+/** Lists without pagination return only this many of the newest records. */
+export const listLimit = 50;
+
+export function RecordCount({ count, noun }: { count: number; noun: string }) {
+  return (
+    <span className="record-count">
+      {count >= listLimit ? `latest ${count} ${noun}` : `${count} ${noun}`}
     </span>
   );
 }

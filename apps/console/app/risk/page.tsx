@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { StateBadge } from "@/components/evidence/shared";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { listLimit, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
+import { permissionsFor } from "@/lib/permissions";
 import { RiskReviewLauncher } from "./launcher";
 
 export const metadata: Metadata = { title: "Merchant risk review" };
 
-type Environment = { id: string; name: string; type: string };
 type RiskReview = {
   id: string;
   siteRef: string;
@@ -20,21 +20,18 @@ type RiskReview = {
 export default async function RiskPage({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/risk");
   const query = await searchParams;
-  const environmentResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentResponse.ok
-    ? ((await environmentResponse.json()) as Environment[])
+  const session = await requireSession("/risk", query.environment);
+  const login = consoleLoginPath("/risk", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
+  const reviews = environment
+    ? await readList<RiskReview[]>(
+        `/api/admin/v1/environments/${environment.id}/risk-reviews?limit=${listLimit}`,
+        login,
+      )
     : [];
-  const environment =
-    environments.find((item) => item.id === query.environment) ?? environments[0];
-  const response = environment
-    ? await backendFetch(`/api/admin/v1/environments/${environment.id}/risk-reviews`)
-    : null;
-  const reviews = response?.ok ? ((await response.json()) as RiskReview[]) : [];
 
   return (
     <ConsoleShell session={session}>
@@ -62,7 +59,11 @@ export default async function RiskPage({
           </form>
         </header>
         {environment ? (
-          <RiskReviewLauncher environmentId={environment.id} csrfToken={session.csrfToken} />
+          <RiskReviewLauncher
+            environmentId={environment.id}
+            csrfToken={session.csrfToken}
+            permitted={permissionsFor(session.organisationRole).operate}
+          />
         ) : null}
         <section className="resource-panel" aria-labelledby="risk-queue-title">
           <div className="resource-heading">
@@ -70,9 +71,11 @@ export default async function RiskPage({
               <h2 id="risk-queue-title">Reviews</h2>
               <p className="resource-note">Newest first</p>
             </div>
-            <span className="record-count">{reviews.length} reviews</span>
+            {reviews ? <RecordCount count={reviews.length} noun="reviews" /> : null}
           </div>
-          {reviews.length === 0 ? (
+          {reviews === null ? (
+            <div className="callout callout-danger" role="alert">Risk reviews are temporarily unavailable.</div>
+          ) : reviews.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No reviews yet</h3>
               <p>Start a review for one of the synthetic merchant sites above.</p>
@@ -100,7 +103,7 @@ export default async function RiskPage({
                       <td>
                         <StateBadge state={item.status} />
                       </td>
-                      <td>{new Date(item.createdAt).toLocaleString()}</td>
+                      <td><Timestamp value={item.createdAt} /></td>
                     </tr>
                   ))}
                 </tbody>

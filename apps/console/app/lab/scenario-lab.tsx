@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { CheckMark } from "@/components/evidence/shared";
+import { ScopedLink } from "@/components/scoped-link";
+import { needsRole } from "@/lib/permissions";
 import type { ApiError, ScenarioResult } from "@/lib/types";
 
 const expectedAssertions = [
@@ -26,7 +27,7 @@ async function pollScenario(initial: ScenarioResult): Promise<ScenarioResult> {
   return current;
 }
 
-export function ScenarioLab({ csrfToken }: { csrfToken: string }) {
+export function ScenarioLab({ csrfToken, permitted }: { csrfToken: string; permitted: boolean }) {
   const [result, setResult] = useState<ScenarioResult | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,10 +78,11 @@ export function ScenarioLab({ csrfToken }: { csrfToken: string }) {
             <dd>One local effect and balanced journal</dd>
           </div>
         </dl>
-        <button className="button button-primary" type="button" onClick={runScenario} disabled={pending}>
+        <button className="button button-primary" type="button" onClick={runScenario} disabled={pending || !permitted}>
           {pending ? "Running proof…" : "Run lost-response scenario"}
         </button>
-        <p className="synthetic-inline">Uses generated INR test data. No external payment rail.</p>
+        {permitted ? null : <p className="supporting-copy">Running the scenario {needsRole.administer}</p>}
+        <p className="synthetic-inline">Always runs in the TEST environment with generated INR data. No external payment rail.</p>
       </section>
 
       <section className="proof-panel" aria-labelledby="proof-title" aria-busy={pending}>
@@ -125,35 +127,51 @@ function ScenarioSkeleton() {
 }
 
 function ScenarioProof({ result }: { result: ScenarioResult }) {
+  const asserted = Object.keys(result.assertions).length > 0;
   return (
     <div className="scenario-proof">
       <ol className="stepper" aria-label="Scenario progress">
         {result.steps.map((step) => (
           <li key={step.key}>
             <span className="step-marker" aria-hidden="true">
-              <CheckMark ok />
+              <CheckMark ok={step.status === "COMPLETE"} />
             </span>
-            <span>{step.label}</span>
+            <span>
+              {step.label}
+              {step.status === "COMPLETE" ? "" : " (not completed)"}
+            </span>
           </li>
         ))}
       </ol>
-      <div className="assertion-list" aria-label="Verified invariants">
-        {expectedAssertions.map(([key, label, expected]) => {
-          const matches = result.assertions[key] === expected;
-          return (
-            <div className={`assertion-row ${matches ? "" : "assertion-mismatch"}`} key={key}>
-              <span className="assertion-icon" aria-hidden="true">
-                <CheckMark ok={matches} />
-              </span>
-              <span>{label}</span>
-              <code>{String(result.assertions[key])}</code>
-              <span className="sr-only">
-                Observed {String(result.assertions[key])}; expected {expected}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      {asserted ? (
+        <div className="assertion-list" aria-label="Verified invariants">
+          {expectedAssertions.map(([key, label, expected]) => {
+            const matches = result.assertions[key] === expected;
+            return (
+              <div className={`assertion-row ${matches ? "" : "assertion-mismatch"}`} key={key}>
+                <span className="assertion-icon" aria-hidden="true">
+                  <CheckMark ok={matches} />
+                </span>
+                <span>{label}</span>
+                <code>{String(result.assertions[key])}</code>
+                <span className="sr-only">
+                  Observed {String(result.assertions[key])}; expected {expected}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="callout callout-danger" role="alert">
+          <strong>No invariants were verified.</strong>
+          <span>
+            {result.status === "RUNNING"
+              ? "The run has not finished yet."
+              : <>The run stopped with <code>{result.safe_error_code ?? "no recorded error code"}</code>.</>}{" "}
+            Known committed state has not been labelled failed.
+          </span>
+        </div>
+      )}
       <dl className="correlation-strip">
         <div>
           <dt>Correlation</dt>
@@ -161,13 +179,13 @@ function ScenarioProof({ result }: { result: ScenarioResult }) {
         </div>
         <div>
           <dt>Event digest</dt>
-          <dd>{result.assertions.eventSha256}</dd>
+          <dd>{result.assertions.eventSha256 ?? "Not recorded"}</dd>
         </div>
       </dl>
       {result.payment_intent_id ? (
-        <Link className="button button-primary" href={`/payments/${result.payment_intent_id}`}>
+        <ScopedLink className="button button-primary" href={`/payments/${result.payment_intent_id}`}>
           Inspect payment evidence
-        </Link>
+        </ScopedLink>
       ) : null}
       <p className="sr-only" aria-live="polite">
         {result.status === "SUCCEEDED" ? "Lost-response scenario verified successfully" : ""}
