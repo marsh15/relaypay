@@ -1,6 +1,6 @@
 # Cloudflare edge extension
 
-RelayPay's optional edge Worker fronts synchronous `/api/v1` traffic and inbound connector
+RelayPay's optional edge Worker fronts synchronous `/api/v1` and `/api/v2` traffic and inbound connector
 webhooks without becoming business truth. It is a local/CI proof and is not deployed by this
 repository.
 
@@ -12,7 +12,7 @@ the Worker to reject bypass traffic.
 
 Inbound webhook bytes are validated, SHA-256 addressed, and written to R2 before a bounded
 reference is sent to Cloudflare Queues. The Queue consumer rereads and verifies those bytes, signs
-the origin request, and explicitly acknowledges success or requests redelivery after an outage.
+the origin request, waits at most 30 seconds for it, and explicitly acknowledges success or requests redelivery after an outage.
 PostgreSQL remains the only processing authority; R2 is an immutable archive and Queues may
 duplicate delivery.
 

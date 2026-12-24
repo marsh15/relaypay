@@ -83,3 +83,39 @@ def test_repeated_ambiguous_attempts_do_not_starve_a_newer_payout(
     batch()
 
     assert _attempt_status(factory, newer) == "AMBIGUOUS"  # it was sent at least once
+
+
+def test_a_payout_whose_dispatch_raises_does_not_block_the_others(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before the fix the error ended the batch, and the same payout came first every tick."""
+    from relaypay.payouts import service
+
+    world = build_world(factory, label="payout-poison")
+    fund_available(factory, world, FakeProvider(), 100_000)
+    beneficiary = make_beneficiary(factory, world)
+    poisoned = _payout(factory, world, beneficiary)
+    healthy = _payout(factory, world, beneficiary)
+    real_dispatch = service.dispatch_payout_attempt
+
+    def dispatch(*args: object, **kwargs: object) -> object:
+        if kwargs["payout_public_id"] == poisoned:
+            raise RuntimeError("unreadable payout evidence")
+        return real_dispatch(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "dispatch_payout_attempt", dispatch)
+
+    def batch() -> int:
+        return run_payout_batch(
+            factory,
+            bank_account_id=BANK_ACCOUNT,
+            bank_signing_secret=BANK_SECRET,
+            transport=UnreachableBank(),  # type: ignore[arg-type]
+            limit=1,  # the poisoned payout fills the whole batch, as 25 of them would in production
+            organisation_id=world.organisation_id,
+        )
+
+    assert batch() == 0  # the poisoned payout, contained and moved to the back
+    assert batch() == 1
+    assert _attempt_status(factory, healthy) == "AMBIGUOUS"
+    assert _attempt_status(factory, poisoned) == "PREPARED"  # still due, so it is retried

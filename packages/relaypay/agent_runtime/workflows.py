@@ -1,7 +1,9 @@
 import hashlib
 import uuid
+from typing import Literal
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from relaypay.agent_runtime.models import (
@@ -9,10 +11,12 @@ from relaypay.agent_runtime.models import (
     ApprovalRequest,
     DeadLetter,
     WorkflowArtifact,
+    WorkflowDefinition,
     WorkflowRun,
     WorkflowStep,
 )
 from relaypay.errors import RelayPayError, not_found
+from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.ids import new_public_id, new_uuid
@@ -170,7 +174,7 @@ def decide_approval(
     principal: Principal,
     environment_public_id: str,
     request_public_id: str,
-    decision: str,
+    decision: Literal["APPROVED", "REJECTED"],
     note: str | None,
 ) -> ApprovalDecision:
     organisation_id, environment_id = resolve_admin_scope(
@@ -238,3 +242,54 @@ def decide_approval(
             payload={"decision": decision, "note": note},
         )
     return item
+
+
+def ensure_active_definition(
+    session: Session,
+    *,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    name: str,
+    steps: list[dict[str, object]],
+) -> WorkflowDefinition:
+    """The newest active definition of a built-in workflow, created on an environment's first use.
+
+    An environment whose definitions were all retired gets none back: retiring one is a decision,
+    not a missing row.
+    """
+    newest_active = (
+        select(WorkflowDefinition)
+        .where(
+            WorkflowDefinition.organisation_id == organisation_id,
+            WorkflowDefinition.environment_id == environment_id,
+            WorkflowDefinition.name == name,
+            WorkflowDefinition.status == "ACTIVE",
+        )
+        .order_by(WorkflowDefinition.version.desc())
+        .limit(1)
+    )
+    definition = session.scalar(newest_active)
+    if definition is None:
+        value: dict[str, object] = {"steps": steps}
+        session.execute(
+            insert(WorkflowDefinition)
+            .values(
+                id=new_uuid(),
+                public_id=new_public_id("wdf"),
+                organisation_id=organisation_id,
+                environment_id=environment_id,
+                name=name,
+                version=1,
+                definition_sha256=hashlib.sha256(canonical_json_bytes(value)).digest(),
+                definition=value,
+                status="ACTIVE",
+            )
+            # A concurrent first use may insert it; both then read the same row.
+            .on_conflict_do_nothing(
+                index_elements=["organisation_id", "environment_id", "name", "version"]
+            )
+        )
+        definition = session.scalar(newest_active)
+    if definition is None:
+        raise not_found("Active workflow definition")
+    return definition

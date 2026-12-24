@@ -3,6 +3,7 @@ import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -18,6 +19,7 @@ from relaypay.mock_bank.service import (
     lookup_transfer,
     parse_command,
 )
+from relaypay.payouts import service as payout_service
 from relaypay.payouts.models import (
     Payout,
     PayoutAttempt,
@@ -33,7 +35,7 @@ from relaypay.payouts.service import (
     dispatch_payout_attempt,
 )
 from relaypay.provider_operations.service_types import ProviderObservation
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.integration.test_m3_merchant_balances import (
@@ -455,3 +457,107 @@ def test_concurrent_refunds_and_payout_reservation_never_breach_reserved_or_zero
         assert after.available == after.receivable
         if reserved:
             assert (after.available, after.receivable) == (amount, amount)
+
+
+def test_one_retry_key_on_two_failed_payouts_and_a_duplicate_beneficiary_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both used to surface the database's unique violation as a server error."""
+    engine, principal, environment = _identity()
+    factory = build_session_factory(engine)
+    try:
+        _successful_capture(factory, principal, environment, 50_000)
+        merchant = _default_merchant(factory, principal, environment)
+        _settle(factory, principal, environment, merchant)
+
+        def beneficiary(reference: str) -> str:
+            with factory() as session, session.begin():
+                return create_beneficiary(
+                    session,
+                    principal=principal,
+                    environment_public_id=environment.public_id,
+                    reference=reference,
+                    display_name="Synthetic beneficiary",
+                    bank_account_reference=f"synthetic-{uuid.uuid4().hex}",
+                ).public_id
+
+        reference = f"m4-duplicate-{uuid.uuid4().hex}"
+        beneficiary_id = beneficiary(reference)
+        with pytest.raises(RelayPayError) as duplicate:
+            beneficiary(reference)
+        assert duplicate.value.code == "BENEFICIARY_REFERENCE_CONFLICT"
+
+        payouts = []
+        for _ in range(2):
+            body = PayoutBody(
+                merchant_account_id=merchant.public_id, beneficiary_id=beneficiary_id, amount=10_000
+            )
+            created = create_payout(
+                factory,
+                principal=principal,
+                environment_public_id=environment.public_id,
+                merchant_public_id=merchant.public_id,
+                beneficiary_public_id=beneficiary_id,
+                amount=body.amount,
+                idempotency_key=uuid.uuid4().hex,
+                fingerprint=_fingerprint(environment.public_id, body),
+                key_pepper="m4-retry-pepper",
+            )
+            payouts.append(json.loads(created.body)["id"])
+        with factory() as session, session.begin():
+            failed = select(Payout.id).where(Payout.public_id.in_(payouts))
+            session.execute(
+                update(PayoutAttempt)
+                .where(PayoutAttempt.payout_id.in_(failed))
+                .values(status="FAILED", failure_code="BENEFICIARY_REJECTED")
+            )
+            session.execute(
+                update(Payout)
+                .where(Payout.public_id.in_(payouts))
+                .values(status="FAILED", failure_code="BENEFICIARY_REJECTED")
+            )
+
+        # Hold both requests after their last replay check, so neither sees the other's key.
+        checked = threading.Barrier(2, timeout=10)
+        calls = threading.local()
+        real = payout_service._retry_replay
+
+        def held(*args: Any) -> Any:
+            result = real(*args)
+            calls.count = getattr(calls, "count", 0) + 1
+            if calls.count == 2:
+                checked.wait()
+            return result
+
+        monkeypatch.setattr(payout_service, "_retry_replay", held)
+        key = uuid.uuid4().hex
+
+        def retry(payout_id: str) -> str:
+            try:
+                create_retry(
+                    factory,
+                    principal=principal,
+                    environment_public_id=environment.public_id,
+                    payout_public_id=payout_id,
+                    idempotency_key=key,
+                    fingerprint=build_fingerprint(
+                        api_version="admin-v1",
+                        method="POST",
+                        route_template="/environments/{environment_id}/payouts/{payout_id}/attempts",
+                        path_params={
+                            "environment_id": environment.public_id,
+                            "payout_id": payout_id,
+                        },
+                        body=EmptyCommand(),
+                    ),
+                    key_pepper="m4-retry-pepper",
+                )
+                return "CREATED"
+            except RelayPayError as error:
+                return error.code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = sorted(pool.map(retry, payouts))
+        assert outcomes == ["CREATED", "IDEMPOTENCY_KEY_REUSED"]
+    finally:
+        engine.dispose()

@@ -141,7 +141,7 @@ def _unavailable(view: OperationView, event: NormalizedPspEvent) -> Decision:
     raise NotImplementedError
 
 
-def test_when_the_ordering_rule_is_unavailable_events_are_deferred(
+def test_when_the_ordering_rule_is_unavailable_the_event_waits_for_a_retry(
     factory: sessionmaker[Session],
 ) -> None:
     world, operation, provider = _lost_authorization(factory, "psp-apply-deferred")
@@ -150,7 +150,7 @@ def test_when_the_ordering_rule_is_unavailable_events_are_deferred(
     assert _run(factory, world, _unavailable) == 1
 
     row = _event(factory, event)
-    assert (row.status, row.outcome_code) == ("DEFERRED", "ORDERING_DECISION_UNAVAILABLE")
+    assert (row.status, row.outcome_code, row.attempt_count) == ("PROCESSING", None, 1)
     assert _operation(factory, operation.public_id).status == "PROCESSING"
     assert _webhook_attempts(factory, operation) == 0
 

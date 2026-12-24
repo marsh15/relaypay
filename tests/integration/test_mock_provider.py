@@ -10,6 +10,7 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
+from relaypay.body_limit import DEFAULT_MAX_BODY_BYTES
 from relaypay.config import Settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.mock_provider.models import (
@@ -291,3 +292,26 @@ def test_concurrent_statement_exports_replay_the_same_snapshot(
         first, *replays = list(pool.map(export, range(6)))
     assert first[0] == 200 and first[1]
     assert replays == [first] * 5
+
+
+def test_amounts_beyond_the_stored_columns_are_refused(
+    client: TestClient, settings: Settings, provider_account: str
+) -> None:
+    largest = 2**63 - 1
+    command = _command(provider_account, f"capture:pay_{uuid.uuid4().hex}")
+    refused = client.post("/v1/effects", json={**command, "amount": largest + 1})
+    accepted = client.post("/v1/effects", json={**command, "amount": largest})
+    fixed = client.post(
+        "/control/fee-terms",
+        headers={"X-Provider-Control": settings.PROVIDER_CONTROL_SECRET.get_secret_value()},
+        json={"accountId": provider_account, "mdrBps": 0, "fixedPaise": 2**31, "gstBps": 0},
+    )
+    assert refused.status_code == 422, refused.text
+    assert accepted.status_code == 200 and accepted.json()["amount"] == largest
+    assert fixed.status_code == 422, fixed.text
+
+
+def test_an_oversized_request_body_is_refused(client: TestClient) -> None:
+    response = client.post("/v1/effects", content=b" " * (DEFAULT_MAX_BODY_BYTES + 1))
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "REQUEST_BODY_TOO_LARGE"

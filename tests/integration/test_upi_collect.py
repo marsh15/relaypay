@@ -8,12 +8,20 @@ decides. Ordinary ambiguity (a provider that merely never settles) keeps the old
 
 import hashlib
 import json
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
-from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
+from pydantic import SecretStr, ValidationError
+from relaypay.config import Settings
+from relaypay.mock_provider.models import (
+    ProviderAccount,
+    ProviderEffect,
+    ProviderWebhookOutbox,
+)
 from relaypay.mock_provider.service import (
     EffectCommand,
     apply_effect,
@@ -21,12 +29,13 @@ from relaypay.mock_provider.service import (
     lookup_effect,
 )
 from relaypay.payments.models import Authorization, PaymentIntent
-from relaypay.payments.service import read_payment_v2
+from relaypay.payments.service import HTTPResult, read_payment_v2
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.provider_operations.validation import ProviderResult
-from sqlalchemy import select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from apps.api.routes.payments import merchant_dependencies
 from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome
 from tests.support.world import (
@@ -318,3 +327,95 @@ def test_the_upi_collect_fault_applies_only_to_authorizations(
     body = json.loads(apply_effect(factory, command=capture, signing_secret=secret).body)
 
     assert body["outcome"] == "SUCCEEDED" and "nextAction" not in body
+
+
+def test_the_api_request_path_uses_the_configured_pending_deadline(
+    factory: sessionmaker[Session],
+) -> None:
+    """Before the fix the first provider call always armed the 900-second default."""
+    world = build_world(factory, label="upi-configured-deadline")
+    provider = FakeProvider(upi_collect_pending=True)
+    operation_id = authorize(factory, world, create_payment(factory, world))
+    provider.script(_stable_key(factory, operation_id), Outcome.PENDING)
+    settings = Settings.model_construct(
+        PROVIDER_ACCOUNT_ID=world.provider_account_id,
+        PROVIDER_SIGNING_SECRET=SecretStr(world.provider_signing_secret),
+        PROVIDER_PENDING_DEADLINE_SECONDS=120,
+    )
+    dependencies = merchant_dependencies(
+        settings=settings, session_factory=factory, provider_transport=provider
+    )
+
+    dependencies.dispatch_after_commit(
+        HTTPResult(202, json.dumps({"operationId": operation_id}).encode(), {}),
+        SimpleNamespace(  # type: ignore[arg-type]
+            organisation_id=world.organisation_id, environment_id=world.environment_id
+        ),
+    )
+
+    deadline = _operation(factory, operation_id).pending_deadline_at
+    assert deadline is not None
+    assert timedelta(seconds=90) < deadline - datetime.now(UTC) <= timedelta(seconds=120)
+
+
+def test_concurrent_lookups_and_replays_settle_a_due_collect_once(
+    provider_factory_session: sessionmaker[Session],
+) -> None:
+    factory = provider_factory_session
+    secret = "upi-simulator-secret-3"
+    account = f"acct_upi3_{hashlib.sha256(str(datetime.now(UTC)).encode()).hexdigest()[:12]}"
+    key = f"authorize:{account}"
+    with factory() as session, session.begin():
+        session.add(
+            ProviderAccount(
+                public_id=account,
+                name="UPI test 3",
+                signing_secret_digest=hashlib.sha256(secret.encode()).digest(),
+            )
+        )
+    configure_fault(factory, account_public_id=account, stable_key=key, fault_type="UPI_COLLECT")
+    command = EffectCommand(account, key, "AUTHORIZE", "ref_upi", 5_000, "INR")
+    apply_effect(factory, command=command, signing_secret=secret)
+    with factory() as session, session.begin():
+        session.execute(
+            update(ProviderEffect)
+            .where(ProviderEffect.stable_key == key)
+            .values(resolve_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+
+    def lookup() -> bytes:
+        return lookup_effect(
+            factory, account_public_id=account, stable_key=key, signing_secret=secret, webhooks=True
+        ).body
+
+    def replay() -> bytes:
+        return apply_effect(factory, command=command, signing_secret=secret, webhooks=True).body
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        # Hold the row until all three have read it as due and are waiting to settle it.
+        with factory() as holder, holder.begin():
+            row = holder.scalar(
+                select(ProviderEffect).where(ProviderEffect.stable_key == key).with_for_update()
+            )
+            assert row is not None
+            effect_id = row.id
+            futures = [pool.submit(call) for call in (lookup, lookup, replay)]
+            blocked = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND wait_event_type = 'Lock' AND query LIKE '%provider_effects%'"
+            )
+            deadline = time.monotonic() + 10
+            while int(holder.scalar(blocked) or 0) < 3:
+                assert time.monotonic() < deadline, "the settling requests never waited"
+                holder.execute(text("SELECT pg_stat_clear_snapshot()"))
+                time.sleep(0.02)
+        bodies = {future.result(timeout=10) for future in futures}
+
+    assert len(bodies) == 1 and json.loads(bodies.pop())["outcome"] == "SUCCEEDED"
+    with factory() as session, session.begin():
+        events = session.scalar(
+            select(func.count())
+            .select_from(ProviderWebhookOutbox)
+            .where(ProviderWebhookOutbox.provider_effect_id == effect_id)
+        )
+    assert events == 1

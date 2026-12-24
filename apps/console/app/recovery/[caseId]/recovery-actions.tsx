@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { sendCommand } from "@/lib/console-command";
+import { needsRole } from "@/lib/permissions";
 
 type Action = {
   id: string;
@@ -11,18 +13,28 @@ type Action = {
   due: boolean;
 };
 
-const terminalStates = new Set(["RECOVERED", "TERMINATED", "EXPIRED"]);
+/** An accepted command is not a settled one: say what the action's own status says. */
+function outcomeMessage(status: string | undefined): string {
+  if (status === undefined) return "Saved. Recovery evidence and remaining actions were updated atomically.";
+  if (status === "EXECUTED") return "Executed. The provider result is recorded under Scheduled actions.";
+  if (status === "CANCELLED") return "Not executed. The action was cancelled.";
+  return "The provider outcome is not known yet. Recover it by lookup; the action will not be sent again.";
+}
+
+const terminalStates = new Set(["RECOVERED", "TERMINATED"]);
 
 export function RecoveryActions({
   environmentId,
   caseId,
   csrfToken,
+  permitted,
   status,
   actions,
 }: {
   environmentId: string;
   caseId: string;
   csrfToken: string;
+  permitted: boolean;
   status: string;
   actions: Action[];
 }) {
@@ -33,23 +45,14 @@ export function RecoveryActions({
   async function command(path: string, body?: unknown) {
     setBusy(true);
     setMessage("");
-    const response = await fetch(`/backend/api/admin/v1/environments/${environmentId}${path}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken,
-        "Idempotency-Key": crypto.randomUUID(),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const value = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-    setBusy(false);
-    setMessage(
-      response.ok
-        ? "Saved. Recovery evidence and remaining actions were updated atomically."
-        : (value.error?.message ?? "Request failed."),
+    const result = await sendCommand<{ status?: string }>(
+      `/api/admin/v1/environments/${environmentId}${path}`,
+      csrfToken,
+      body,
     );
-    if (response.ok) router.refresh();
+    setBusy(false);
+    setMessage(result.ok ? outcomeMessage(result.value.status) : result.message);
+    if (result.ok) router.refresh();
   }
 
   const dueAction = actions.find(
@@ -69,7 +72,7 @@ export function RecoveryActions({
         {dueAction ? (
           <button
             className="button button-primary"
-            disabled={busy || terminal}
+            disabled={busy || !permitted}
             onClick={() => command(`/recovery-actions/${dueAction.id}/execute`)}
           >
             {dueAction.status === "AMBIGUOUS"
@@ -84,7 +87,7 @@ export function RecoveryActions({
         {!terminal ? (
           <button
             className="button button-secondary"
-            disabled={busy}
+            disabled={busy || !permitted}
             onClick={() =>
               command(`/recovery-cases/${caseId}/opt-outs`, {
                 sourceEventId: `bev_${crypto.randomUUID().replaceAll("-", "")}`,
@@ -94,6 +97,9 @@ export function RecoveryActions({
           >
             Record workflow-wide opt-out
           </button>
+        ) : null}
+        {!permitted && (dueAction || !terminal) ? (
+          <p className="supporting-copy">Acting on this case {needsRole.operate}</p>
         ) : null}
       </div>
       {message ? (

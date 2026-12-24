@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     ARRAY,
@@ -30,7 +31,9 @@ class Organisation(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
 
     public_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
 
 
 class Environment(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -48,7 +51,9 @@ class Environment(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     environment_type: Mapped[str] = mapped_column(String(16), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
     organisation: Mapped[Organisation] = relationship()
 
 
@@ -64,7 +69,9 @@ class User(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     display_name: Mapped[str] = mapped_column(String(128), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     platform_role: Mapped[str] = mapped_column(String(24), nullable=False, default="STANDARD")
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
 
 
 class OrganisationMembership(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -83,7 +90,9 @@ class OrganisationMembership(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     role: Mapped[str] = mapped_column(String(24), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
 
 
 class SessionRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -128,7 +137,9 @@ class APIKey(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     scopes: Mapped[list[str]] = mapped_column(ARRAY(String(64)), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "REVOKED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # NULL means the deployment default (API_RATE_LIMIT_RPS / API_RATE_LIMIT_BURST).
     rate_limit_rps: Mapped[int | None] = mapped_column()
@@ -169,7 +180,9 @@ class APIKeyVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     public_prefix: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
     secret_digest: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["PENDING", "ACTIVE", "REVOKED"]] = mapped_column(
+        String(16), nullable=False
+    )
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

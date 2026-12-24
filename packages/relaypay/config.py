@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     )
     BANK_MIGRATION_DATABASE_URL: SecretStr | None = None
     RECEIVER_DATABASE_URL: SecretStr
-    REDPANDA_BROKERS: str = "localhost:19092"
+    REDPANDA_BROKERS: str = "127.0.0.1:19092"
     SESSION_COOKIE_NAME: str = "relaypay_session"
     SESSION_SECRET: SecretStr = Field(min_length=32)
     CSRF_SECRET: SecretStr = Field(min_length=32)
@@ -104,26 +104,15 @@ class Settings(BaseSettings):
             raise ValueError("EDGE_ORIGIN_SIGNING_SECRET must be replaced when enforcement is on")
         if self.APP_ENV == "production":
             self._reject_unreplaced_secrets()
-            dev_default_secrets = {
-                "PROVIDER_SIGNING_SECRET": "dev-provider-signing-secret-change-me",
-                "PROVIDER_CONTROL_SECRET": "dev-provider-control-secret-change-me",
-                "PROVIDER_WEBHOOK_SECRET": "dev-provider-webhook-secret-change-me",
-                "BANK_SIGNING_SECRET": "dev-bank-signing-secret-change-me",
-                "BANK_CONTROL_SECRET": "dev-bank-control-secret-change-me",
-                "COMMERCE_CONTROL_SECRET": "dev-commerce-control-secret-change-me",
-                "CONNECTOR_CREDENTIAL_ENCRYPTION_KEY": "dev-connector-credential-encryption-key",
-                "DISPUTE_PACKAGE_SIGNING_SECRET": "dev-dispute-package-signing-secret-change-me",
-                "RECEIVER_WEBHOOK_SECRET": "dev-receiver-secret-change-me",
-            }
-            for field, dev_value in dev_default_secrets.items():
-                if getattr(self, field).get_secret_value() == dev_value:
-                    raise ValueError(f"{field} must be replaced in production")
         return self
 
     def _reject_unreplaced_secrets(self) -> None:
         """Refuse development values and unedited .env.production.example placeholders."""
 
-        for field in _PRODUCTION_SECRET_FIELDS:
+        fields: tuple[str, ...] = _PRODUCTION_SECRET_FIELDS
+        if self.EDGE_ORIGIN_SIGNATURE_REQUIRED:
+            fields = (*fields, "EDGE_ORIGIN_SIGNING_SECRET")
+        for field in fields:
             value = getattr(self, field).get_secret_value()
             if value.startswith(("dev-", "dev_", "GENERATE_")):
                 raise ValueError(f"{field} must be replaced in production")
@@ -134,7 +123,8 @@ class Settings(BaseSettings):
                 )
 
 
-# Every signing, encryption and pepper secret; database URLs carry their own credentials.
+# Every signing, encryption and pepper secret; database URLs carry their own credentials. The edge
+# signing secret is checked only when edge signatures are enforced: nothing else reads it.
 _PRODUCTION_SECRET_FIELDS = (
     "SESSION_SECRET",
     "CSRF_SECRET",
@@ -150,7 +140,6 @@ _PRODUCTION_SECRET_FIELDS = (
     "CONNECTOR_CREDENTIAL_ENCRYPTION_KEY",
     "DISPUTE_PACKAGE_SIGNING_SECRET",
     "RECEIVER_WEBHOOK_SECRET",
-    "EDGE_ORIGIN_SIGNING_SECRET",
 )
 _PRODUCTION_SECRET_MIN_LENGTH = 16
 

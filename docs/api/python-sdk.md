@@ -2,10 +2,9 @@
 
 The public `relaypay_sdk` package (`packages/relaypay_sdk`) is a hand-written facade over a private
 client generated from [`contracts/openapi/v2.0.0.json`](../../contracts/openapi/v2.0.0.json). The
-generator is pinned (`openapi-python-client==0.29.0`, configured in `openapi-python-client.yml`)
-and `make sdk-drift` fails if the generated code no longer matches the contract. The contract
-file name and the generator's `package_version_override: 0.9.0` predate the 1.x releases; the
-contract's `info.version` is `1.0.0`.
+generator is pinned (`openapi-python-client==0.29.1`, configured in `openapi-python-client.yml`)
+and `make sdk-drift` fails if the generated code no longer matches the contract. The contract's
+`info.version` is `2.0.0`; only the generator's `package_version_override: 0.9.0` is out of date.
 
 ```python
 from relaypay_sdk import RelayPayClient
@@ -18,14 +17,13 @@ with RelayPayClient(
         print(payment.id)
 ```
 
-The API listens on port 8000 in the development stack. Nothing listens on 8080, even though
-`PUBLIC_BASE_URL` defaults to it.
+The API listens on port 8000 in the development stack, which is also the `PUBLIC_BASE_URL` default.
 
 ## What the facade covers
 
 | Export | Purpose |
 | --- | --- |
-| `RelayPayClient` | `list_payment_intents`, `iter_payment_intents` (follows cursors), `create_payment_intent` (always `INR`; the caller supplies the idempotency key). No other endpoints are wrapped; use the generated client for the rest. |
+| `RelayPayClient` | `list_payment_intents`, `iter_payment_intents` (follows cursors), `create_payment_intent` (always `INR`; the caller supplies the idempotency key), and the [v2 commands](#v2-commands) `authorize`, `capture`, `void` and `get_payment_intent_v2`. No other endpoints are wrapped; use the generated client for the rest. |
 | `APIKey` | Validates the `rpk_test_` or `rpk_live_like_` prefix and exposes `.environment` |
 | `IdempotencyKey` | Bounded value (1 to 255 characters); `IdempotencyKey.new()` generates `rpi_` plus a random token |
 | `PaymentIntent`, `PaymentIntentPage` | Typed results |

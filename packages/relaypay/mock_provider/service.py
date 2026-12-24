@@ -121,6 +121,11 @@ def _settle_if_due(
     """Settle a UPI collect whose approval time has passed; returns the new body, if it settled."""
     if effect.outcome != "PENDING" or effect.resolve_at is None or effect.resolve_at > now:
         return None
+    # The caller read the effect without a lock. Concurrent lookups and replays all find it due,
+    # so lock and read again: one settles it and sends its webhook, the others see the result.
+    session.refresh(effect, with_for_update=True)
+    if effect.outcome != "PENDING":
+        return None
     effect.outcome = "SUCCEEDED"
     effect.completed_at = now
     effect.next_action = None

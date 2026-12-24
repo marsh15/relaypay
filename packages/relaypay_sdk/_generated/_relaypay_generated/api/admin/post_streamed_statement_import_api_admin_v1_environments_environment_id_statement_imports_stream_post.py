@@ -9,7 +9,10 @@ from ...types import Response, UNSET
 from ... import errors
 
 from ...models.http_validation_error import HTTPValidationError
+from ...models.streamed_statement_import import StreamedStatementImport
+from ...types import File, FileTypes
 from ...types import UNSET, Unset
+from io import BytesIO
 from typing import cast
 import datetime
 
@@ -18,6 +21,7 @@ import datetime
 def _get_kwargs(
     environment_id: str,
     *,
+    body: File,
     source_reference: str,
     period_start: datetime.datetime,
     period_end: datetime.datetime,
@@ -62,16 +66,28 @@ def _get_kwargs(
         "cookies": cookies,
     }
 
+    _kwargs["content"] = body.payload
+    headers["Content-Type"] = "text/csv"
 
     _kwargs["headers"] = headers
     return _kwargs
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | HTTPValidationError | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | StreamedStatementImport | None:
     if response.status_code == 200:
-        response_200 = response.json()
+        response_200 = StreamedStatementImport.from_dict(response.json())
+
+
+
         return response_200
+
+    if response.status_code == 201:
+        response_201 = StreamedStatementImport.from_dict(response.json())
+
+
+
+        return response_201
 
     if response.status_code == 422:
         response_422 = HTTPValidationError.from_dict(response.json())
@@ -86,7 +102,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | HTTPValidationError]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | StreamedStatementImport]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -99,6 +115,7 @@ def sync_detailed(
     environment_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: File,
     source_reference: str,
     period_start: datetime.datetime,
     period_end: datetime.datetime,
@@ -106,7 +123,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[HTTPValidationError | StreamedStatementImport]:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -119,18 +136,20 @@ def sync_detailed(
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
+        body (File):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[HTTPValidationError | StreamedStatementImport]
      """
 
 
     kwargs = _get_kwargs(
         environment_id=environment_id,
+body=body,
 source_reference=source_reference,
 period_start=period_start,
 period_end=period_end,
@@ -150,6 +169,7 @@ def sync(
     environment_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: File,
     source_reference: str,
     period_start: datetime.datetime,
     period_end: datetime.datetime,
@@ -157,7 +177,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Any | HTTPValidationError | None:
+) -> HTTPValidationError | StreamedStatementImport | None:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -170,19 +190,21 @@ def sync(
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
+        body (File):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        HTTPValidationError | StreamedStatementImport
      """
 
 
     return sync_detailed(
         environment_id=environment_id,
 client=client,
+body=body,
 source_reference=source_reference,
 period_start=period_start,
 period_end=period_end,
@@ -196,6 +218,7 @@ async def asyncio_detailed(
     environment_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: File,
     source_reference: str,
     period_start: datetime.datetime,
     period_end: datetime.datetime,
@@ -203,7 +226,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[HTTPValidationError | StreamedStatementImport]:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -216,18 +239,20 @@ async def asyncio_detailed(
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
+        body (File):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[HTTPValidationError | StreamedStatementImport]
      """
 
 
     kwargs = _get_kwargs(
         environment_id=environment_id,
+body=body,
 source_reference=source_reference,
 period_start=period_start,
 period_end=period_end,
@@ -247,6 +272,7 @@ async def asyncio(
     environment_id: str,
     *,
     client: AuthenticatedClient | Client,
+    body: File,
     source_reference: str,
     period_start: datetime.datetime,
     period_end: datetime.datetime,
@@ -254,7 +280,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Any | HTTPValidationError | None:
+) -> HTTPValidationError | StreamedStatementImport | None:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -267,19 +293,21 @@ async def asyncio(
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
+        body (File):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        HTTPValidationError | StreamedStatementImport
      """
 
 
     return (await asyncio_detailed(
         environment_id=environment_id,
 client=client,
+body=body,
 source_reference=source_reference,
 period_start=period_start,
 period_end=period_end,

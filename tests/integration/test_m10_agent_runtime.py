@@ -1,10 +1,18 @@
 import hashlib
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from relaypay.agent_runtime.events import append_business_event, publish_one, record_consumption
+from kafka import KafkaConsumer  # type: ignore[import-untyped]
+from relaypay.agent_runtime.events import (
+    RedpandaPublisher,
+    append_business_event,
+    publish_one,
+    record_consumption,
+)
 from relaypay.agent_runtime.models import BusinessEventOutbox
+from relaypay.config import get_settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import Environment, Organisation
 from relaypay.identity.security import Principal
@@ -181,3 +189,24 @@ def test_broker_loss_dedupe_lease_reclaim_version_pin_and_budget_gate() -> None:
             assert run.workflow_definition_id == pinned_definition_id
     finally:
         engine.dispose()
+
+
+def test_the_real_publisher_reaches_the_broker_at_its_default_address() -> None:
+    """Every other test replaces the publisher, so only this one notices an unusable address."""
+    brokers = get_settings().REDPANDA_BROKERS
+    topic, value = f"relaypay.test.{uuid.uuid4().hex}", uuid.uuid4().bytes
+    publisher = RedpandaPublisher(brokers)
+    try:
+        publisher.publish(topic=topic, key=b"key", value=value)
+    finally:
+        publisher.close()
+    consumer = KafkaConsumer(
+        topic,
+        bootstrap_servers=brokers.split(","),
+        auto_offset_reset="earliest",
+        consumer_timeout_ms=10_000,
+    )
+    try:
+        assert next(consumer).value == value
+    finally:
+        consumer.close()

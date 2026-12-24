@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -103,7 +104,19 @@ class PaymentIntent(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     # Written only by payments.transitions.transition(); a trigger enforces the transition table.
     # The Python-side default keeps hand-built rows (tests, fixtures) valid; service code sets it
     # through transitions.record_creation(), which also writes the initial history row.
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="created")
+    status: Mapped[
+        Literal[
+            "created",
+            "requires_action",
+            "authorised",
+            "captured",
+            "partially_refunded",
+            "refunded",
+            "failed",
+            "expired",
+            "cancelled",
+        ]
+    ] = mapped_column(String(24), nullable=False, default="created")
     status_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
@@ -140,7 +153,19 @@ class PaymentStatusHistory(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     payment_intent_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     from_status: Mapped[str | None] = mapped_column(String(24))
-    to_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    to_status: Mapped[
+        Literal[
+            "created",
+            "requires_action",
+            "authorised",
+            "captured",
+            "partially_refunded",
+            "refunded",
+            "failed",
+            "expired",
+            "cancelled",
+        ]
+    ] = mapped_column(String(24), nullable=False)
     reason: Mapped[str] = mapped_column(String(64), nullable=False)
     actor: Mapped[str] = mapped_column(String(64), nullable=False)
     status_version: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -213,7 +238,9 @@ class Authorization(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     provider_operation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "SUCCEEDED", "FAILED", "REQUIRES_REVIEW"]] = mapped_column(
+        String(24), nullable=False, default="PROCESSING"
+    )
     failure_code: Mapped[str | None] = mapped_column(String(64))
     authorized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hold_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=604_800)
@@ -320,7 +347,9 @@ class Capture(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     journal_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "SUCCEEDED", "FAILED", "REQUIRES_REVIEW"]] = mapped_column(
+        String(24), nullable=False, default="PROCESSING"
+    )
     failure_code: Mapped[str | None] = mapped_column(String(64))
     captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fee_amount: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
@@ -393,7 +422,9 @@ class Void(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     provider_operation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "SUCCEEDED", "FAILED", "REQUIRES_REVIEW"]] = mapped_column(
+        String(24), nullable=False, default="PROCESSING"
+    )
     failure_code: Mapped[str | None] = mapped_column(String(64))
     voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -483,6 +514,8 @@ class Refund(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     merchant_refund_reference: Mapped[str | None] = mapped_column(String(128))
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "SUCCEEDED", "FAILED", "REQUIRES_REVIEW"]] = mapped_column(
+        String(24), nullable=False, default="PROCESSING"
+    )
     failure_code: Mapped[str | None] = mapped_column(String(64))
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

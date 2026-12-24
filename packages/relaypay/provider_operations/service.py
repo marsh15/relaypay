@@ -201,10 +201,10 @@ def prepare_first_send(
     )
 
 
-# Default for ADR-011's not-found grace period; the poller passes the configured value.
+# Default for ADR-011's not-found grace period; the API and the poller pass the configured value.
 DEFAULT_NOT_FOUND_GRACE_SECONDS = 600
 # How long a pending authorization that waits for the customer may stay pending before a person
-# decides (migration 0034). Fixed here; the poller may pass a configured value.
+# decides (migration 0034). The API and the poller pass the configured value.
 DEFAULT_PENDING_DEADLINE_SECONDS = 900
 
 
@@ -252,6 +252,7 @@ def _complete_mutation(
     operation_id: uuid.UUID,
     observation: ProviderObservation | None,
     classified: ClassifiedProviderResult,
+    pending_deadline_seconds: int,
 ) -> RecordedOutcome | None:
     with factory() as session, session.begin():
         operation = session.scalar(
@@ -271,10 +272,13 @@ def _complete_mutation(
             return None
         now = datetime.now(UTC)
         _record_classification(attempt, observation=observation, classified=classified, now=now)
-        operation.next_lookup_at = (
-            now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
-        )
-        _arm_pending_deadline(operation, classified, now, DEFAULT_PENDING_DEADLINE_SECONDS)
+        if operation.status not in {"SUCCEEDED", "FAILED"}:
+            # A lookup or webhook may have finished the operation while this reply was on its
+            # way. The reply is still recorded as evidence, but there is nothing left to schedule.
+            operation.next_lookup_at = (
+                now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
+            )
+            _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         return RecordedOutcome(
             attempt.id,
             classified.action,
@@ -314,10 +318,14 @@ def record_lookup_observation(
             + 1
         )
         # This lookup plus the earlier ones; webhook evidence must not count toward the
-        # indeterminate-review limit. While the customer is being waited for, lookups that
-        # verifiably said "still pending" are the provider answering, not failing to answer.
+        # indeterminate-review limit, and neither do signed not-founds within the grace period
+        # (ADR-011). While the customer is being waited for, lookups that verifiably said
+        # "still pending" are the provider answering, not failing to answer.
         waiting_for_customer = operation.pending_deadline_at is not None
-        counted = ProviderAttempt.attempt_kind == "LOOKUP"
+        counted = and_(
+            ProviderAttempt.attempt_kind == "LOOKUP",
+            ProviderAttempt.classification.is_distinct_from("VERIFIED_NOT_FOUND_WITHIN_GRACE"),
+        )
         if waiting_for_customer:
             counted = and_(
                 counted, ProviderAttempt.classification.is_distinct_from("VERIFIED_PENDING")
@@ -479,6 +487,8 @@ def dispatch_operation(
     provider_account_id: str,
     transport: ProviderTransport,
     provider_signing_secret: str,
+    not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
+    pending_deadline_seconds: int = DEFAULT_PENDING_DEADLINE_SECONDS,
 ) -> None:
     prepared = prepare_first_send(
         factory,
@@ -518,6 +528,8 @@ def dispatch_operation(
             lease_token=None,
             observation=observation,
             classified=classified,
+            not_found_grace_seconds=not_found_grace_seconds,
+            pending_deadline_seconds=pending_deadline_seconds,
         )
     else:
         maybe_crash("provider.after_prepare_send")
@@ -541,6 +553,7 @@ def dispatch_operation(
             operation_id=prepared.operation_id,
             observation=observation,
             classified=classified,
+            pending_deadline_seconds=pending_deadline_seconds,
         )
     apply_recorded_outcome(
         factory,

@@ -13,8 +13,8 @@ of an empty data volume. It does not run again.
 
 | Database | Migrator role | App role | Alembic tree | Head revision |
 | --- | --- | --- | --- | --- |
-| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0038_request_log_id_not_unique` |
-| `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0008_statement_period_index` |
+| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0041_one_active_connector` |
+| `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0009_whole_fee_terms` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
 | `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0001_commerce` |
 | `relaypay`, schema `receiver` | `receiver_app` (owner) | `receiver_app` | `migrations/receiver` | `0001_receiver` |
@@ -40,10 +40,19 @@ The `relaypay` revision chain is linear: `0001_foundation`, `0002_payments`, `00
 `0004_delivery`, `0005_scenarios`, `0006_identity_environments`, `0007_reconciliation`,
 `0008_statement_currency`, `0009_merchant_balances`, `0010_payouts`, `0011_connectors`,
 `0012_observability`, `0013_agent_runtime`, `0014_disputes`, `0015_subscription_recovery`,
-`0016_settlement_intelligence`, `0017_merchant_risk_review`. Revision `0004_delivery` lives in
+`0016_settlement_intelligence`, `0017_merchant_risk_review`, `0018_immutability_backfill`,
+`0019_payment_state_machine`, `0020_payout_overdraft_guard`, `0021_postings_balance_index`,
+`0022_partial_capture`, `0023_authorization_expiry`, `0024_void`, `0025_fees_gst`, `0026_psp_inbox`,
+`0027_webhook_evidence`, `0028_forecast_capture_index`, `0029_balance_version`,
+`0030_coverage_check_lock`, `0031_merchant_events_v2`, `0032_rate_limit_gcra`, `0033_recon_scale`,
+`0034_pending_action`, `0035_ledger_account_balances`, `0036_statement_key_index`,
+`0037_inbound_signed_bytes_index`, `0038_request_log_id_not_unique`, `0039_fewer_states`,
+`0040_terminal_state_guards`, `0041_one_active_connector`. Revision `0004_delivery` lives in
 `99ecfc616d22_webhook_endpoint_versions_recipients_.py` (an autogenerate filename that was never
 renamed), so the files do not sort in chain order. Provider is `0001_provider`,
-`0002_provider_statements`, `0003_slow_fault`.
+`0002_provider_statements`, `0003_slow_fault`, `0004_void_kind`, `0005_chaos_webhooks`,
+`0006_upi_collect`, `0007_statement_fees`, `0008_statement_period_index`,
+`0009_whole_fee_terms`.
 
 ### Running migrations
 
@@ -70,14 +79,16 @@ used: isolation comes from query predicates and composite keys, and a foreign id
 
 ## Tables in the `relaypay` database
 
-About 90 tables, grouped by package.
+96 tables, grouped by package.
 
 | Domain (package) | Tables |
 | --- | --- |
-| Identity (`identity`) | `organisations`, `environments`, `users`, `organisation_memberships`, `sessions`, `api_keys`, `api_key_versions`, `audit_records` |
-| Payments (`payments`) | `customers`, `payment_intents`, `authorizations`, `captures`, `refunds` |
+| Identity (`identity`) | `organisations`, `environments`, `users`, `organisation_memberships`, `sessions`, `api_keys`, `api_key_versions`, `audit_records`, `api_rate_limit_state` |
+| Payments (`payments`) | `customers`, `payment_intents`, `payment_status_history`, `authorizations`, `captures`, `voids`, `refunds` |
+| Fees (`fees`) | `fee_schedule_versions` |
+| PSP inbox (`psp`) | `psp_events` |
 | Operations and idempotency (`provider_operations`) | `provider_operations`, `provider_attempts`, `operation_history`, `idempotency_records` |
-| Ledger (`ledger`) | `ledger_accounts`, `journals`, `postings` |
+| Ledger (`ledger`) | `ledger_accounts`, `journals`, `postings`, `ledger_account_balances` |
 | Merchant balances (`merchant_balances`) | `merchant_accounts`, `settlement_runs`, `settlement_items`, `balance_transactions` |
 | Payouts (`payouts`) | `beneficiaries`, `payouts`, `payout_reservation_history`, `payout_attempts`, `payout_attempt_evidence`, `payout_history`, `payout_events` |
 | Events and webhooks (`event_delivery`) | `webhook_endpoints`, `webhook_endpoint_versions`, `merchant_events`, `event_recipients`, `webhook_deliveries`, `webhook_delivery_attempts` |
@@ -98,7 +109,7 @@ The workflow-step, dead-letter, and tool-invocation tables remain readable for h
 
 | Database | Tables |
 | --- | --- |
-| `provider` | `provider_accounts`, `provider_effects` (unique `(account, stable_key)`), `provider_fault_directives`, `provider_statement_exports`, `provider_statement_items` |
+| `provider` | `provider_accounts`, `provider_effects` (unique `(account, stable_key)`), `provider_fault_directives`, `provider_statement_exports`, `provider_statement_items`, `provider_chaos_profiles`, `provider_webhook_outbox` |
 | `bank` | `bank_accounts`, `bank_effects` (unique `(account, stable_key)`), `bank_fault_directives` |
 | `commerce` | `commerce_accounts`, `commerce_orders`, `commerce_payment_links` |
 | `relaypay.receiver` | `received_events` (primary key `event_id`, with `event_sha256` and `delivery_count`) |
@@ -124,6 +135,11 @@ The workflow-step, dead-letter, and tool-invocation tables remain readable for h
   (with its payment), a payout (`payout.succeeded.v1` only), or a payment alone
   (`payment.expired.v1` only, because expiry is local). `payout_events` remains the internal log.
 - **Maker-checker.** `approval_decisions` checks `decision_maker_user_id <> maker_user_id`.
+- **Finished means finished.** Once a row reaches a terminal status, triggers from migration 0040
+  freeze it: `provider_operations` and `payout_attempts` (`SUCCEEDED`, `FAILED`), `payouts`
+  (`SUCCEEDED`; a failed payout can be retried), `recovery_cases` (`RECOVERED`, `TERMINATED`) and
+  `scheduled_recovery_actions` (`EXECUTED`, `CANCELLED`). A closed case still counts a charge or
+  message that was already in flight. `payment_intents` has its own transition trigger.
 - **Bounded recovery.** `recovery_cases.payment_retry_count` and `message_count` are each
   limited to 0 to 3.
 
@@ -138,13 +154,15 @@ Tables: `ledger_accounts`, `journals`, `postings`. Amounts are integer paise; cu
 | `AVAILABLE_PAYABLE_LIABILITY` | per merchant account | Settled value eligible for payout |
 | `MERCHANT_RECEIVABLE_ASSET` | per merchant account | Refund value owed by the merchant beyond payable balances |
 | `PAYOUT_CLEARING_ASSET` | per merchant account | Value in transit to the bank |
+| `PLATFORM_FEE_REVENUE` | environment | Platform fees charged on captures; created on first use |
+| `GST_PAYABLE_LIABILITY` | environment | GST on those fees; created on first use |
 | `MERCHANT_PAYABLE_LIABILITY` | environment (legacy) | Pre-M3 account; migration 0009 moved its balance into pending payable through an `OPENING` journal. No current code posts to it |
 
 The four per-merchant accounts are created automatically when a merchant account is created.
 
 | Event | Journal (debit / credit) |
 | --- | --- |
-| Capture | `PROVIDER_CLEARING_ASSET` / `PENDING_PAYABLE_LIABILITY` |
+| Capture | `PROVIDER_CLEARING_ASSET` (gross) / `PENDING_PAYABLE_LIABILITY` (net), `PLATFORM_FEE_REVENUE` and `GST_PAYABLE_LIABILITY` |
 | Refund | Pending payable, then available payable, then merchant receivable for the remainder / `PROVIDER_CLEARING_ASSET` |
 | Settlement | `PENDING_PAYABLE_LIABILITY` / `MERCHANT_RECEIVABLE_ASSET` (offset) and `AVAILABLE_PAYABLE_LIABILITY` |
 | Payout (verified bank success only) | `AVAILABLE_PAYABLE_LIABILITY` / `PAYOUT_CLEARING_ASSET` |
@@ -190,12 +208,16 @@ Evidence tables are protected by `BEFORE UPDATE OR DELETE` triggers that raise a
     (`status`, `result`, `result_sha256`, `completed_at`), `workflow_dead_letters`
     (`replay_count`, `last_replayed_at`), `communication_records` (`status`, `response_code`,
     `response_sha256`).
+- **Trigger-protected, later migrations:** `payment_status_history` (0019) and
+  `fee_schedule_versions` (0025) full-row; `psp_events` (0026) rejects `DELETE` and freezes all
+  but its processing columns.
 - **Application-level only** (mutable workflow state, deliberately unprotected): `request_logs`
   (retention prune), `usage_rollups` (upsert), `business_event_outbox`, `workflow_runs`,
   `workflow_steps`, `approval_requests` (leases and status machines), `dispute_cases`,
   `dispute_submission_attempts`, `subscriptions`, `subscription_invoices`, `recovery_cases`,
   `scheduled_recovery_actions`, `settlement_questions`, `risk_reviews`, `risk_escalations`, and
-  the bank and commerce databases. A privileged connection can `UPDATE` them.
+  the bank and commerce databases. A privileged connection can `UPDATE` them, except that
+  `recovery_cases` and `scheduled_recovery_actions` rows are frozen once finished (migration 0040).
 - **Trigger-maintained, migration 0035** (ADR-014): `ledger_account_balances`, the stored credit
   total, debit total and posting count of every merchant-owned ledger account. It is the one
   table where privileges are revoked too: the app role has `SELECT` only, and

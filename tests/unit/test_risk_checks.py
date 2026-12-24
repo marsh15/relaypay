@@ -174,6 +174,13 @@ def test_absent_category_escalates_instead_of_completing() -> None:
         ("Acme", "Acmeco Ltd", False),
         ("Synthetic Bazaar Demo Org", None, False),
         ("", "Acme", False),
+        ("आकाश भंडार", "आकाश भंडार प्राइवेट लिमिटेड", True),
+        ("आकाश भंडार", "विकास भंडार", False),
+        ("\uff21\uff43\uff4d\uff45", "acme ltd", True),  # full-width letters are the same letters
+        ("Cafe\u0301 Noir", "Caf\u00e9 Noir", True),  # combining and precomposed accents
+        ("क्\u200dष ट्रेडर्स", "क्ष ट्रेडर्स", True),  # an invisible joiner inside a word
+        ("---", "---", False),
+        ("\u0301", "\u0301", False),  # a mark alone is not a word
     ],
 )
 def test_identity_names_must_match_from_the_first_word(
@@ -205,3 +212,17 @@ def test_price_outliers_ignore_the_snapshot_median(median: object) -> None:
     outlier = next(item for item in checks if item.check_key == "pricing_outliers")
     assert outlier.classification == "UNREALISTIC_CLAIM"
     assert outlier.earned == 0
+
+
+@pytest.mark.parametrize("created", ["2019-01-01", "2019-01-01T00:00:00"])
+def test_whois_date_without_a_timezone_is_read_as_utc(created: str) -> None:
+    def age(value: str) -> tuple[str, str]:
+        snapshot = _snapshot("COMPLETE_CLEAN")
+        whois = snapshot["whois"]
+        assert isinstance(whois, dict)
+        snapshot["whois"] = {**whois, "createdAt": value}
+        checks, _ = deterministic_checks(snapshot, now=NOW)
+        result = next(item for item in checks if item.check_key == "domain_age")
+        return result.classification, result.detail
+
+    assert age(created) == age("2019-01-01T00:00:00Z")

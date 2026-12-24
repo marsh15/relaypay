@@ -1,10 +1,8 @@
-"""Red tests for the three hand-written payout reservers, written from the spec.
+"""Specification tests for the three payout reservers.
 
-Every test here is ``handwritten``: it fails (``NotImplementedError``) until the maintainer
-implements the strategy, and is excluded from default runs (``make core-spec``). They need
-the Compose PostgreSQL, so they skip when it is down; the optimistic and constraint-guard
-specs also skip, with a reason, until the schema they depend on exists (M19 ``balance_version``
-column, M16 deferred reservation trigger).
+They are marked ``core_spec`` and excluded from default runs (``make core-spec``). They need the
+Compose PostgreSQL, so they skip when it is down. A migrated database that lacks the column or
+trigger a strategy depends on fails them.
 """
 
 import uuid
@@ -57,11 +55,10 @@ def _has_reservation_guard_trigger(session: Session) -> bool:
     )
 
 
-def _skip_unless(
-    factory: sessionmaker[Session], probe: Callable[[Session], bool], reason: str
+def _require_schema(
+    factory: sessionmaker[Session], probe: Callable[[Session], bool], missing: str
 ) -> None:
-    if not run_in_transaction(factory, probe):
-        pytest.skip(reason)
+    assert run_in_transaction(factory, probe), missing
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,18 +100,18 @@ STRATEGIES: list[tuple[type[PayoutReserver], Callable[[sessionmaker[Session]], N
     (PessimisticReserver, lambda factory: None),
     (
         OptimisticReserver,
-        lambda factory: _skip_unless(
+        lambda factory: _require_schema(
             factory,
             _has_balance_version,
-            "merchant_accounts.balance_version does not exist yet (M19 migration 0026)",
+            "merchant_accounts.balance_version is missing (migration 0029)",
         ),
     ),
     (
         ConstraintGuardReserver,
-        lambda factory: _skip_unless(
+        lambda factory: _require_schema(
             factory,
             _has_reservation_guard_trigger,
-            "deferred reservation trigger does not exist yet (M16 migration 0022)",
+            "the deferred reservation trigger is missing (migration 0020)",
         ),
     ),
 ]

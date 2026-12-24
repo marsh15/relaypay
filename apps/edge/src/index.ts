@@ -24,6 +24,8 @@ const API_KEY = /^rpk_(?:test|live_like)_[a-z2-7]{8}\.[A-Za-z0-9_-]{20,128}$/;
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/;
 const CONNECTOR = /^con_[0-9a-f]{32}$/;
 const MAX_BODY = 1024 * 1024;
+// One stalled origin call must not hold a client, or the rest of a queue batch, indefinitely.
+const ORIGIN_TIMEOUT_MS = 30_000;
 const metrics = new Map<string, number>();
 
 function count(name: string): void { metrics.set(name, (metrics.get(name) ?? 0) + 1); }
@@ -79,11 +81,18 @@ export class TenantCoordinator {
   }
 }
 
+function positiveInteger(value: string): number | null {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 async function admit(request: Request, env: Env, tenant: string, webhook = false): Promise<Response | null> {
+  const limit = positiveInteger(env.EDGE_RATE_LIMIT); const windowSeconds = positiveInteger(env.EDGE_REPLAY_SECONDS);
+  if (limit === null || windowSeconds === null) return jsonError(503, "EDGE_CONFIGURATION_INVALID", "Edge admission limits are not configured");
   const timestamp = Number(request.headers.get("x-relaypay-edge-timestamp"));
   const replayKey = request.headers.get("x-relaypay-edge-replay-key") ?? "";
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(replayKey)) return jsonError(400, "EDGE_REPLAY_KEY_REQUIRED", "A bounded replay key is required");
-  const response = await env.TENANT_COORDINATOR.getByName(tenant).fetch("https://coordinator/admit", { method: "POST", body: JSON.stringify({ replayKey, timestamp, limit: Number(env.EDGE_RATE_LIMIT), windowSeconds: Number(env.EDGE_REPLAY_SECONDS), webhook }) });
+  const response = await env.TENANT_COORDINATOR.getByName(tenant).fetch("https://coordinator/admit", { method: "POST", body: JSON.stringify({ replayKey, timestamp, limit, windowSeconds, webhook }) });
   if (response.ok) return null;
   const payload = await response.json<{ code: string }>();
   return jsonError(response.status, payload.code, "Edge admission rejected the request");
@@ -100,7 +109,7 @@ async function synchronous(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url); const target = url.pathname + url.search; const traceparent = validTraceparent(request.headers.get("traceparent"));
   const headers = new Headers(request.headers); (await originHeaders(env, request.method, target, body, traceparent)).forEach((value, name) => headers.set(name, value));
   try {
-    const init: RequestInit = { method: request.method, headers, redirect: "manual" };
+    const init: RequestInit = { method: request.method, headers, redirect: "manual", signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS) };
     if (body.byteLength) init.body = body;
     const response = await fetch(new URL(target, env.ORIGIN_BASE_URL), init);
     count("relaypay_edge_origin_requests_total{outcome=\"completed\"}"); return response;
@@ -143,7 +152,7 @@ async function forward(reference: WebhookReference, env: Env): Promise<ForwardOu
   const body = await object.arrayBuffer(); if (await sha256(body) !== reference.digest) return "retry";
   const target = `/api/inbound/v1/connectors/${reference.connectorId}/events`; const headers = await originHeaders(env, "POST", target, body, reference.traceparent);
   headers.set("x-provider-event-id", reference.eventId); headers.set("x-provider-timestamp", reference.providerTimestamp); headers.set("x-provider-signature", reference.providerSignature); headers.set("content-type", "application/json");
-  try { const response = await fetch(new URL(target, env.ORIGIN_BASE_URL), { method: "POST", headers, body, redirect: "manual" }); return forwardOutcome(response.status); } catch { return "retry"; }
+  try { const response = await fetch(new URL(target, env.ORIGIN_BASE_URL), { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS) }); return forwardOutcome(response.status); } catch { return "retry"; }
 }
 
 export default {
@@ -152,7 +161,7 @@ export default {
     if (url.pathname === "/__edge/metrics" && request.method === "GET") return new Response([...metrics].map(([name, value]) => `${name} ${value}`).join("\n") + "\n", { headers: { "content-type": "text/plain; version=0.0.4" } });
     const match = url.pathname.match(/^\/api\/inbound\/v1\/connectors\/(con_[0-9a-f]{32})\/events$/);
     if (match && request.method === "POST") return webhook(request, env, match[1] as string);
-    if (url.pathname.startsWith("/api/v1/")) return synchronous(request, env);
+    if (url.pathname.startsWith("/api/v1/") || url.pathname.startsWith("/api/v2/")) return synchronous(request, env);
     return jsonError(404, "EDGE_ROUTE_NOT_FOUND", "Resource not found");
   },
   async queue(batch: MessageBatch<WebhookReference>, env: Env): Promise<void> {

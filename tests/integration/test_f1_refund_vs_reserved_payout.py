@@ -17,10 +17,16 @@ from dataclasses import dataclass
 
 import pytest
 from relaypay.database import build_engine
+from relaypay.errors import RelayPayError
 from relaypay.merchant_balances.models import BalanceTransaction
 from relaypay.merchant_balances.service import MerchantBalances
 from relaypay.mock_bank.models import BankAccount
-from relaypay.mock_bank.service import apply_transfer, lookup_transfer, parse_command
+from relaypay.mock_bank.service import (
+    apply_transfer,
+    configure_fault,
+    lookup_transfer,
+    parse_command,
+)
 from relaypay.payouts.models import Payout
 from relaypay.payouts.service import dispatch_payout_attempt
 from relaypay.provider_operations.service_types import ProviderObservation
@@ -274,3 +280,37 @@ def test_settlement_after_refund_leaves_reservation_covered(
     assert after.reserved == AMOUNT
     # The refund is funded from the second capture's settled value, not from reserved funds.
     assert after.available >= after.reserved
+
+
+def test_funds_released_by_a_failed_payout_first_cover_the_receivable(
+    factory: sessionmaker[Session], bank_factory: sessionmaker[Session]
+) -> None:
+    """Refund 50000 while 100000 is reserved, then the bank declines: only 50000 is payable."""
+    world = build_world(factory, label="f1-declined-payout")
+    provider = FakeProvider()
+    flow = fund_available(factory, world, provider, AMOUNT)
+    beneficiary = make_beneficiary(factory, world)
+    payout_id = str(json.loads(request_payout(factory, world, beneficiary, AMOUNT).body)["id"])
+    refund(factory, world, flow.payment_id, AMOUNT // 2, provider)
+    configure_fault(
+        bank_factory,
+        account_public_id=BANK_ACCOUNT,
+        stable_key=f"payout:{payout_id}:attempt:1",
+        fault_type="DECLINE",
+    )
+    dispatch_payout_attempt(
+        factory,
+        payout_public_id=payout_id,
+        bank_account_id=BANK_ACCOUNT,
+        bank_signing_secret=BANK_SECRET,
+        transport=LocalBankTransport(bank_factory),
+    )
+    assert _payout_status(factory, world, payout_id) == "FAILED"
+
+    after = balances(factory, world)
+    assert (after.available, after.reserved, after.receivable) == (AMOUNT, 0, AMOUNT // 2)
+    assert after.payout_eligible == AMOUNT // 2
+    with pytest.raises(RelayPayError) as refused:
+        request_payout(factory, world, beneficiary, AMOUNT // 2 + 1)
+    assert refused.value.code == "INSUFFICIENT_PAYOUT_BALANCE"
+    assert request_payout(factory, world, beneficiary, AMOUNT // 2).status_code == 202

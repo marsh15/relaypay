@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { sendCommand } from "@/lib/console-command";
 
 const EXAMPLES = [
   "Why is today's settlement lower than expected?",
@@ -25,28 +26,17 @@ export function SettlementAsk({
   async function ask(text: string) {
     setBusy(true);
     setMessage("");
-    const response = await fetch(
-      `/backend/api/admin/v1/environments/${environmentId}/settlement-questions`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: JSON.stringify({ question: text }),
-      },
+    const result = await sendCommand<{ id: string }>(
+      `/api/admin/v1/environments/${environmentId}/settlement-questions`,
+      csrfToken,
+      { question: text },
     );
-    const value = (await response.json().catch(() => ({}))) as {
-      id?: string;
-      error?: { message?: string };
-    };
     setBusy(false);
-    if (!response.ok || !value.id) {
-      setMessage(value.error?.message ?? "Request failed.");
+    if (!result.ok) {
+      setMessage(result.message);
       return;
     }
-    router.push(`/settlement/${value.id}?environment=${environmentId}`);
+    router.push(`/settlement/${result.value.id}?environment=${environmentId}`);
   }
 
   return (

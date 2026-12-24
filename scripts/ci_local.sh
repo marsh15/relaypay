@@ -10,6 +10,8 @@ step() { echo "== $1"; shift; if ! "$@"; then echo "!! FAILED: $*"; fail=1; fi; 
 for m in {1..8} {10..18}; do
   step "verify-m$m" uv run python -m "scripts.verify_m${m}_upgrade"
 done
+step verify-request-log uv run python -m scripts.verify_request_log_upgrade
+step verify-fewer-states uv run python -m scripts.verify_fewer_states_upgrade
 step migrate-check bash -c 'make migrate seed >/dev/null && for t in relaypay provider receiver bank commerce; do uv run alembic -c "migrations/$t/alembic.ini" check || exit 1; done'
 step dependency-audit uv audit --frozen
 step lint make lint

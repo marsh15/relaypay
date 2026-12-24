@@ -1,5 +1,5 @@
 import type { Evidence } from "@/lib/evidence-types";
-import { EvidenceSection, Money, StateBadge } from "./shared";
+import { EvidenceSection, Money, StateBadge, Timestamp } from "./shared";
 
 export function LifecycleSection({ evidence }: { evidence: Evidence }) {
   const equation = evidence.paymentIntent.refundAvailability;
@@ -14,12 +14,7 @@ export function LifecycleSection({ evidence }: { evidence: Evidence }) {
           <span className="timeline-marker" aria-hidden="true" />
           <div>
             <strong>Payment intent created</strong>
-            <time dateTime={evidence.paymentIntent.createdAt}>
-              {new Date(evidence.paymentIntent.createdAt).toLocaleString("en-IN", {
-                timeZone: "UTC",
-              })}{" "}
-              UTC
-            </time>
+            <Timestamp value={evidence.paymentIntent.createdAt} />
           </div>
           <code>{evidence.paymentIntent.id}</code>
         </li>

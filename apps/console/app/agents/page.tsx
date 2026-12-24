@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { StateBadge } from "@/components/evidence/shared";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { listLimit, RecordCount, StateBadge } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Agent operations" };
 
-type Environment = { id: string; name: string; type: string };
 type WorkflowRun = {
   id: string;
   status: string;
@@ -21,20 +20,18 @@ type WorkflowRun = {
 export default async function AgentOperations({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/agents");
   const query = await searchParams;
-  const environmentResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentResponse.ok
-    ? ((await environmentResponse.json()) as Environment[])
+  const session = await requireSession("/agents", query.environment);
+  const login = consoleLoginPath("/agents", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
+  const runs = environment
+    ? await readList<WorkflowRun[]>(
+        `/api/admin/v1/environments/${environment.id}/workflow-runs?limit=${listLimit}`,
+        login,
+      )
     : [];
-  const environment = environments.find((item) => item.id === query.environment) ?? environments[0];
-  const response = environment
-    ? await backendFetch(`/api/admin/v1/environments/${environment.id}/workflow-runs`)
-    : null;
-  const runs = response?.ok ? ((await response.json()) as WorkflowRun[]) : [];
 
   return (
     <ConsoleShell session={session}>
@@ -55,10 +52,11 @@ export default async function AgentOperations({
         <section className="resource-panel" aria-labelledby="agent-queue-title">
           <div className="resource-heading">
             <div><h2 id="agent-queue-title">Workflow runs</h2></div>
-            <span className="record-count">{runs.length} runs</span>
+            {runs ? <RecordCount count={runs.length} noun="runs" /> : null}
           </div>
-          {runs.length === 0 ? <div className="resource-empty" role="status"><h3>No workflow runs</h3><p>Triggered agent workflows will appear here with immutable trace evidence.</p></div> : null}
-          {runs.length > 0 ? <div className="table-scroll" tabIndex={0} aria-label="Scrollable workflow runs"><table className="operations-table"><thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Route</th><th scope="col" className="numeric">Tokens used / budget</th><th scope="col" className="numeric">Cost</th></tr></thead><tbody>{runs.map((run) => <tr key={run.id}><td><Link href={`/agents/${run.id}?environment=${environment?.id}`}><code>{run.id}</code></Link></td><td><StateBadge state={run.status} /></td><td>{run.route}</td><td className="numeric">{run.tokensUsed.toLocaleString("en-IN")} / {run.tokenBudget.toLocaleString("en-IN")}</td><td className="numeric">{run.costUsedUsdMicros.toLocaleString("en-IN")} µUSD</td></tr>)}</tbody></table></div> : null}
+          {runs === null ? <div className="callout callout-danger" role="alert">Workflow runs are temporarily unavailable.</div> : null}
+          {runs?.length === 0 ? <div className="resource-empty" role="status"><h3>No workflow runs</h3><p>Triggered agent workflows will appear here with immutable trace evidence.</p></div> : null}
+          {runs?.length ? <div className="table-scroll" tabIndex={0} aria-label="Scrollable workflow runs"><table className="operations-table"><thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Route</th><th scope="col" className="numeric">Tokens used / budget</th><th scope="col" className="numeric">Cost</th></tr></thead><tbody>{runs.map((run) => <tr key={run.id}><td><Link href={`/agents/${run.id}?environment=${environment?.id}`}><code>{run.id}</code></Link></td><td><StateBadge state={run.status} /></td><td>{run.route}</td><td className="numeric">{run.tokensUsed.toLocaleString("en-IN")} / {run.tokenBudget.toLocaleString("en-IN")}</td><td className="numeric">{run.costUsedUsdMicros.toLocaleString("en-IN")} µUSD</td></tr>)}</tbody></table></div> : null}
         </section>
       </main>
     </ConsoleShell>

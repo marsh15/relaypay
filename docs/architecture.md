@@ -54,7 +54,7 @@ Every tick also drains up to 100 business-event outbox rows to Redpanda. "Single
 deployment convention: nothing enforces it with a lock. A second poller is safe because every claim
 uses `FOR UPDATE SKIP LOCKED` and a lease token, but that is not a tested scale-out configuration.
 Dispute submissions have no poller task; an ambiguous submission is recovered when an operator
-re-submits the package.
+re-submits the package, and fails into review if the network never received it.
 
 ## Reliability boundary
 
@@ -191,7 +191,7 @@ shared secret.
 
 ## Optional edge
 
-`apps/edge` is a Cloudflare Worker that can front `/api/v1` and inbound connector webhooks: shape
+`apps/edge` is a Cloudflare Worker that can front `/api/v1`, `/api/v2` and inbound connector webhooks: shape
 checks, replay and rate admission in a Durable Object, an R2 archive and Queue for webhooks, and an
 HMAC signature over each forwarded request. The API verifies that signature only when
 `EDGE_ORIGIN_SIGNATURE_REQUIRED=true`. The repository ships it as source with local and CI proof;

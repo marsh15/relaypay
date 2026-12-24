@@ -42,6 +42,8 @@ streams or prompts, unbounded tool/model output, provider fallback after policy 
 budget bypass, and duplicate broker effects. Controls are tenant scope injection, Pydantic-validated
 read-only allowlists, PII tokens, explicit untrusted-data delimiters, byte/token/cost ceilings,
 transport-only fallback, artifact-hash maker-checker constraints, PostgreSQL leases, and event dedupe.
+At this checkout `ToolRegistry` (the read-only allowlist) and `ProviderRouter` (the fallback) are
+tested but not wired into the application.
 
 ## v1.0.0 analytics and evaluation additions
 

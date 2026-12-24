@@ -2,9 +2,12 @@ export type Session = {
   userId: string | null;
   displayName: string;
   organisationId: string;
+  organisationRole: string | null;
   csrfToken: string;
   expiresAt: string | null;
 };
+
+export type Environment = { id: string; name: string; type: string; status: string };
 
 export type ApiError = {
   error?: {
@@ -21,6 +24,6 @@ export type ScenarioResult = {
   correlation_id: string;
   payment_intent_id: string | null;
   steps: ScenarioStep[];
-  assertions: Record<string, string | number | boolean | null>;
+  assertions: Partial<Record<string, string | number | boolean | null>>;
   safe_error_code: string | null;
 };

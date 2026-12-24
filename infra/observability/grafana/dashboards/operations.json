@@ -134,7 +134,7 @@
     },
     {
       "id": 106,
-      "title": "Portfolio completion rate (raw vs approval-adjusted)",
+      "title": "Portfolio completion rate (raw)",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

@@ -1,6 +1,7 @@
 """Inbound PSP webhook endpoint: verify, match and store in the raw inbox (M17)."""
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from relaypay.config import Settings
 from relaypay.idempotency import canonical_json_bytes
@@ -16,7 +17,9 @@ def build_inbound_psp_router(
     @router.post("/{provider}")
     async def post_psp_event(provider: str, request: Request) -> Response:
         body = await request.body()
-        event, replayed = accept_psp_event(
+        # Off the event loop: admission waits on database row locks.
+        event, replayed = await run_in_threadpool(
+            accept_psp_event,
             session_factory,
             provider=provider.upper(),
             headers=dict(request.headers),

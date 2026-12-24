@@ -13,6 +13,23 @@ test("console proxy keeps internal endpoints private", async () => {
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
 
+test("console proxy keeps the package download filename", async () => {
+  const originalFetch = globalThis.fetch;
+  const target = "api/admin/v1/environments/env_1/dispute-packages/dpp_1/download";
+  globalThis.fetch = async () =>
+    new Response("zip", {
+      headers: { "Content-Disposition": 'attachment; filename="dpp_1.zip"' },
+    });
+  try {
+    const response = await GET(new NextRequest(`http://console.test/backend/${target}`), {
+      params: Promise.resolve({ path: target.split("/") }),
+    });
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="dpp_1.zip"');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("console proxy preserves an empty successful connector response", async () => {
   const originalFetch = globalThis.fetch;
   const target = "api/admin/v1/environments/env_1/connector-versions/ver_1/activate";

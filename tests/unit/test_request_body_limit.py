@@ -14,17 +14,21 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from relaypay.body_limit import (
+    DEFAULT_MAX_BODY_BYTES,
     REQUEST_BODY_INCOMPLETE,
     REQUEST_BODY_TOO_LARGE,
     BodyLimitMiddleware,
     install_request_body_limit,
     safe_request_id,
 )
-from relaypay.config import Settings
+from relaypay.config import Settings, get_settings
 from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.disputes.package import MAX_PACKAGE_BYTES
 from relaypay.edge.origin import install_edge_origin_boundary, sign_origin_request
 
+from apps.bank.main import create_app as create_bank_app
+from apps.commerce.main import create_app as create_commerce_app
+from apps.communication_network.main import create_app as create_recovery_network_app
 from apps.dispute_network.main import create_app as create_dispute_app
 
 LIMIT = 16
@@ -363,6 +367,19 @@ def test_dispute_network_accepts_a_small_package_byte_for_byte() -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "SUCCEEDED"
     assert network.effect_count == 1
+
+
+@pytest.mark.parametrize(
+    ("build", "path"),
+    [
+        (lambda: create_bank_app(get_settings()), "/v1/transfers"),
+        (lambda: create_commerce_app(get_settings()), "/v1/orders"),
+        (create_recovery_network_app, "/v1/messages"),
+    ],
+)
+def test_simulators_refuse_an_oversize_body(build: Callable[[], FastAPI], path: str) -> None:
+    response = TestClient(build()).post(path, content=b"x" * (DEFAULT_MAX_BODY_BYTES + 1))
+    assert response.status_code == 413
 
 
 STREAM_PATH = r"/api/admin/v1/environments/[^/]+/statement-imports/stream"

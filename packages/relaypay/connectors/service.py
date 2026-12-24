@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -26,6 +27,7 @@ from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit, require_organisation_admin
 from relaypay.ids import new_public_id, new_uuid
+from relaypay.provider_operations.service_types import ProviderObservation
 from relaypay.signatures import constant_time_equal, parse_signed_timestamp
 
 
@@ -43,6 +45,10 @@ class InboundClaim:
     lease_token: uuid.UUID
     payload: bytes
     provider_event_id: str
+
+
+# ConnectorVersion.capabilities is String(256).
+MAX_CAPABILITIES_LENGTH = 256
 
 
 def _environment(session: Session, principal: Principal, public_id: str) -> Environment:
@@ -73,8 +79,15 @@ def create_connector_version(
     credential: str | None = None,
 ) -> IssuedConnectorVersion:
     require_organisation_admin(principal)
+    joined_capabilities = ",".join(sorted(set(capabilities)))
+    if len(joined_capabilities) > MAX_CAPABILITIES_LENGTH:
+        raise RelayPayError(
+            code="CONNECTOR_CAPABILITIES_TOO_LONG",
+            message=f"Capabilities may total at most {MAX_CAPABILITIES_LENGTH} characters",
+            http_status=422,
+        )
     environment = _environment(session, principal, environment_public_id)
-    connector = session.scalar(
+    by_reference = (
         select(Connector)
         .where(
             Connector.organisation_id == principal.organisation_id,
@@ -83,6 +96,7 @@ def create_connector_version(
         )
         .with_for_update()
     )
+    connector = session.scalar(by_reference)
     if connector is None:
         connector = Connector(
             id=new_uuid(),
@@ -95,9 +109,15 @@ def create_connector_version(
             circuit_state="CLOSED",
             consecutive_failures=0,
         )
-        session.add(connector)
-        session.flush()
-    elif connector.kind != kind:
+        try:
+            with session.begin_nested():
+                session.add(connector)
+        except IntegrityError:
+            # A concurrent request created the same reference first: add a version to its row.
+            connector = session.scalar(by_reference)
+            if connector is None:
+                raise
+    if connector.kind != kind:
         raise RelayPayError(
             code="CONNECTOR_REFERENCE_CONFLICT",
             message="Connector reference is bound to a different kind",
@@ -124,7 +144,7 @@ def create_connector_version(
         version=version_number,
         status="PENDING",
         base_url=base_url,
-        capabilities=",".join(sorted(set(capabilities))),
+        capabilities=joined_capabilities,
         timeout_ms=timeout_ms,
     )
     session.add(version)
@@ -154,6 +174,47 @@ def create_connector_version(
     return IssuedConnectorVersion(connector.public_id, version.public_id, version_number, plaintext)
 
 
+def _locked_version(
+    session: Session, *, principal: Principal, environment_id: uuid.UUID, version_public_id: str
+) -> tuple[Connector, ConnectorVersion]:
+    """Lock a version for a status change: the connector row first, then the version.
+
+    The connector lock covers all its versions, so two activations cannot both see the same
+    current version and each leave one ACTIVE.
+    """
+    version = session.scalar(
+        select(ConnectorVersion).where(
+            ConnectorVersion.organisation_id == principal.organisation_id,
+            ConnectorVersion.environment_id == environment_id,
+            ConnectorVersion.public_id == version_public_id,
+        )
+    )
+    if version is None:
+        raise not_found("Connector version")
+    connector = session.get_one(Connector, version.connector_id, with_for_update=True)
+    session.refresh(version, with_for_update=True)
+    return connector, version
+
+
+def connector_kind_of_version(
+    session: Session, *, principal: Principal, environment_public_id: str, version_public_id: str
+) -> str:
+    require_organisation_admin(principal)
+    environment = _environment(session, principal, environment_public_id)
+    kind = session.scalar(
+        select(Connector.kind)
+        .join(ConnectorVersion, ConnectorVersion.connector_id == Connector.id)
+        .where(
+            ConnectorVersion.organisation_id == principal.organisation_id,
+            ConnectorVersion.environment_id == environment.id,
+            ConnectorVersion.public_id == version_public_id,
+        )
+    )
+    if kind is None:
+        raise not_found("Connector version")
+    return kind
+
+
 def verify_connector_version(
     factory: sessionmaker[Session],
     *,
@@ -164,39 +225,37 @@ def verify_connector_version(
 ) -> None:
     require_organisation_admin(principal)
     started = time.monotonic()
-    observation = adapter.health()
+    observation: ProviderObservation | None
+    try:
+        observation = adapter.health()
+    except (ConnectionError, TimeoutError, httpx.HTTPError):
+        # Unreachable is a failed health check, recorded below like any other.
+        observation = None
     latency_ms = max(0, int((time.monotonic() - started) * 1000))
     error = adapter.classify(observation)
-    valid = error is None and adapter.validate(observation)
+    valid = observation is not None and error is None and adapter.validate(observation)
+    headers = observation.headers if observation is not None else {}
     with factory() as session, session.begin():
         environment = _environment(session, principal, environment_public_id)
-        version = session.scalar(
-            select(ConnectorVersion)
-            .where(
-                ConnectorVersion.organisation_id == principal.organisation_id,
-                ConnectorVersion.environment_id == environment.id,
-                ConnectorVersion.public_id == version_public_id,
-            )
-            .with_for_update()
+        connector, version = _locked_version(
+            session,
+            principal=principal,
+            environment_id=environment.id,
+            version_public_id=version_public_id,
         )
-        if version is None:
-            raise not_found("Connector version")
         if version.status != "PENDING":
             raise RelayPayError(
                 code="CONNECTOR_VERSION_NOT_PENDING",
                 message="Only a pending connector version can be verified",
                 http_status=409,
             )
-        connector = session.get(Connector, version.connector_id, with_for_update=True)
-        if connector is None:
-            raise not_found("Connector")
         record_connector_result(
             session,
             connector=connector,
             latency_ms=latency_ms,
             error=error if valid or error else ConnectorError("PERMANENT", "UNTRUSTED_HEALTH"),
-            rate_limit_remaining=_header_int(observation.headers, "x-ratelimit-remaining"),
-            retry_after_seconds=_header_int(observation.headers, "retry-after"),
+            rate_limit_remaining=_header_int(headers, "x-ratelimit-remaining"),
+            retry_after_seconds=_header_int(headers, "retry-after"),
         )
         failure: RelayPayError | None = None
         if not valid:
@@ -231,17 +290,12 @@ def activate_connector_version(
 ) -> None:
     require_organisation_admin(principal)
     environment = _environment(session, principal, environment_public_id)
-    version = session.scalar(
-        select(ConnectorVersion)
-        .where(
-            ConnectorVersion.organisation_id == principal.organisation_id,
-            ConnectorVersion.environment_id == environment.id,
-            ConnectorVersion.public_id == version_public_id,
-        )
-        .with_for_update()
+    connector, version = _locked_version(
+        session,
+        principal=principal,
+        environment_id=environment.id,
+        version_public_id=version_public_id,
     )
-    if version is None:
-        raise not_found("Connector version")
     if version.status != "PENDING" or version.verified_at is None:
         raise RelayPayError(
             code="CONNECTOR_VERSION_NOT_VERIFIED",
@@ -252,7 +306,7 @@ def activate_connector_version(
     current = session.scalar(
         select(ConnectorVersion)
         .where(
-            ConnectorVersion.connector_id == version.connector_id,
+            ConnectorVersion.connector_id == connector.id,
             ConnectorVersion.status == "ACTIVE",
         )
         .with_for_update()
@@ -260,6 +314,8 @@ def activate_connector_version(
     if current is not None:
         current.status = "REVOKED"
         current.revoked_at = now
+        # Written first, so the one-ACTIVE-version index never sees two.
+        session.flush()
     version.status = "ACTIVE"
     version.activated_at = now
     append_audit(

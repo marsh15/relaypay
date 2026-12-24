@@ -28,6 +28,7 @@ from relaypay.settlement_intelligence.windows import (
     arrival_date,
     business_date_of,
     cutoff_at,
+    local_date_of,
     local_day_bounds,
     next_business_date,
     resolve_zone,
@@ -62,6 +63,7 @@ class DeterministicResult:
     citations: tuple[Citation, ...]
     trace: tuple[str, ...]
     required_citation_ids: tuple[str, ...]
+    citations_truncated: bool = False
 
     def payload(self) -> dict[str, object]:
         return {
@@ -78,8 +80,35 @@ class DeterministicResult:
                 }
                 for citation in self.citations
             ],
+            "citationsTruncated": self.citations_truncated,
             "trace": list(self.trace),
         }
+
+
+class _CitationList:
+    """The citations of one answer, at most MAX_CITED_RECORDS in total.
+
+    The narrative prompt repeats every citation, so an unbounded list would exhaust the model
+    token budget. The numbers always cover every record, cited or not.
+    """
+
+    def __init__(self) -> None:
+        self.items: list[Citation] = []
+        self.required: list[str] = []
+        self.truncated = False
+
+    def add(self, *group: Citation, require: bool = True) -> bool:
+        """Cite a group of records together, or none of them once the limit is reached.
+
+        The group's first record is the one the narrative must cite when ``require`` is set.
+        """
+        if self.truncated or len(self.items) + len(group) > MAX_CITED_RECORDS:
+            self.truncated = True
+            return False
+        self.items.extend(group)
+        if require:
+            self.required.append(group[0].record_id)
+        return True
 
 
 def record_digest(record_type: str, record_id: str, fields: dict[str, object]) -> str:
@@ -135,6 +164,23 @@ def _refund_citation(refund: Refund) -> Citation:
             {
                 "amount": refund.amount,
                 "refundedAt": (refund.refunded_at or FOREVER_START).isoformat(),
+            },
+        ),
+    )
+
+
+def _balance_transaction_citation(delta: BalanceTransaction) -> Citation:
+    return Citation(
+        record_type="balance_transaction",
+        record_id=delta.public_id,
+        field_paths=("pendingDelta", "availableDelta", "receivableDelta"),
+        snapshot_sha256=record_digest(
+            "balance_transaction",
+            delta.public_id,
+            {
+                "pendingDelta": delta.pending_delta,
+                "availableDelta": delta.available_delta,
+                "receivableDelta": delta.receivable_delta,
             },
         ),
     )
@@ -211,6 +257,56 @@ def _succeeded_refunds(
     )
 
 
+def _taken_from_pending(session: Session, refunds: list[Refund]) -> list[tuple[Refund, int]]:
+    """Pair each refund with the paise it took from the pending payable; drop those that took none.
+
+    Settlement falls only by this, not by the refund's full amount: the merchant's net is less
+    than the gross, and a settled capture has nothing left in pending.
+    """
+    taken = dict(
+        session.execute(
+            select(BalanceTransaction.journal_id, -BalanceTransaction.pending_delta).where(
+                BalanceTransaction.journal_id.in_([refund.journal_id for refund in refunds]),
+                BalanceTransaction.transaction_type == "REFUND",
+                BalanceTransaction.pending_delta < 0,
+            )
+        )
+        .tuples()
+        .all()
+    )
+    return [(refund, taken[refund.journal_id]) for refund in refunds if refund.journal_id in taken]
+
+
+def _pending_refunds(
+    session: Session, scope: QueryScope, *, end: datetime
+) -> list[tuple[Refund, int]]:
+    """Refunds of unsettled captures, each with the paise it took from the pending payable.
+
+    A settlement run subtracts exactly this from the capture. Whatever the refund drew from
+    available or booked as receivable is not in pending, so refunds that took nothing from it
+    are left out.
+    """
+    return [
+        (refund, -pending_delta)
+        for refund, pending_delta in session.execute(
+            select(Refund, BalanceTransaction.pending_delta)
+            .join(BalanceTransaction, BalanceTransaction.journal_id == Refund.journal_id)
+            .outerjoin(SettlementItem, SettlementItem.capture_id == Refund.capture_id)
+            .where(
+                Refund.organisation_id == scope.organisation_id,
+                Refund.environment_id == scope.environment_id,
+                Refund.status == "SUCCEEDED",
+                Refund.refunded_at <= end,
+                BalanceTransaction.merchant_account_id == scope.merchant_account_id,
+                BalanceTransaction.transaction_type == "REFUND",
+                BalanceTransaction.pending_delta < 0,
+                SettlementItem.id.is_(None),
+            )
+            .order_by(Refund.refunded_at, Refund.id)
+        ).all()
+    ]
+
+
 def _policy_numbers(window: PolicyWindow) -> dict[str, int]:
     return {
         "cutoffHour": window.cutoff_hour,
@@ -235,8 +331,8 @@ def why_lower_settlement(
         f"query:latest_forecast filters=(scope, business_date={question_date.isoformat()}) "
         "order=(sequence desc)"
     ]
-    citations: list[Citation] = [_policy_citation(policy, window)]
-    required: list[str] = [policy.public_id]
+    citations = _CitationList()
+    citations.add(_policy_citation(policy, window))
 
     forecast = session.scalar(
         select(SettlementForecast)
@@ -255,7 +351,7 @@ def why_lower_settlement(
         numbers["forecastRefundTotal"] = forecast.refund_total
         numbers["forecastReceivableOffsetTotal"] = forecast.receivable_offset_total
         numbers["forecastExpectedSettlement"] = forecast.expected_settlement_amount
-        citations.append(
+        citations.add(
             Citation(
                 record_type="settlement_forecast",
                 record_id=forecast.public_id,
@@ -269,7 +365,6 @@ def why_lower_settlement(
                 snapshot_sha256=forecast.snapshot_sha256.hex(),
             )
         )
-        required.append(forecast.public_id)
         steps.append(
             f"Latest pre-cutoff forecast {forecast.public_id} (sequence {forecast.sequence}) "
             f"expected settlement {forecast.expected_settlement_amount} paise from "
@@ -305,8 +400,8 @@ def why_lower_settlement(
     actual_settlement = sum(int(amount) for _, amount in settled_rows)
     numbers["actualSettlement"] = actual_settlement
     numbers["settledRunCount"] = len(settled_rows)
-    for run, amount in settled_rows[:MAX_CITED_RECORDS]:
-        citations.append(
+    for run, amount in settled_rows:
+        if not citations.add(
             Citation(
                 record_type="settlement_run",
                 record_id=run.public_id,
@@ -314,8 +409,8 @@ def why_lower_settlement(
                 snapshot_sha256=(run.response_sha256 or b"").hex()
                 or record_digest("settlement_run", run.public_id, {"settledAmount": int(amount)}),
             )
-        )
-        required.append(run.public_id)
+        ):
+            break
     steps.append(f"Completed settlement runs in the local day settled {actual_settlement} paise.")
 
     if forecast is not None:
@@ -336,16 +431,22 @@ def why_lower_settlement(
         )
         forecast_capture_ids = {capture.id for capture in forecast_captures}
         cutoff = cutoff_at(window, question_date)
-        late_refunds = [
-            refund
-            for refund in _succeeded_refunds(session, scope, start=forecast.created_at, end=as_of)
-            if refund.capture_id in forecast_capture_ids
-        ]
-        late_refund_total = sum(refund.amount for refund in late_refunds)
+        late_refunds = _taken_from_pending(
+            session,
+            [
+                refund
+                for refund in _succeeded_refunds(
+                    session, scope, start=forecast.created_at, end=as_of
+                )
+                if refund.capture_id in forecast_capture_ids
+            ],
+        )
+        late_refund_total = sum(taken for _, taken in late_refunds)
         numbers["lateRefundTotal"] = late_refund_total
         numbers["lateRefundCount"] = len(late_refunds)
-        for refund in late_refunds[: MAX_CITED_RECORDS - len(settled_rows)]:
-            citations.append(_refund_citation(refund))
+        for refund, _ in late_refunds:
+            if not citations.add(_refund_citation(refund), require=False):
+                break
         steps.append(
             f"Refunds succeeded after the forecast was recorded reduced the outcome by "
             f"{late_refund_total} paise across {len(late_refunds)} refunds."
@@ -396,9 +497,10 @@ def why_lower_settlement(
         numbers=numbers,
         dates=dates,
         calculation_steps=tuple(steps),
-        citations=tuple(citations),
+        citations=tuple(citations.items),
         trace=tuple(trace),
-        required_citation_ids=tuple(dict.fromkeys(required)),
+        required_citation_ids=tuple(citations.required),
+        citations_truncated=citations.truncated,
     )
 
 
@@ -412,19 +514,30 @@ def unsettled_payments(
     as_of: datetime,
 ) -> DeterministicResult:
     numbers = _policy_numbers(window)
-    captures = _unsettled_captures(session, scope, max_captured_at=as_of)
+    refunded: dict[uuid.UUID, int] = {}
+    for refund, taken in _pending_refunds(session, scope, end=as_of):
+        refunded[refund.capture_id] = refunded.get(refund.capture_id, 0) + taken
+    # Owed to the merchant: net of fees and GST, less what refunds already took back. A fully
+    # refunded capture has nothing left to settle, and no run will ever settle it.
+    owed = [
+        (capture, capture.net_amount - refunded.get(capture.id, 0))
+        for capture in _unsettled_captures(session, scope, max_captured_at=as_of)
+    ]
+    captures = [capture for capture, remaining in owed if remaining > 0]
     numbers["unsettledCount"] = len(captures)
-    numbers["unsettledTotal"] = sum(capture.net_amount for capture in captures)  # owed to merchant
+    numbers["unsettledTotal"] = sum(remaining for _, remaining in owed if remaining > 0)
     steps = [
         "Selected succeeded captures in scope with no settlement item.",
+        "Subtracted what succeeded refunds took from pending and dropped captures with "
+        "nothing left to settle.",
         f"Summed {numbers['unsettledTotal']} paise across {len(captures)} unsettled captures.",
     ]
-    citations: list[Citation] = [_policy_citation(policy, window)]
-    required = [policy.public_id]
+    citations = _CitationList()
+    citations.add(_policy_citation(policy, window))
     arrivals: set[str] = set()
-    for capture in captures[:MAX_CITED_RECORDS]:
-        citations.append(_capture_citation(capture))
-        required.append(capture.public_id)
+    for capture in captures:
+        if not citations.add(_capture_citation(capture)):
+            break
         if capture.captured_at is not None:
             arrivals.add(
                 arrival_date(window, business_date_of(window, capture.captured_at)).isoformat()
@@ -446,12 +559,15 @@ def unsettled_payments(
         numbers=numbers,
         dates=dates,
         calculation_steps=tuple(steps),
-        citations=tuple(citations),
+        citations=tuple(citations.items),
         trace=(
             "query:unsettled_captures join=(settlement_items is null) filters=(scope, "
             "status=SUCCEEDED, captured_at<=as_of)",
+            "query:refund_balance_impact join=(refunds, balance_transactions by journal) "
+            "filters=(scope, capture unsettled, refunded_at<=as_of)",
         ),
-        required_citation_ids=tuple(dict.fromkeys(required)),
+        required_citation_ids=tuple(citations.required),
+        citations_truncated=citations.truncated,
     )
 
 
@@ -467,8 +583,9 @@ def refund_cash_impact(
     numbers = _policy_numbers(window)
     # The cash-impact window is the local calendar day containing the answer
     # moment, clamped to that moment; it never reaches into the future.
-    zone = resolve_zone(window)
-    day_start = datetime.combine(as_of.astimezone(zone).date(), time.min, tzinfo=zone)
+    day_start = datetime.combine(
+        local_date_of(window, as_of), time.min, tzinfo=resolve_zone(window)
+    )
     window_end = as_of
     refunds = _succeeded_refunds(session, scope, start=day_start, end=window_end)
     numbers["refundCount"] = len(refunds)
@@ -476,9 +593,8 @@ def refund_cash_impact(
     reduces_pending = 0
     draws_available = 0
     creates_receivable = 0
-    citations: list[Citation] = [_policy_citation(policy, window)]
-    required = [policy.public_id]
-    # Every refund counts toward the sums; only the first MAX_CITED_RECORDS are cited.
+    citations = _CitationList()
+    citations.add(_policy_citation(policy, window))
     deltas_by_journal: dict[uuid.UUID | None, list[BalanceTransaction]] = {}
     if refunds:
         for delta in session.scalars(
@@ -491,32 +607,16 @@ def refund_cash_impact(
             )
         ).all():
             deltas_by_journal.setdefault(delta.journal_id, []).append(delta)
-    for index, refund in enumerate(refunds):
-        cited = index < MAX_CITED_RECORDS
-        if cited:
-            citations.append(_refund_citation(refund))
-            required.append(refund.public_id)
-        for delta in deltas_by_journal.get(refund.journal_id, []):
+    # Every refund counts toward the sums, including those past the citation limit.
+    for refund in refunds:
+        deltas = deltas_by_journal.get(refund.journal_id, [])
+        for delta in deltas:
             reduces_pending += abs(delta.pending_delta)
             draws_available += abs(delta.available_delta)
             creates_receivable += delta.receivable_delta
-            if not cited:
-                continue
-            citations.append(
-                Citation(
-                    record_type="balance_transaction",
-                    record_id=delta.public_id,
-                    field_paths=("pendingDelta", "availableDelta", "receivableDelta"),
-                    snapshot_sha256=record_digest(
-                        "balance_transaction",
-                        delta.public_id,
-                        {
-                            "pendingDelta": delta.pending_delta,
-                            "availableDelta": delta.available_delta,
-                            "receivableDelta": delta.receivable_delta,
-                        },
-                    ),
-                )
+        if not citations.truncated:
+            citations.add(
+                _refund_citation(refund), *(_balance_transaction_citation(item) for item in deltas)
             )
     numbers["reducesPendingPayable"] = reduces_pending
     numbers["drawsAvailablePayable"] = draws_available
@@ -538,12 +638,13 @@ def refund_cash_impact(
             "windowEnd": window_end.isoformat(),
         },
         calculation_steps=tuple(steps),
-        citations=tuple(citations),
+        citations=tuple(citations.items),
         trace=(
             "query:refund_balance_impact join=(refunds, balance_transactions by journal) "
             "filters=(scope, status=SUCCEEDED, refunded_at in local day)",
         ),
-        required_citation_ids=tuple(dict.fromkeys(required)),
+        required_citation_ids=tuple(citations.required),
+        citations_truncated=citations.truncated,
     )
 
 
@@ -558,7 +659,7 @@ def expected_arrival_tomorrow(
 ) -> DeterministicResult:
     # "Tomorrow" is the next settlement business date after the operator's
     # local calendar day, independent of the cutoff roll-forward.
-    local_today = as_of.astimezone(resolve_zone(window)).date()
+    local_today = local_date_of(window, as_of)
     business_date = next_business_date(window, local_today)
     cutoff = cutoff_at(window, business_date)
     arrival = arrival_date(window, business_date)
@@ -566,13 +667,8 @@ def expected_arrival_tomorrow(
     captures = _unsettled_captures(session, scope, max_captured_at=cutoff)
     # Settlement pays the merchant's net (gross minus platform fee and GST).
     capture_total = sum(capture.net_amount for capture in captures)
-    capture_ids = {capture.id for capture in captures}
-    refunds = [
-        refund
-        for refund in _succeeded_refunds(session, scope, start=FOREVER_START, end=cutoff)
-        if refund.capture_id in capture_ids
-    ]
-    refund_total = sum(refund.amount for refund in refunds)
+    refunds = _pending_refunds(session, scope, end=cutoff)
+    refund_total = sum(taken for _, taken in refunds)
     receivable = _receivable_balance(session, scope, as_of=as_of)
     offset = min(receivable, max(0, capture_total - refund_total))
     expected = capture_total - refund_total - offset
@@ -585,18 +681,19 @@ def expected_arrival_tomorrow(
     steps = [
         f"Tomorrow is business date {business_date.isoformat()} with cutoff {cutoff.isoformat()}.",
         f"Eligible unsettled captures total {capture_total} paise across {len(captures)} captures.",
-        f"Succeeded refunds against those captures total {refund_total} paise.",
+        f"Succeeded refunds took {refund_total} paise of those captures back from pending.",
         f"Open receivable of {receivable} paise offsets the payout by {offset} paise.",
         f"Expected settlement: {capture_total} - {refund_total} - {offset} = "
         f"{expected} paise arriving {arrival.isoformat()}.",
     ]
-    citations: list[Citation] = [_policy_citation(policy, window)]
-    required = [policy.public_id]
-    for capture in captures[:MAX_CITED_RECORDS]:
-        citations.append(_capture_citation(capture))
-        required.append(capture.public_id)
-    for refund in refunds[: MAX_CITED_RECORDS - len(captures)]:
-        citations.append(_refund_citation(refund))
+    citations = _CitationList()
+    citations.add(_policy_citation(policy, window))
+    for capture in captures:
+        if not citations.add(_capture_citation(capture)):
+            break
+    for refund, _ in refunds:
+        if not citations.add(_refund_citation(refund), require=False):
+            break
     return DeterministicResult(
         intent="ARRIVAL_TOMORROW",
         numbers=numbers,
@@ -607,12 +704,13 @@ def expected_arrival_tomorrow(
             "expectedArrival": arrival.isoformat(),
         },
         calculation_steps=tuple(steps),
-        citations=tuple(citations),
+        citations=tuple(citations.items),
         trace=(
             "query:unsettled_captures join=(settlement_items is null) filters=(scope, "
             "captured_at<=next_cutoff)",
         ),
-        required_citation_ids=tuple(dict.fromkeys(required)),
+        required_citation_ids=tuple(citations.required),
+        citations_truncated=citations.truncated,
     )
 
 

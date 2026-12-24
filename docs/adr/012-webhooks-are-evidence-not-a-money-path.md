@@ -32,8 +32,8 @@ principle, and it may name an operation that RelayPay has never seen.
 4. **Ordering is decided per operation, from its current state.** Whether an event applies, is
    ignored as a duplicate or stale report, or goes to review is a function of the operation's
    status and the event outcome (`packages/relaypay/psp/ordering.py::decide`). The specification is in
-   its docstring. If the decision is ever unavailable (it raises `NotImplementedError`), the event is
-   recorded `DEFERRED` with `ORDERING_DECISION_UNAVAILABLE` and the operation does not change.
+   its docstring. If the decision ever raises, the operation does not change and the event is
+   retried like any other failed event, then dead-lettered.
 
 5. **Evidence that contradicts the operation's identity goes to review.** An event whose effect
    does not match the operation's account, stable key, kind, reference, amount, or currency is
@@ -48,8 +48,8 @@ principle, and it may name an operation that RelayPay has never seen.
   so a dropped, duplicated or late webhook cannot change an outcome. The chaos harness sends each
   event three times in random order with stale copies mixed in (`WEBHOOK_STORM`) and checks the
   money invariants (fifteen when this was decided; sixteen since ADR-014) at the end of every seed.
-- Events that stay `DEFERRED` are not re-leased by the applier, which claims only `PENDING` and
-  lapsed `PROCESSING` rows. A deferred event changes nothing, and polling resolves its operation.
+- Releases before the ordering rule existed stored undecided events as `DEFERRED`. Migration 0039
+  turned those rows into `IGNORED` and kept their `ORDERING_DECISION_UNAVAILABLE` outcome code.
 - Only the simulator provider is accepted at the inbox. The Razorpay and Cashfree adapters are
   parsers and verifiers and are **deliberately not routed into the inbox**. Routing them would
   make a gateway payload that nobody has checked against a real test-mode account decide money

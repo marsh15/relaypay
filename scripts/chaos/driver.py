@@ -1049,7 +1049,3 @@ def _finish(ctx: SeedContext, *, keep_snapshot: bool = False) -> None:
         "codes": dict(sorted(Counter(v.code for v in violations).items())),
     }
     result.violations = [asdict(v) for v in violations[:50]]
-
-
-def new_run_id() -> str:
-    return uuid.uuid4().hex[:8]

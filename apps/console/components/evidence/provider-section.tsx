@@ -1,8 +1,17 @@
 import type { Evidence } from "@/lib/evidence-types";
+import { needsRole } from "@/lib/permissions";
 import { RetryLookupButton } from "./retry-lookup-button";
 import { EvidenceSection, StateBadge } from "./shared";
 
-export function ProviderSection({ evidence, csrfToken }: { evidence: Evidence; csrfToken: string }) {
+export function ProviderSection({
+  evidence,
+  csrfToken,
+  canAdminister,
+}: {
+  evidence: Evidence;
+  csrfToken: string;
+  canAdminister: boolean;
+}) {
   return (
     <EvidenceSection
       id="provider"
@@ -42,8 +51,14 @@ export function ProviderSection({ evidence, csrfToken }: { evidence: Evidence; c
                   <dd>{operation.responseSha256 ?? "Outcome not yet known"}</dd>
                 </div>
               </dl>
-              {operation.status === "REQUIRES_REVIEW" ? (
-                <RetryLookupButton operationId={operation.id} csrfToken={csrfToken} />
+              {canAdminister ? (
+                <RetryLookupButton
+                  operationId={operation.id}
+                  status={operation.status}
+                  csrfToken={csrfToken}
+                />
+              ) : operation.status === "REQUIRES_REVIEW" ? (
+                <p className="supporting-copy">Retrying the status lookup {needsRole.administer}</p>
               ) : null}
               {attempts.length ? (
                 <ol className="attempt-list" aria-label={`${operation.kind} provider attempts`}>

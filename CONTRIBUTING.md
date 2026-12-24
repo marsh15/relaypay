@@ -6,32 +6,34 @@ credentials.
 
 ## Set up
 
-Follow [Local development](README.md#local-development) in the README: Python 3.12 with `uv`,
+Follow [Development and testing](README.md#development-and-testing) in the README: Python 3.12 with `uv`,
 Node.js 24, and Docker for PostgreSQL and Redpanda.
 
 ```bash
+cp .env.example .env  # on a fresh checkout
 uv sync --frozen
+npm ci --ignore-scripts --prefix apps/console
+npm ci --ignore-scripts --prefix apps/edge
 docker compose up -d postgres redpanda
 make migrate && make seed
 make check          # needs PostgreSQL and Redpanda; the Playwright journeys need the full stack
 ```
 
 `make check` is the local approximation of the CI job in `.github/workflows/ci.yml`. CI is the
-authority: it also replays the per-milestone upgrade scripts (`scripts/verify_m*_upgrade.py`),
+authority: it also replays the per-milestone upgrade scripts (`scripts/verify_*_upgrade.py`),
 runs the evaluation suite, and measures performance evidence.
 
 ## Conventions
 
 - **Python.** `ruff` (line length 100; rules E, F, I, B, UP, RUF, SIM, S) and strict `mypy` over
   `packages`, `apps`, and `scripts`. Code in `packages/relaypay` is organised by domain
-  (`payments`, `ledger`, `event_delivery`, and so on), each with `models.py` and `service.py`.
-- **Tests.** `tests/unit` needs no services; `tests/integration` needs PostgreSQL, and the agent
-  runtime tests also need Redpanda. Markers: `integration`, `concurrency`. Add a test for every
+  (`payments`, `ledger`, `event_delivery`, and so on), most with `models.py` and `service.py`.
+- **Tests.** `tests/unit` needs no services, except `test_payout_locking_spec.py`, which needs
+  PostgreSQL; `tests/integration` needs PostgreSQL, and the agent runtime tests also need Redpanda. Markers: `integration`, `concurrency`. Add a test for every
   behavior change and for every race or recovery path you touch.
 - **Console and edge.** `npm run lint`, `typecheck`, and `build` in `apps/console`;
   `make edge-check` for the Worker.
-- **Commits.** No message format is enforced. History uses short imperative subjects with the PR
-  number.
+- **Commits.** No message format is enforced. History uses short imperative subjects.
 
 ## Invariants to preserve
 
@@ -46,7 +48,7 @@ These rules carry the system's correctness; changes that bend them need an ADR.
    response are written in one transaction.
 4. **Immutable evidence.** Do not add code that updates or deletes journals, postings, events,
    statements, or attempts. New evidence tables should get the same `BEFORE UPDATE OR DELETE`
-   triggers as the older ones (migrations 0012 to 0017 did not; see
+   triggers as the older ones (the tables from migrations 0012 to 0017 had none until 0018; see
    [database](docs/database.md#immutability)).
 5. **Tenant scoping.** Every query filters by organisation and environment, tables use composite
    foreign keys, and foreign identifiers return `404`.

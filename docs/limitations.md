@@ -48,11 +48,12 @@
   their mismatches excluded from tenant-facing reads and actions. Mismatch resolution records
   notes and can link an existing compensating journal. Payment, provider, and ledger outcomes
   stay unchanged. There is no path that posts a `COMPENSATION` journal.
-- A settlement question is answered once per merchant, settlement business date and normalized
-  text. Asking the same text again on the same business date replays the first answer, even when
-  captures or refunds have landed since; the next business date answers it afresh. Changing the
-  wording, or waiting for the next business date, is the only way to get a fresh answer within a
-  day.
+- A settlement question is answered once per merchant, calendar date in the policy timezone and
+  normalized text. Asking the same text again on the same date replays the first answer, even when
+  captures or refunds have landed since; the next date answers it afresh. Changing the wording, or
+  waiting for the next date, is the only way to get a fresh answer within a day. An answer cites at
+  most 100 records and sets `citationsTruncated` when it left some out; its totals still cover all of
+  them.
 - Merchant settlement and payout administration are API-first. The synthetic bank is a
   deterministic test boundary, not a real transfer rail.
 - A ledger settlement run has no cutoff or business calendar. An admin starts it per merchant,
@@ -64,8 +65,12 @@
   circuit state for operator visibility. Payment and payout dispatch use their own simulator clients.
   Commerce covers orders and refunds and excludes inventory, fulfillment, and taxes.
 - The portfolio scenario creates synthetic dispute inputs. Operators draft, approve, and submit
-  the resulting packages in the console. Re-submitting a package looks up ambiguous submissions.
+  the resulting packages in the console. Re-submitting a package looks up ambiguous submissions. If the
+  network still reports "never received" 15 minutes after the send, the attempt fails and the case
+  goes to review. Nothing is resent automatically.
   The recovery demo creates recurring-payment failures through an admin route.
+- The recovery network's "not found" is unsigned and held in memory, so a payment retry that never
+  reached it holds back the case's later retries until the case closes (ADR-007).
 
 ## Events and messaging
 
@@ -101,7 +106,7 @@
 
 ## Security and exposure
 
-- The console and edge lockfiles use TypeScript ESLint 8.74.0 with minimatch 11.0.9. The
+- The console and edge lockfiles use TypeScript ESLint 8.74.0 with minimatch 11.0.12. The
   2026-11-26 lockfile audits reported zero known vulnerabilities in both workspaces.
 - Every Python container receives every secret, including the internet-facing receiver and the
   simulators, because Compose and the production overlay share one environment block. The API,
@@ -114,7 +119,8 @@
 - Local Compose seeds two demo organisations with public development passwords. The production
   overlay requires private operator provisioning and disables existing demo identities and their
   original organisations.
-- Login rate limits are per API process. The production overlay trusts the forwarded client
+- Login rate limits are per API process. At most three password checks run at once, because each
+  one holds 64 MiB; a sign-in that waits more than two seconds gets `503 LOGIN_BUSY`. The production overlay trusts the forwarded client
   address only from its dedicated Caddy ingress address. Development console users share the
   proxy's login budget.
 - Merchant API-key routes are limited per key by a GCRA limiter in PostgreSQL (UNLOGGED table, so
@@ -126,8 +132,8 @@
   20 MiB for the dispute network, and 1 MiB at the edge. The console reconciliation preview
   allows 5 MiB of files plus 64 KiB of multipart overhead. The streamed provider statement route
   has its own 512 MiB cap. Each limit bounds the bytes one request can make its service read.
-  The provider,
-  bank, commerce, recovery-network, and merchant-site services have no cap in this checkout.
+  The provider, bank, commerce, and recovery-network simulators use the same 2 MiB default. The
+  merchant-site simulator serves only reads and has no cap.
 - A native COPY-only dummy-context build verified representative nested `.dockerignore`
   exclusions and template retention. It did not inspect real credentials or establish the contents
   of a deployed application image.
@@ -148,7 +154,8 @@
   every column except their status or replay columns and reject `DELETE`. The other 15 are
   mutable workflow state (leased outbox and workflow rows, status machines such as disputes,
   subscriptions, recovery cases and risk reviews, the hourly usage rollups, and request logs
-  that are pruned by retention), so only application code constrains them. The bank and
+  that are pruned by retention), so only application code constrains them, except that migration
+  0040 freezes finished recovery cases and scheduled recovery actions. The bank and
   commerce databases have no triggers either. A privileged connection can still update the
   unprotected tables. `TRUNCATE` bypasses every row trigger, which the reset relies on.
 - The optional edge origin boundary (opt-in via `EDGE_ORIGIN_SIGNATURE_REQUIRED`) verifies the
@@ -160,8 +167,8 @@
   A queued webhook the origin keeps failing with a timeout, rate limit, or 5xx is dropped after three
   delivery retries (`max_retries` in `wrangler.jsonc`). A permanent 4xx origin rejection is
   acknowledged at once and counted as `origin_rejected`.
-- Turning on `EDGE_ORIGIN_SIGNATURE_REQUIRED` guards every path under `/api/v1` and
-  `/api/inbound/v1`, whatever its authentication. Requests that do not pass through the Worker are
+- Turning on `EDGE_ORIGIN_SIGNATURE_REQUIRED` guards every path under `/api/v1`,
+  `/api/v2` and `/api/inbound/v1`, whatever its authentication. Requests that do not pass through the Worker are
   then rejected with `401 EDGE_ORIGIN_SIGNATURE_INVALID`. That includes console session calls
   under `/api/v1`, such as webhook delivery replay and retry lookup, and the provider simulator's
   direct push to `/api/inbound/v1/psp/SIMULATOR`. The flag is off in every shipped configuration.

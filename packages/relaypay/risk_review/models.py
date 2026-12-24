@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -66,7 +67,9 @@ class RiskReview(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     organisation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     onboarding_snapshot_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["PENDING", "COMPLETED", "ESCALATED", "DISPOSITIONED"]] = mapped_column(
+        String(16), nullable=False
+    )
     score_version: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
@@ -171,7 +174,7 @@ class RiskEscalation(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     risk_review_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     risk_review_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     reason: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["OPEN", "DISPOSITIONED"]] = mapped_column(String(16), nullable=False)
     disposition: Mapped[str | None] = mapped_column(String(32))
     disposition_note: Mapped[str | None] = mapped_column(Text)
     dispositioned_by_user_id: Mapped[uuid.UUID | None] = mapped_column()

@@ -120,24 +120,31 @@ def create_merchant_account(
 def ensure_default_merchant_account(
     session: Session, *, organisation_id: uuid.UUID, environment_id: uuid.UUID
 ) -> MerchantAccount:
-    merchant = session.scalar(
-        select(MerchantAccount).where(
-            MerchantAccount.organisation_id == organisation_id,
-            MerchantAccount.environment_id == environment_id,
-            MerchantAccount.is_default.is_(True),
-            MerchantAccount.status == "ACTIVE",
-        )
+    active_default = select(MerchantAccount).where(
+        MerchantAccount.organisation_id == organisation_id,
+        MerchantAccount.environment_id == environment_id,
+        MerchantAccount.is_default.is_(True),
+        MerchantAccount.status == "ACTIVE",
     )
+    merchant = session.scalar(active_default)
     if merchant is not None:
         return merchant
-    return create_merchant_account(
-        session,
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        reference="default",
-        name="Default",
-        is_default=True,
-    )
+    try:
+        with session.begin_nested():
+            return create_merchant_account(
+                session,
+                organisation_id=organisation_id,
+                environment_id=environment_id,
+                reference="default",
+                name="Default",
+                is_default=True,
+            )
+    except (IntegrityError, RelayPayError):
+        # A concurrent request created the default account first, so use that one.
+        merchant = session.scalar(active_default)
+        if merchant is None:
+            raise
+        return merchant
 
 
 def create_admin_merchant_account(
@@ -153,14 +160,22 @@ def create_admin_merchant_account(
     ensure_default_merchant_account(
         session, organisation_id=principal.organisation_id, environment_id=environment.id
     )
-    merchant = create_merchant_account(
-        session,
-        organisation_id=principal.organisation_id,
-        environment_id=environment.id,
-        reference=reference,
-        name=name,
-        is_default=False,
-    )
+    try:
+        with session.begin_nested():
+            merchant = create_merchant_account(
+                session,
+                organisation_id=principal.organisation_id,
+                environment_id=environment.id,
+                reference=reference,
+                name=name,
+                is_default=False,
+            )
+    except IntegrityError as error:
+        raise RelayPayError(
+            code="MERCHANT_ACCOUNT_REFERENCE_CONFLICT",
+            message="The merchant account reference already exists",
+            http_status=409,
+        ) from error
     append_audit(
         session,
         principal=principal,
@@ -263,7 +278,10 @@ def derive_balances(session: Session, merchant: MerchantAccount) -> MerchantBala
         ),
     )
     reserved = reserved_payout_amount(session, merchant.id)
-    return MerchantBalances(pending, available, receivable, reserved, max(available - reserved, 0))
+    # A refund taken while a payout held the funds is booked to the receivable. If that payout
+    # then fails, the released funds are owed to the platform first, not payable again.
+    eligible = max(available - reserved - max(receivable, 0), 0)
+    return MerchantBalances(pending, available, receivable, reserved, eligible)
 
 
 def list_admin_merchant_accounts(
@@ -326,7 +344,7 @@ def list_balance_transactions(
         session.scalars(
             select(BalanceTransaction)
             .where(BalanceTransaction.merchant_account_id == merchant.id)
-            .order_by(BalanceTransaction.created_at, BalanceTransaction.id)
+            .order_by(BalanceTransaction.created_at.desc(), BalanceTransaction.id.desc())
             .limit(limit)
         )
     )

@@ -20,7 +20,7 @@ const forwardedRequestHeaders = [
   "idempotency-key",
 ];
 const forwardedResponseHeaders = [
-  "content-type", "retry-after", "set-cookie", "x-request-id", "cache-control",
+  "content-type", "content-disposition", "retry-after", "set-cookie", "x-request-id", "cache-control",
 ];
 
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {

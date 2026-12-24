@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -74,7 +75,7 @@ class SettlementPolicy(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     settlement_delay_days: Mapped[int] = mapped_column(Integer, nullable=False)
     weekend_handling: Mapped[str] = mapped_column(String(8), nullable=False)
     policy_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["ACTIVE", "RETIRED"]] = mapped_column(String(16), nullable=False)
 
 
 class SettlementForecast(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -214,7 +215,9 @@ class SettlementQuestion(UUIDPrimaryKeyMixin, UpdatedAtMixin, CreatedAtMixin, Ba
     idempotency_key_digest: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
     intent: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[Literal["PROCESSING", "ANSWERED", "CLARIFICATION", "FAILED"]] = mapped_column(
+        String(16), nullable=False
+    )
     classification: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     classification_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     answer: Mapped[dict[str, object] | None] = mapped_column(JSONB)

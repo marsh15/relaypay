@@ -229,6 +229,9 @@ jobs:
       - name: Verify request log migration and rollback
         run: uv run python -m scripts.verify_request_log_upgrade
 
+      - name: Prove the state-reduction migration merges and restores data
+        run: uv run python -m scripts.verify_fewer_states_upgrade
+
       - name: Migrate remaining databases and seed synthetic tenants
         run: |
           make migrate

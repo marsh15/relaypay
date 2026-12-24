@@ -8,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from relaypay.agent_runtime.events import record_consumption
-from relaypay.agent_runtime.models import WorkflowDefinition, WorkflowRun
+from relaypay.agent_runtime.models import WorkflowRun
 from relaypay.agent_runtime.security import tokenize_pii
+from relaypay.agent_runtime.workflows import ensure_active_definition
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.models import Environment, Organisation
@@ -25,6 +26,8 @@ from relaypay.subscriptions.service import (
     open_recovery_case,
     record_payment_attempt,
 )
+
+RECOVERY_DEFINITION_STEPS: list[dict[str, object]] = [{"key": "recover", "kind": "SYSTEM"}]
 
 
 class RecurringPaymentFailedPayload(BaseModel):
@@ -198,19 +201,13 @@ def consume_recurring_payment_failed(
             )
         )
         return RecoveryIntakeResult(attempt, case)
-    definition = session.scalar(
-        select(WorkflowDefinition)
-        .where(
-            WorkflowDefinition.organisation_id == organisation.id,
-            WorkflowDefinition.environment_id == environment.id,
-            WorkflowDefinition.name == "subscription-recovery",
-            WorkflowDefinition.status == "ACTIVE",
-        )
-        .order_by(WorkflowDefinition.version.desc())
-        .limit(1)
+    definition = ensure_active_definition(
+        session,
+        organisation_id=organisation.id,
+        environment_id=environment.id,
+        name="subscription-recovery",
+        steps=RECOVERY_DEFINITION_STEPS,
     )
-    if definition is None:
-        raise not_found("Subscription recovery workflow definition")
     run = WorkflowRun(
         id=new_uuid(),
         public_id=new_public_id("wfr"),

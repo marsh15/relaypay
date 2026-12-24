@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { useScopedPath } from "./scoped-link";
 
 const routes: Array<[RegExp, (id: string) => string]> = [
   [/^pay_[0-9a-f]{32}$/, (id) => `/payments/${id}`],
@@ -10,6 +11,7 @@ const routes: Array<[RegExp, (id: string) => string]> = [
 
 export function RecordJump() {
   const router = useRouter();
+  const scoped = useScopedPath();
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -22,7 +24,7 @@ export function RecordJump() {
     }
     setError(null);
     event.currentTarget.reset();
-    router.push(route[1](id));
+    router.push(scoped(route[1](id)));
   }
 
   return (

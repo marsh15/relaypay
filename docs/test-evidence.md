@@ -35,6 +35,42 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 23, 2026 completion pass
+
+Commit `09ac1d9` plus the changes of this pass, before they were committed, on macOS arm64. These are
+local results, not a GitHub CI run. The CI steps ran locally from a copy of the tree with other ports, split over
+three empty PostgreSQL 17.6 databases held in memory (`max_connections=700`). The services ran as host
+processes, because the shared Docker disk had no room to build images.
+
+| Check | Result |
+| --- | --- |
+| Lint, format, `mypy`, API contract, SDK drift, SDK example, Compose graphs, load guards | Passed |
+| 19 upgrade proofs, then `alembic check` on five databases | Passed |
+| Regular suite (`not core_spec and not proof and not chaos and not live_psp`) | 1,198 passed, none skipped |
+| `make evaluations`, `make portfolio-demo`, `merchant-balance-demo`, `demo`, `connector-demo` | Passed |
+| Core specifications without the payout race | 112 passed |
+| Property, stateful and contention proofs | 10 passed |
+| Chaos sweep, 20 seeds of 1,000 operations | 0 invariant violations; 782 crashes, 1,469 injected faults |
+| 500-way payout race, all four strategies | 4 passed; each reserved exactly 250 of 500 with no errors |
+| Playwright and axe journeys against the running services | 24 passed; the poller logged no errors |
+| Edge Worker: lint, types, tests, dry-run build, audit | 24 tests passed |
+| `uv audit`, `npm audit` for the console and edge | No known vulnerabilities |
+
+Before these changes, one full race failed when PostgreSQL closed every connection mid-run on a crowded
+Docker disk. The same test passed here, so that failure is attributed to the environment.
+
+Each backend fix has a regression test. The payment, evidence, delivery, subscription, edge and
+configuration tests were also run against the old code, and failed there.
+
+`tests/integration/test_operator_http_journeys.py` is new. It drives every operator workflow over
+HTTP, after a check of the recorded request routes showed that some had never been called
+successfully. Two did not work: creating a subscription invoice rejected every date, and an
+organisation created through the API could not open a recovery case.
+
+A two-person dispute (draft, freeze, reject, revise, approve, submit) was also run by hand in a
+browser as an analyst and an approver. Not verified: a production-mode Compose start (its settings are
+tested against the rendered configuration), the Compose images, and any real payment provider.
+
 ## December 21, 2026 payment and accounting verification
 
 Targeted runs against `6bcb03a` plus a new partial-capture test, on macOS arm64 with a throwaway

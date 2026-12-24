@@ -576,6 +576,13 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
             )
             assert created_account.status_code == 201
             assert created_account.json()["isDefault"] is False
+            duplicate = client.post(
+                base,
+                headers={"X-CSRF-Token": csrf},
+                json={"reference": created_account.json()["reference"], "name": "Again"},
+            )
+            assert duplicate.status_code == 409
+            assert duplicate.json()["error"]["code"] == "MERCHANT_ACCOUNT_REFERENCE_CONFLICT"
 
             settlement_path = f"{base}/{default['id']}/settlements"
             headers = {
@@ -602,9 +609,10 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
             }
             transactions = client.get(f"{base}/{default['id']}/balance-transactions")
             assert transactions.status_code == 200
+            # Newest first, so the 500-row limit drops the oldest rows.
             assert [item["type"] for item in transactions.json()] == [
-                "CAPTURE",
                 "SETTLEMENT",
+                "CAPTURE",
             ]
 
             missing_csrf = client.post(

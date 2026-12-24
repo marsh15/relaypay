@@ -4,7 +4,8 @@ import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from relaypay.agent_runtime.models import WorkflowDefinition, WorkflowRun
+from relaypay.agent_runtime.models import WorkflowRun
+from relaypay.agent_runtime.workflows import ensure_active_definition
 from relaypay.config import Settings, get_settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.event_delivery.crypto import decrypt_webhook_secret, encrypt_webhook_secret
@@ -34,6 +35,7 @@ from relaypay.settlement_intelligence.service import (
 from relaypay.settlement_intelligence.service import (
     ensure_default_policy as ensure_default_settlement_policy,
 )
+from relaypay.subscriptions.intake import RECOVERY_DEFINITION_STEPS
 from relaypay.subscriptions.models import RecoveryCase, Subscription
 from relaypay.subscriptions.service import (
     create_invoice,
@@ -311,30 +313,13 @@ def _seed_subscription_recovery(
     )
     if existing is not None:
         return
-    definition_value = {"steps": [{"key": "recover", "kind": "SYSTEM"}]}
-    definition = session.scalar(
-        select(WorkflowDefinition).where(
-            WorkflowDefinition.organisation_id == organisation.id,
-            WorkflowDefinition.environment_id == environment.id,
-            WorkflowDefinition.name == "subscription-recovery",
-            WorkflowDefinition.status == "ACTIVE",
-        )
+    definition = ensure_active_definition(
+        session,
+        organisation_id=organisation.id,
+        environment_id=environment.id,
+        name="subscription-recovery",
+        steps=RECOVERY_DEFINITION_STEPS,
     )
-    if definition is None:
-        definition = WorkflowDefinition(
-            public_id=new_public_id("wdf"),
-            organisation_id=organisation.id,
-            environment_id=environment.id,
-            name="subscription-recovery",
-            version=1,
-            definition_sha256=hashlib.sha256(
-                b'{"steps":[{"key":"recover","kind":"SYSTEM"}]}'
-            ).digest(),
-            definition=definition_value,
-            status="ACTIVE",
-        )
-        session.add(definition)
-        session.flush([definition])
     customer = session.scalar(
         select(Customer).where(
             Customer.organisation_id == organisation.id,

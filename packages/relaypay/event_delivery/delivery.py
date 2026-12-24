@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import random
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from relaypay.event_delivery.models import (
     MerchantEvent,
     WebhookDelivery,
     WebhookDeliveryAttempt,
+    WebhookEndpoint,
     WebhookEndpointVersion,
 )
 from relaypay.ids import new_uuid
@@ -24,6 +26,9 @@ from relaypay.observability.metrics import operations_metrics
 MAX_ATTEMPTS = 8
 RETRY_BASE_SECONDS = 5
 RETRY_CAP_SECONDS = 3600
+# The poller runs every task in one loop, so a batch stops claiming once this much time has
+# passed. A hung receiver then costs one tick at most this plus a single request's timeout.
+DELIVERY_TIME_BUDGET_SECONDS = 3.0
 
 
 def next_backoff(sequence: int, delivery_id: uuid.UUID) -> timedelta:
@@ -55,6 +60,7 @@ class DeliveryRequest:
     event_bytes: bytes
     event_sha256: bytes
     secret: str | None
+    endpoint_active: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +108,7 @@ def claim_delivery(
                 WebhookDelivery.id == delivery_id if delivery_id is not None else true(),
                 or_(
                     and_(
-                        WebhookDelivery.status.in_(("PENDING", "RETRY_WAIT")),
+                        WebhookDelivery.status == "PENDING",
                         WebhookDelivery.next_attempt_at <= now,
                     ),
                     and_(
@@ -129,13 +135,15 @@ def _load_request(
 ) -> DeliveryRequest | None:
     with factory() as session, session.begin():
         row = session.execute(
-            select(WebhookDelivery, MerchantEvent, WebhookEndpointVersion)
+            select(MerchantEvent, WebhookEndpointVersion, WebhookEndpoint.status)
+            .select_from(WebhookDelivery)
             .join(EventRecipient, EventRecipient.id == WebhookDelivery.event_recipient_id)
             .join(MerchantEvent, MerchantEvent.id == EventRecipient.merchant_event_id)
             .join(
                 WebhookEndpointVersion,
                 WebhookEndpointVersion.id == EventRecipient.endpoint_version_id,
             )
+            .join(WebhookEndpoint, WebhookEndpoint.id == WebhookEndpointVersion.webhook_endpoint_id)
             .where(
                 WebhookDelivery.id == claim.delivery_id,
                 WebhookDelivery.status == "DELIVERING",
@@ -144,7 +152,7 @@ def _load_request(
         ).one_or_none()
         if row is None:
             return None
-        _, event, version = row
+        event, version, endpoint_status = row
         try:
             secret = decrypt_webhook_secret(version.encrypted_secret, encryption_key)
         except ValueError:
@@ -155,6 +163,7 @@ def _load_request(
             event.event_bytes,
             event.event_sha256,
             secret,
+            endpoint_status == "ACTIVE",
         )
 
 
@@ -224,7 +233,7 @@ def _record_attempt(
             delivery.dead_lettered_at = now
             metric_outcome = "dead_letter"
         else:
-            delivery.status = "RETRY_WAIT"
+            delivery.status = "PENDING"
             delivery.next_attempt_at = now + next_backoff(sequence, delivery.id)
             metric_outcome = "retry"
     operations_metrics().webhooks.labels(metric_outcome).inc()
@@ -241,7 +250,7 @@ def deliver_claim(
     request = _load_request(factory, claim, encryption_key=encryption_key)
     if request is None:
         return False
-    if request.secret is None:
+    if request.secret is None or not request.endpoint_active:
         return _record_attempt(
             factory,
             claim,
@@ -250,7 +259,11 @@ def deliver_claim(
             status_code=None,
             result="TRANSPORT_ERROR",
             started_at=datetime.now(UTC),
-            safe_error_code="WEBHOOK_SECRET_UNREADABLE",
+            safe_error_code=(
+                "WEBHOOK_SECRET_UNREADABLE"
+                if request.endpoint_active
+                else "WEBHOOK_ENDPOINT_DISABLED"
+            ),
             force_dead_letter=True,
         )
     timestamp = int(datetime.now(UTC).timestamp())
@@ -291,9 +304,14 @@ def run_delivery_batch(
     encryption_key: str,
     transport: WebhookTransport,
     batch_size: int = 50,
+    time_budget_seconds: float = DELIVERY_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Send due deliveries within one tick's time budget; at least one is always attempted."""
     processed = 0
-    for _ in range(batch_size):
+    deadline = time.monotonic() + time_budget_seconds
+    for attempted in range(batch_size):
+        if attempted and time.monotonic() >= deadline:
+            break
         claim = claim_delivery(factory)
         if claim is None:
             break

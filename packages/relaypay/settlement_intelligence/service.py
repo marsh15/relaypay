@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -28,10 +29,10 @@ from relaypay.agent_runtime.models import (
     ModelInvocation,
     PricingVersion,
     PromptVersion,
-    WorkflowDefinition,
     WorkflowRun,
     WorkflowStep,
 )
+from relaypay.agent_runtime.workflows import ensure_active_definition
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.ids import new_public_id, new_uuid
@@ -58,8 +59,8 @@ from relaypay.settlement_intelligence.queries import (
     INTENT_QUERIES,
     DeterministicResult,
     QueryScope,
+    _pending_refunds,
     _receivable_balance,
-    _succeeded_refunds,
     _unsettled_captures,
 )
 from relaypay.settlement_intelligence.windows import (
@@ -67,6 +68,7 @@ from relaypay.settlement_intelligence.windows import (
     arrival_date,
     business_date_of,
     cutoff_at,
+    local_date_of,
     next_business_date,
     validate_window,
 )
@@ -121,6 +123,27 @@ def active_policy(
     )
 
 
+def _lock_merchant_account(
+    session: Session,
+    *,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    merchant_account_id: uuid.UUID,
+) -> None:
+    """Number one merchant's policies and forecasts one request at a time."""
+    account_id = session.scalar(
+        select(MerchantAccount.id)
+        .where(
+            MerchantAccount.organisation_id == organisation_id,
+            MerchantAccount.environment_id == environment_id,
+            MerchantAccount.id == merchant_account_id,
+        )
+        .with_for_update()
+    )
+    if account_id is None:
+        raise not_found("Merchant account")
+
+
 def ensure_default_policy(
     session: Session,
     *,
@@ -128,12 +151,25 @@ def ensure_default_policy(
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
 ) -> SettlementPolicy:
-    existing = active_policy(
+    def current() -> SettlementPolicy | None:
+        return active_policy(
+            session,
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            merchant_account_id=merchant_account_id,
+        )
+
+    existing = current()
+    if existing is not None:
+        return existing
+    _lock_merchant_account(
         session,
         organisation_id=organisation_id,
         environment_id=environment_id,
         merchant_account_id=merchant_account_id,
     )
+    # Read again: the default must not retire a policy someone just configured.
+    existing = current()
     if existing is not None:
         return existing
     return create_policy(
@@ -154,15 +190,12 @@ def create_policy(
     window: PolicyWindow,
 ) -> SettlementPolicy:
     validate_window(window)
-    account = session.scalar(
-        select(MerchantAccount).where(
-            MerchantAccount.organisation_id == organisation_id,
-            MerchantAccount.environment_id == environment_id,
-            MerchantAccount.id == merchant_account_id,
-        )
+    _lock_merchant_account(
+        session,
+        organisation_id=organisation_id,
+        environment_id=environment_id,
+        merchant_account_id=merchant_account_id,
     )
-    if account is None:
-        raise not_found("Merchant account")
     latest_version = session.scalar(
         select(SettlementPolicy.version)
         .where(
@@ -224,22 +257,22 @@ def record_pre_cutoff_forecast(
     if now > cutoff:
         business_date = next_business_date(window, business_date)
         cutoff = cutoff_at(window, business_date)
+    _lock_merchant_account(
+        session,
+        organisation_id=organisation_id,
+        environment_id=environment_id,
+        merchant_account_id=merchant_account_id,
+    )
     scope = QueryScope(organisation_id, environment_id, merchant_account_id)
-    captures = _unsettled_captures(session, scope, max_captured_at=cutoff)
     # Settlement pays the merchant's net (gross minus platform fee and GST), so forecast it.
-    capture_total = sum(capture.net_amount for capture in captures)
-    capture_ids = {capture.id for capture in captures}
-    refunds = [
-        refund
-        for refund in _succeeded_refunds(
-            session,
-            scope,
-            start=datetime(2000, 1, 1, tzinfo=UTC),
-            end=cutoff,
-        )
-        if refund.capture_id in capture_ids
+    captures = [
+        capture
+        for capture in _unsettled_captures(session, scope, max_captured_at=cutoff)
+        if capture.net_amount > 0
     ]
-    refund_total = sum(refund.amount for refund in refunds)
+    capture_total = sum(capture.net_amount for capture in captures)
+    refunds = _pending_refunds(session, scope, end=cutoff)
+    refund_total = sum(taken for _, taken in refunds)
     receivable = _receivable_balance(session, scope, as_of=now)
     offset = min(receivable, max(0, capture_total - refund_total))
     expected = capture_total - refund_total - offset
@@ -332,7 +365,7 @@ def record_pre_cutoff_forecast(
                 currency="INR",
             )
         )
-    for refund in refunds:
+    for refund, taken in refunds:
         session.add(
             SettlementForecastItem(
                 id=new_uuid(),
@@ -343,7 +376,7 @@ def record_pre_cutoff_forecast(
                 item_type="REFUND",
                 capture_id=refund.capture_id,
                 refund_id=refund.id,
-                amount=-refund.amount,
+                amount=-taken,
                 currency="INR",
             )
         )
@@ -384,15 +417,22 @@ def ensure_daily_forecast(
     business_date = business_date_of(window, now)
     if now > cutoff_at(window, business_date):
         business_date = next_business_date(window, business_date)
-    existing = session.scalar(
-        select(SettlementForecast.id).where(
-            SettlementForecast.organisation_id == organisation_id,
-            SettlementForecast.environment_id == environment_id,
-            SettlementForecast.merchant_account_id == merchant_account_id,
-            SettlementForecast.business_date == business_date,
-        )
+    recorded = select(SettlementForecast.id).where(
+        SettlementForecast.organisation_id == organisation_id,
+        SettlementForecast.environment_id == environment_id,
+        SettlementForecast.merchant_account_id == merchant_account_id,
+        SettlementForecast.business_date == business_date,
     )
-    if existing is not None:
+    if session.scalar(recorded.limit(1)) is not None:
+        return None
+    _lock_merchant_account(
+        session,
+        organisation_id=organisation_id,
+        environment_id=environment_id,
+        merchant_account_id=merchant_account_id,
+    )
+    # Read again under the lock: another worker may have recorded today's forecast meanwhile.
+    if session.scalar(recorded.limit(1)) is not None:
         return None
     return record_pre_cutoff_forecast(
         session,
@@ -404,39 +444,6 @@ def ensure_daily_forecast(
     )
 
 
-def _ensure_question_definition(
-    session: Session,
-    *,
-    organisation_id: uuid.UUID,
-    environment_id: uuid.UUID,
-) -> WorkflowDefinition:
-    definition = session.scalar(
-        select(WorkflowDefinition).where(
-            WorkflowDefinition.organisation_id == organisation_id,
-            WorkflowDefinition.environment_id == environment_id,
-            WorkflowDefinition.name == "settlement-intelligence",
-            WorkflowDefinition.status == "ACTIVE",
-        )
-    )
-    if definition is not None:
-        return definition
-    value = {"steps": QUESTION_DEFINITION_STEPS}
-    definition = WorkflowDefinition(
-        id=new_uuid(),
-        public_id=new_public_id("wdf"),
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        name="settlement-intelligence",
-        version=1,
-        definition_sha256=hashlib.sha256(canonical_json_bytes(value)).digest(),
-        definition=value,
-        status="ACTIVE",
-    )
-    session.add(definition)
-    session.flush([definition])
-    return definition
-
-
 def _ensure_prompt_version(
     session: Session,
     *,
@@ -444,33 +451,26 @@ def _ensure_prompt_version(
     environment_id: uuid.UUID,
     name: str,
     template: str,
-) -> PromptVersion:
-    digest = hashlib.sha256(template.encode()).digest()
-    existing = session.scalar(
-        select(PromptVersion).where(
-            PromptVersion.name == name,
-            PromptVersion.version == 1,
-            PromptVersion.prompt_sha256 == digest,
+) -> None:
+    # Shared by every tenant, so two first questions anywhere may insert the same row at once.
+    session.execute(
+        insert(PromptVersion)
+        .values(
+            id=new_uuid(),
+            public_id=new_public_id("prm"),
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            name=name,
+            version=1,
+            prompt_sha256=hashlib.sha256(template.encode()).digest(),
+            template=template,
         )
+        .on_conflict_do_nothing(index_elements=["name", "version", "prompt_sha256"])
     )
-    if existing is not None:
-        return existing
-    item = PromptVersion(
-        id=new_uuid(),
-        public_id=new_public_id("prm"),
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        name=name,
-        version=1,
-        prompt_sha256=digest,
-        template=template,
-    )
-    session.add(item)
-    return item
 
 
 def _ensure_fake_pricing(session: Session, *, provider: str, model_id: str) -> PricingVersion:
-    existing = session.scalar(
+    latest = (
         select(PricingVersion)
         .where(
             PricingVersion.provider == provider,
@@ -479,19 +479,23 @@ def _ensure_fake_pricing(session: Session, *, provider: str, model_id: str) -> P
         .order_by(PricingVersion.version.desc())
         .limit(1)
     )
+    existing = session.scalar(latest)
     if existing is not None:
         return existing
-    item = PricingVersion(
-        id=new_uuid(),
-        public_id=new_public_id("prc"),
-        provider=provider,
-        model_id=model_id,
-        version=1,
-        input_usd_micros_per_million=0,
-        output_usd_micros_per_million=0,
+    session.execute(
+        insert(PricingVersion)
+        .values(
+            id=new_uuid(),
+            public_id=new_public_id("prc"),
+            provider=provider,
+            model_id=model_id,
+            version=1,
+            input_usd_micros_per_million=0,
+            output_usd_micros_per_million=0,
+        )
+        .on_conflict_do_nothing(index_elements=["provider", "model_id", "version"])
     )
-    session.add(item)
-    return item
+    return session.scalars(latest).one()
 
 
 def _question_digest(
@@ -499,14 +503,14 @@ def _question_digest(
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
     text: str,
-    business_date: date,
+    local_date: date,
 ) -> bytes:
-    # Answers depend on the day ("today", "tomorrow"), so the same text replays
-    # only within one settlement business date and is answered afresh after it.
+    # Answers depend on the day ("today", "tomorrow"), so the same text replays only within
+    # one calendar date in the policy timezone, whatever the settlement cutoff.
     normalized = " ".join(text.casefold().split())
     return hashlib.sha256(
         f"{organisation_id}:{environment_id}:{merchant_account_id}:"
-        f"{business_date.isoformat()}:{normalized}".encode()
+        f"{local_date.isoformat()}:{normalized}".encode()
     ).digest()
 
 
@@ -541,7 +545,7 @@ def prepare_question(
                 environment_id,
                 merchant_account_id,
                 question_text,
-                business_date_of(policy_window(policy), now),
+                local_date_of(policy_window(policy), now),
             )
             existing = session.scalar(
                 select(SettlementQuestion).where(
@@ -572,10 +576,16 @@ def prepare_question(
                     merchant_account_id=existing.merchant_account_id,
                     organisation_public_id=organisation_public_id,
                     environment_public_id=environment_public_id,
-                    replayed=True,
+                    # A PROCESSING question never finished: its run was interrupted before the
+                    # answer committed. Run it again instead of failing all day.
+                    replayed=existing.status != "PROCESSING",
                 )
-            definition = _ensure_question_definition(
-                session, organisation_id=organisation_id, environment_id=environment_id
+            definition = ensure_active_definition(
+                session,
+                name="settlement-intelligence",
+                steps=QUESTION_DEFINITION_STEPS,
+                organisation_id=organisation_id,
+                environment_id=environment_id,
             )
             run = WorkflowRun(
                 id=new_uuid(),
@@ -748,12 +758,15 @@ def _finalize(
             name="settlement-narrative",
             template=NARRATIVE_TEMPLATE,
         )
-        question = session.get(SettlementQuestion, prepared.question_id)
+        question = session.get(SettlementQuestion, prepared.question_id, with_for_update=True)
         run = session.scalar(
             select(WorkflowRun).where(WorkflowRun.public_id == prepared.run_public_id)
         )
         if question is None or run is None:
             raise not_found("Settlement question")
+        if question.status != "PROCESSING":
+            # A concurrent run of the same question committed first; its answer stands.
+            return _question_payload(question)
         steps = {
             step.step_key: step
             for step in session.scalars(
@@ -877,14 +890,18 @@ def _finalize(
             },
             now=now,
         )
-        return {
-            "id": question.public_id,
-            "status": question.status,
-            "intent": question.intent,
-            "classification": classification_payload,
-            "answer": answer_payload,
-            "askedAt": question.asked_at.isoformat(),
-        }
+        return _question_payload(question)
+
+
+def _question_payload(question: SettlementQuestion) -> dict[str, object]:
+    return {
+        "id": question.public_id,
+        "status": question.status,
+        "intent": question.intent,
+        "classification": question.classification,
+        "answer": question.answer,
+        "askedAt": question.asked_at.isoformat(),
+    }
 
 
 def fail_question(
@@ -897,11 +914,11 @@ def fail_question(
     now: datetime,
 ) -> None:
     with session_factory() as session, session.begin():
-        question = session.get(SettlementQuestion, prepared.question_id)
+        question = session.get(SettlementQuestion, prepared.question_id, with_for_update=True)
         run = session.scalar(
             select(WorkflowRun).where(WorkflowRun.public_id == prepared.run_public_id)
         )
-        if question is None:
+        if question is None or question.status != "PROCESSING":
             return
         question.status = "FAILED"
         question.answer = {"failureCode": reason_code}
@@ -951,17 +968,7 @@ def answer_question(
             existing = session.get(SettlementQuestion, prepared.question_id)
             if existing is None or existing.answer is None:
                 raise not_found("Settlement question")
-            return (
-                {
-                    "id": existing.public_id,
-                    "status": existing.status,
-                    "intent": existing.intent,
-                    "classification": existing.classification,
-                    "answer": existing.answer,
-                    "askedAt": existing.asked_at.isoformat(),
-                },
-                True,
-            )
+            return _question_payload(existing), True
     classification_result: ModelResult | None = None
     classification: QuestionClassification | None = None
     try:
@@ -1033,7 +1040,7 @@ def answer_question(
                 raise not_found("Settlement policy")
             window = policy_window(policy)
             question_date = resolve_question_date(
-                classification, fallback=business_date_of(window, moment)
+                classification, fallback=local_date_of(window, moment)
             )
             result = INTENT_QUERIES[classification.intent](
                 session,

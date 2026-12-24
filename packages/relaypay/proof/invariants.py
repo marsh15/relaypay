@@ -196,6 +196,7 @@ def _captured_exceeds_authorised(snapshot: SystemSnapshot, ledger: _Ledger) -> l
 # 7
 def _fee_split_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
     found: list[Violation] = []
+    merchants = {payment.id: payment.merchant_account_id for payment in snapshot.payment_intents}
     for capture in snapshot.captures:
         if capture.status != "SUCCEEDED" or capture.journal_id is None:
             continue
@@ -203,14 +204,7 @@ def _fee_split_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Viola
         problems: list[str] = []
         if capture.fee_amount < 0 or capture.gst_amount < 0 or net < 0:
             problems.append("fee, GST or net is negative")
-        merchant = next(
-            (
-                p.merchant_account_id
-                for p in snapshot.payment_intents
-                if p.id == capture.payment_intent_id
-            ),
-            None,
-        )
+        merchant = merchants.get(capture.payment_intent_id)
         posted = {
             "net": ledger.credit_minus_debit(
                 capture.journal_id, code=PENDING_CODE, merchant_account_id=merchant
@@ -274,9 +268,11 @@ def _missing_or_orphan_journal(snapshot: SystemSnapshot, ledger: _Ledger) -> lis
         *((p.id, p.status, p.journal_id) for p in snapshot.payouts),
     ]
     for resource_id, status, journal_id in resources:
+        if status != "SUCCEEDED":
+            continue  # only a succeeded resource accounts for a journal
         if journal_id is not None:
             claims[journal_id] += 1
-        if status == "SUCCEEDED" and (journal_id is None or journal_id not in journal_ids):
+        if journal_id is None or journal_id not in journal_ids:
             found.append(
                 _violation(
                     InvariantCode.MISSING_OR_ORPHAN_JOURNAL,

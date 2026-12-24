@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 
 import pytest
 from relaypay.database import build_engine, build_session_factory
+from relaypay.errors import RelayPayError
+from relaypay.event_delivery.admin import replay_delivery
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import (
     MAX_ATTEMPTS,
@@ -19,6 +21,7 @@ from relaypay.event_delivery.models import (
     WebhookEndpoint,
     WebhookEndpointVersion,
 )
+from relaypay.identity.security import Principal
 from relaypay.ids import new_public_id
 from relaypay.receiver.models import ReceivedEvent
 from relaypay.receiver.service import ReceiverValidationError, receive_event
@@ -242,7 +245,7 @@ def test_retry_budget_ends_in_dead_letter(
             assert delivery is not None
             assert delivery.attempt_count == sequence
             if sequence < MAX_ATTEMPTS:
-                assert delivery.status == "RETRY_WAIT"
+                assert delivery.status == "PENDING"
                 delivery.next_attempt_at = datetime.now(UTC)
     with relaypay() as session, session.begin():
         delivery = session.get(WebhookDelivery, delivery_id)
@@ -280,3 +283,47 @@ def test_unreadable_secret_is_safely_dead_lettered(
         assert attempt is not None
         assert attempt.result == "TRANSPORT_ERROR"
         assert attempt.safe_error_code == "WEBHOOK_SECRET_UNREADABLE"
+
+
+def test_a_disabled_endpoint_receives_no_queued_delivery_or_replay(
+    factories: tuple[sessionmaker[Session], sessionmaker[Session]],
+) -> None:
+    relaypay, _ = factories
+    organisation_id, _ = _create_event(relaypay)
+    materialize_deliveries(relaypay)
+    with relaypay() as session, session.begin():
+        endpoint = session.scalar(
+            select(WebhookEndpoint).where(WebhookEndpoint.organisation_id == organisation_id)
+        )
+        assert endpoint is not None
+        endpoint.status = "DISABLED"
+    claim = claim_delivery(relaypay, organisation_id=organisation_id)
+    assert claim is not None
+
+    assert deliver_claim(
+        relaypay, claim, encryption_key=ENCRYPTION_KEY, transport=UnexpectedTransport()
+    )
+
+    with relaypay() as session, session.begin():
+        delivery = session.get(WebhookDelivery, claim.delivery_id)
+        assert delivery is not None and delivery.status == "DEAD_LETTER"
+        delivery_public_id = delivery.public_id
+        attempt = session.scalar(
+            select(WebhookDeliveryAttempt).where(
+                WebhookDeliveryAttempt.webhook_delivery_id == claim.delivery_id
+            )
+        )
+        assert attempt is not None and attempt.safe_error_code == "WEBHOOK_ENDPOINT_DISABLED"
+    principal = Principal(
+        kind="SESSION",
+        organisation_id=organisation_id,  # type: ignore[arg-type]
+        organisation_public_id="org_unused",
+        environment_id=None,
+        environment_public_id=None,
+        display_name="Admin",
+        scopes=frozenset(),
+        membership_role="ORGANISATION_ADMIN",
+    )
+    with pytest.raises(RelayPayError) as refused:
+        replay_delivery(relaypay, principal=principal, delivery_public_id=delivery_public_id)
+    assert refused.value.code == "WEBHOOK_ENDPOINT_DISABLED"

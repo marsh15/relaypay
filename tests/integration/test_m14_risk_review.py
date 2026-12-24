@@ -562,3 +562,46 @@ def test_unknown_site_reference_is_rejected() -> None:
         assert error.value.code == "SITE_SNAPSHOT_UNKNOWN"
     finally:
         engine.dispose()
+
+
+def test_a_review_whose_first_run_failed_finishes_on_retry() -> None:
+    """Before the fix the retry replayed the empty PENDING review forever."""
+    engine = build_engine(DATABASE_URL, application_name="m14-retry-failed")
+    factory = build_session_factory(engine)
+
+    class UnavailableProvider(FixedFindingsProvider):
+        def generate_structured(self, request: ModelRequest) -> ModelResult:
+            raise TerminalModelError("model unavailable")
+
+    try:
+        organisation, environment = _tenant(factory, "M14 retry failed")
+
+        def prepare():  # type: ignore[no-untyped-def]
+            return prepare_review(
+                factory,
+                organisation_id=organisation.id,
+                environment_id=environment.id,
+                organisation_public_id=organisation.public_id,
+                environment_public_id=environment.public_id,
+                site_ref="COMPLETE_CLEAN",
+                source=DeterministicSiteSnapshotSource(),
+                source_url="deterministic://synthetic",
+            )
+
+        first = prepare()
+        with pytest.raises(TerminalModelError):
+            execute_review(factory, first, provider=UnavailableProvider(), now=datetime.now(UTC))
+
+        # Two retries both saw it unfinished: one result is stored and both return it.
+        retries = [prepare(), prepare()]
+        assert [item.review_public_id for item in retries] == [first.review_public_id] * 2
+        payloads = [
+            execute_review(factory, item, provider=FixedFindingsProvider(), now=datetime.now(UTC))
+            for item in retries
+        ]
+        assert payloads[0]["status"] == "COMPLETED"
+        assert len(payloads[0]["versions"]) == 1  # type: ignore[arg-type]
+        assert payloads[1] == payloads[0]
+        assert prepare().replayed
+    finally:
+        engine.dispose()

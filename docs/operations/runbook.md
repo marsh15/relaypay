@@ -19,14 +19,13 @@ Inbound PSP webhooks are stored in `psp_events` (migration 0026) and applied by 
 | `PENDING` | Accepted and matched to one operation | none | Nothing. The poller leases it on the next tick. A long-lived `PENDING` row means the poller is not running. |
 | `PROCESSING` | Leased by the poller | none | Nothing. A lease lapses after 30 seconds and the event is re-leased. |
 | `APPLIED` | Recorded as a `WEBHOOK` provider attempt and finalized | none | Nothing. |
-| `IGNORED` | The ordering decision says duplicate or stale | `DUPLICATE` or `STALE` | Nothing. A duplicate or stale report changes no operation. |
-| `DEFERRED` | Matched, but the ordering decision was unavailable | `ORDERING_DECISION_UNAVAILABLE` | Nothing. The operation is resolved by polling. The applier does not re-lease `DEFERRED` rows, so they are not retried later by the poller. `decide` is implemented, so this status is not produced in normal operation. |
+| `IGNORED` | The ordering decision says duplicate or stale | `DUPLICATE` or `STALE` | Nothing. A duplicate or stale report changes no operation. `ORDERING_DECISION_UNAVAILABLE` marks an event stored before the ordering rule existed; polling resolved its operation. |
 | `REVIEW` | The envelope is invalid, or its identity does not match the operation | `INVALID_EVIDENCE` or `MISMATCHED_EVIDENCE` | Investigate, as described under [REQUIRES_REVIEW](#operations-in-requires_review). The operation is also moved to `REQUIRES_REVIEW` with the same reason. |
 | `UNMATCHED` | No operation has that stable key at ingest, or more than one does | none | Nothing automatic. The applier never claims or re-matches `UNMATCHED` rows. Keep the row for reconciliation, and find out which provider effect it describes. |
 | `DEAD_LETTER` | Claimed five times without finishing | `ATTEMPTS_EXHAUSTED` | Find the cause in the logs (`psp_event_apply_failed`, with the event id). Repeated finalize failures move the operation to `REQUIRES_REVIEW` with reason `APPLY_FAILURE` after three attempts. |
 
 The `REVIEW`, `UNMATCHED`, and `DEAD_LETTER` rows are never deleted. The raw bytes and their digest
-are frozen by the immutability trigger from migration 0018.
+are frozen by a trigger that migration 0026 creates with the function from migration 0018.
 
 ## Operations in REQUIRES_REVIEW
 
@@ -38,7 +37,8 @@ An operation moves to `REQUIRES_REVIEW` with one of these reasons:
   collect), and the customer did not answer within `PROVIDER_PENDING_DEADLINE_SECONDS` (15 minutes).
   Until then its "still pending" lookups cost nothing against the five-lookup limit. The payment
   stays `requires_action`. Run a lookup: if the customer has since answered, the operation finalizes;
-  if not, decide with the merchant whether to void or retry.
+  if not, it stays in review. It cannot be voided: a void needs a succeeded authorization and returns
+  `409 VOID_REQUIRES_SUCCEEDED_AUTHORIZATION`.
 - `APPLY_FAILURE`: three finalize attempts for a PSP webhook failed.
 - `INVALID_EVIDENCE` or `MISMATCHED_EVIDENCE`: a PSP webhook was invalid or named a different
   identity.
@@ -75,8 +75,8 @@ those bytes.
 
 ## Provider push dead letters (simulator only)
 
-The provider simulator pushes webhooks only when `PROVIDER_WEBHOOK_URL` is set. Compose sets it;
-`compose.production.yaml` does not, so production containers push nothing. A failed push is retried
+The provider simulator pushes webhooks only when `PROVIDER_WEBHOOK_URL` is set. `compose.yaml` sets it
+and `compose.production.yaml` inherits it, so production containers push too. A failed push is retried
 at `min(2^n, 60)` seconds, and after eight failed sends its row in the provider database's
 `provider_webhook_outbox` table becomes `DEAD`. There is no endpoint for it. The operation still
 resolves through lookups, because polling remains the guarantee.

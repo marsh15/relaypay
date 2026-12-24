@@ -3,7 +3,28 @@ from contextlib import contextmanager
 from typing import Any
 
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+# SQLSTATE classes and codes that say the server could not do the work now, not that the work is
+# wrong: connection loss, transaction rollback (deadlock, serialization), out of resources, lock
+# not available, shutdown and restart. A statement timeout (57014) is absent on purpose, because
+# the same statement would usually time out again.
+_TRANSIENT_SQLSTATE_CLASSES = ("08", "40", "53")
+_TRANSIENT_SQLSTATES = frozenset({"55P03", "57P01", "57P02", "57P03"})
+
+
+def is_transient_database_error(error: BaseException) -> bool:
+    """True when retrying the same transaction later can succeed."""
+    if not isinstance(error, DBAPIError):
+        return False
+    if error.connection_invalidated:
+        return True
+    sqlstate = getattr(error.orig, "sqlstate", None)
+    if sqlstate is None:
+        # The driver raised it before the server answered: the connection failed or was lost.
+        return isinstance(error, OperationalError)
+    return sqlstate.startswith(_TRANSIENT_SQLSTATE_CLASSES) or sqlstate in _TRANSIENT_SQLSTATES
 
 
 class Base(DeclarativeBase):

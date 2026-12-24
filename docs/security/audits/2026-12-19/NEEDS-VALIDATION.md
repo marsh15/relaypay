@@ -2,6 +2,28 @@
 
 Prioritised leads without severity. Each names what is unresolved and how an owner can settle it: locally with a bounded fixture, or by observing a deployment fact. Never send audit traffic to a deployment.
 
+## Status on 2026-12-23
+
+The records below are kept as written. Their state after the December 23 completion pass:
+
+| Record | Status |
+| --- | --- |
+| Streamed statement import spools before the role check | Fixed: role, CSRF, environment and reference are checked before the body is read |
+| Unauthenticated login admits unbounded Argon2 work | Fixed: at most three password checks run at once, then `503 LOGIN_BUSY`. The burst was not run in a 512 MiB container |
+| Edge budget charged to an unverified key prefix | Open. The Worker is not deployed; `docs/limitations.md` lists its limits |
+| Edge drops webhooks after three retries | Accepted and documented in `docs/limitations.md` |
+| Webhook admission creates state per caller-chosen event ID | Open. Limiting by connector would let an unauthenticated caller block a real sender, so it needs an ingress rule |
+| Grafana built-in admin keeps its default password | Confirmed and fixed: with the old settings `admin:admin` returned the admin settings (200); with basic authentication disabled it is refused (403) and anonymous dashboards still load. Tested on Grafana 11.5.0; Compose pins 13.1.0 |
+| Signed connector webhook accepted by other connectors | Open: depends on who can read and resend a signed request |
+| Signed NOT_FOUND has no freshness value | Open: needs a provider contract change |
+| Unauthenticated traffic evicts request-log rows | Open: depends on ingress limits |
+| Connectors grow gauge series without bound | Open: the endpoint is off by default |
+| Payout dispatch starvation by ambiguous attempts | Fixed in 22f9cc6 and 2a864ec |
+| Timezone-naive WHOIS date aborts scoring | Fixed in a48cdd0 |
+| Unmapped decline code aborts the recovery batch | Fixed: recorded as an unclassified decline, which closes the case |
+| Risk review stays a PENDING shell | Fixed in a48cdd0 |
+| Simulators read bodies with no cap | Fixed for the provider, bank, commerce and recovery-network services; merchant-site only serves reads |
+
 ## Streamed statement import spools and hashes the whole body before the organisation-admin check
 
 Fingerprint: `admin-streamed-statement-import-spools-body-before-role-check`. Related change: 22f9cc6 checks the admin role before reading the body; the lead's verdict is unchanged.

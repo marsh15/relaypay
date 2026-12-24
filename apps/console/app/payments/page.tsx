@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { Money, StateBadge } from "@/components/evidence/shared";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Payments" };
 
-type Environment = { id: string; name: string; type: string; status: string };
 type Payment = {
   id: string;
   merchantReference: string;
@@ -33,16 +32,12 @@ const statuses = [
 export default async function PaymentsWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: string; status?: string; after?: string }>;
+  searchParams: Promise<{ environment?: QueryValue; status?: string; after?: string }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect("/login?next=/payments");
   const query = await searchParams;
-  const environmentsResponse = await backendFetch("/api/admin/v1/environments");
-  const environments = environmentsResponse.ok
-    ? ((await environmentsResponse.json()) as Environment[])
-    : [];
-  const environment = environments.find((item) => item.id === query.environment) ?? environments[0];
+  const session = await requireSession("/payments", query.environment);
+  const login = consoleLoginPath("/payments", query.environment);
+  const { environments, environment } = await selectEnvironment(query.environment, login);
   const status = statuses.find((item) => item === query.status);
 
   let page: PaymentsPage = { data: [], nextCursor: null };
@@ -51,10 +46,11 @@ export default async function PaymentsWorkspace({
     const params = new URLSearchParams({ limit: "25" });
     if (status) params.set("status", status);
     if (query.after) params.set("after", query.after);
-    const response = await backendFetch(
+    const payments = await readList<PaymentsPage>(
       `/api/admin/v1/environments/${encodeURIComponent(environment.id)}/operations/payments?${params}`,
+      login,
     );
-    if (response.ok) page = (await response.json()) as PaymentsPage;
+    if (payments) page = payments;
     else error = "Payments are temporarily unavailable.";
   }
 
@@ -131,7 +127,7 @@ export default async function PaymentsWorkspace({
                   {page.data.map((payment) => (
                     <tr key={payment.id}>
                       <td>
-                        <Link href={`/payments/${encodeURIComponent(payment.id)}`}>
+                        <Link href={`/payments/${encodeURIComponent(payment.id)}?${scope}`}>
                           {payment.merchantReference}
                         </Link>
                         <div>
@@ -144,7 +140,7 @@ export default async function PaymentsWorkspace({
                       <td className="numeric">
                         <Money paise={payment.amount} />
                       </td>
-                      <td>{new Date(payment.createdAt).toLocaleString("en-IN")}</td>
+                      <td><Timestamp value={payment.createdAt} /></td>
                     </tr>
                   ))}
                 </tbody>

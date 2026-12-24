@@ -1,8 +1,9 @@
 import secrets
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any, cast
+from urllib.parse import quote
 
 import httpx
 
@@ -11,7 +12,7 @@ from relaypay_sdk.errors import RelayPayAPIError
 
 @dataclass(frozen=True, slots=True)
 class APIKey:
-    value: str
+    value: str = field(repr=False)
 
     def __post_init__(self) -> None:
         if (
@@ -167,7 +168,9 @@ class RelayPayClient:
         """v2 view: persisted status, authorization hold, capture fee split, and any void."""
         return cast(
             dict[str, Any],
-            self._request("GET", f"/api/v2/payment_intents/{payment_intent_id}").json(),
+            self._request(
+                "GET", f"/api/v2/payment_intents/{quote(payment_intent_id, safe='')}"
+            ).json(),
         )
 
     def authorize(
@@ -207,7 +210,7 @@ class RelayPayClient:
             dict[str, Any],
             self._request(
                 "POST",
-                f"/api/v2/payment_intents/{payment_intent_id}/{command}",
+                f"/api/v2/payment_intents/{quote(payment_intent_id, safe='')}/{command}",
                 headers={"Idempotency-Key": idempotency_key.value},
                 json=body,
             ).json(),

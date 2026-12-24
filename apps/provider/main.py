@@ -9,6 +9,7 @@ from fastapi import FastAPI, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from relaypay.body_limit import install_request_body_limit
 from relaypay.config import Settings, get_settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
@@ -32,6 +33,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 logger = logging.getLogger(__name__)
 
+# The largest values the BIGINT and INTEGER columns these amounts are stored in can hold.
+MAX_BIGINT = 2**63 - 1
+MAX_INTEGER = 2**31 - 1
+
 
 class EffectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -40,7 +45,7 @@ class EffectRequest(BaseModel):
     stable_key: str = Field(alias="stableKey", min_length=1, max_length=128)
     operation_kind: Literal["AUTHORIZE", "CAPTURE", "REFUND", "VOID"] = Field(alias="operationKind")
     reference: str = Field(min_length=1, max_length=128)
-    amount: int = Field(strict=True, gt=0)
+    amount: int = Field(strict=True, gt=0, le=MAX_BIGINT)
     currency: Literal["INR"]
 
 
@@ -96,7 +101,7 @@ class FeeTermsRequest(BaseModel):
 
     account_id: str = Field(alias="accountId", min_length=1, max_length=64)
     mdr_bps: int | None = Field(default=None, alias="mdrBps", ge=0, le=10_000)
-    fixed_paise: int | None = Field(default=None, alias="fixedPaise", ge=0)
+    fixed_paise: int | None = Field(default=None, alias="fixedPaise", ge=0, le=MAX_INTEGER)
     gst_bps: int | None = Field(default=None, alias="gstBps", ge=0, le=10_000)
 
 
@@ -136,6 +141,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(title="RelayPay Mock Provider", version="2.0.0", lifespan=lifespan)
+    # The default cap fits every route: statement exports are large responses to small requests.
+    install_request_body_limit(app)
 
     @app.exception_handler(RelayPayError)
     async def handle_relaypay_error(_, error: RelayPayError):  # type: ignore[no-untyped-def]

@@ -2,12 +2,13 @@ import hashlib
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Protocol
+from datetime import UTC, datetime, timedelta
+from typing import Literal, Protocol
 
 import httpx
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import case as sql_case
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
@@ -21,10 +22,16 @@ from relaypay.subscriptions.models import (
     SubscriptionInvoice,
 )
 from relaypay.subscriptions.network import RecoveryNetworkObservation
-from relaypay.subscriptions.policy import classify_provider_code
+from relaypay.subscriptions.policy import PROVIDER_CODE_CLASSIFICATION
 from relaypay.subscriptions.service import TERMINAL_CASE_STATES, terminate_case
 
 logger = logging.getLogger(__name__)
+
+# Statuses of an action that was sent but whose outcome is not known yet.
+IN_FLIGHT_ACTION_STATES = ("EXECUTING", "AMBIGUOUS")
+# Nothing is sent once a case closes. A "not found" this long after closing therefore means the
+# last send never took effect (the same window as ADR-011 for provider operations).
+CLOSED_CASE_NOT_FOUND_GRACE = timedelta(minutes=10)
 
 
 class CommunicationNetwork(Protocol):
@@ -70,6 +77,18 @@ def _render_message(subscription: Subscription, invoice: SubscriptionInvoice) ->
 def _prepare_action(
     session: Session, *, action_public_id: str, expected_type: str, now: datetime
 ) -> PreparedAction:
+    case_id = session.scalar(
+        select(ScheduledRecoveryAction.recovery_case_id).where(
+            ScheduledRecoveryAction.public_id == action_public_id
+        )
+    )
+    if case_id is None:
+        raise not_found("Scheduled recovery action")
+    # Lock the case before the action, as every writer does. An opt-out holds this lock too, so
+    # it either commits first and stops the send, or sees the action already EXECUTING.
+    case = session.scalar(select(RecoveryCase).where(RecoveryCase.id == case_id).with_for_update())
+    if case is None:
+        raise not_found("Recovery case")
     action = session.scalar(
         select(ScheduledRecoveryAction)
         .where(ScheduledRecoveryAction.public_id == action_public_id)
@@ -83,23 +102,21 @@ def _prepare_action(
             message="Scheduled action has a different type",
             http_status=409,
         )
-    case = session.scalar(select(RecoveryCase).where(RecoveryCase.id == action.recovery_case_id))
-    if case is None:
-        raise not_found("Recovery case")
     subscription = session.get(Subscription, case.subscription_id)
     invoice = session.get(SubscriptionInvoice, case.invoice_id)
     if subscription is None or invoice is None:
         raise not_found("Recovery evidence")
     # Replaying an executed action returns its recorded outcome, even after that
     # outcome (a recovered payment, say) made the case terminal or it expired.
-    executed = action.status == "EXECUTED"
-    if case.status in TERMINAL_CASE_STATES and not executed:
+    # An in-flight action is only ever looked up, so it may finish after the case closes.
+    already_sent = action.status == "EXECUTED" or action.status in IN_FLIGHT_ACTION_STATES
+    if case.status in TERMINAL_CASE_STATES and not already_sent:
         raise RelayPayError(
             code="RECOVERY_CASE_TERMINAL",
             message="No action is allowed after recovery terminates",
             http_status=409,
         )
-    if now >= case.expires_at and not executed:
+    if now >= case.expires_at and not already_sent:
         raise RelayPayError(
             code="RECOVERY_POLICY_EXPIRED",
             message="Recovery policy window has expired",
@@ -111,7 +128,7 @@ def _prepare_action(
             message="Scheduled recovery action is not due",
             http_status=409,
         )
-    if action.status in {"EXECUTED", "CANCELLED", "SUPPRESSED"}:
+    if action.status in {"EXECUTED", "CANCELLED"}:
         return PreparedAction(
             action.id,
             case.id,
@@ -122,7 +139,27 @@ def _prepare_action(
             invoice.public_id,
             invoice.amount,
         )
-    mode = "LOOKUP" if action.status in {"EXECUTING", "AMBIGUOUS"} else "SEND"
+    mode = "LOOKUP" if action.status in IN_FLIGHT_ACTION_STATES else "SEND"
+    if (
+        mode == "SEND"
+        and expected_type == "PAYMENT_RETRY"
+        and session.scalar(
+            select(ScheduledRecoveryAction.id)
+            .where(
+                ScheduledRecoveryAction.recovery_case_id == case.id,
+                ScheduledRecoveryAction.action_type == "PAYMENT_RETRY",
+                ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
+            )
+            .limit(1)
+        )
+    ):
+        # The earlier charge may have succeeded, and this retry has its own key, so sending it
+        # could charge the customer twice. The case lock makes this check race-free.
+        raise RelayPayError(
+            code="RECOVERY_PAYMENT_UNRESOLVED",
+            message="An earlier payment retry has no known outcome yet",
+            http_status=409,
+        )
     action.status = "EXECUTING"
     body: str | None = None
     if expected_type == "MESSAGE":
@@ -198,6 +235,20 @@ def _lock_action_and_case(
     return action, case
 
 
+def _unresolved_status(
+    case: RecoveryCase, observation: RecoveryNetworkObservation, now: datetime
+) -> Literal["CANCELLED", "AMBIGUOUS"]:
+    """Status for an action whose outcome is still unknown after this observation."""
+    if (
+        observation.code == "NOT_FOUND"
+        and case.status in TERMINAL_CASE_STATES
+        and case.terminated_at is not None
+        and now >= case.terminated_at + CLOSED_CASE_NOT_FOUND_GRACE
+    ):
+        return "CANCELLED"
+    return "AMBIGUOUS"
+
+
 def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int:
     """Expire open cases past their policy window, whatever actions they still hold.
 
@@ -209,7 +260,6 @@ def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int
         select(RecoveryCase)
         .where(
             ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),
-            RecoveryCase.status != "REQUIRES_REVIEW",
             RecoveryCase.expires_at <= now,
         )
         .order_by(RecoveryCase.expires_at, RecoveryCase.id)
@@ -218,7 +268,6 @@ def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int
     ).all()
     for case in cases:
         terminate_case(session, case=case, reason="POLICY_EXPIRED", now=now)
-        case.status = "EXPIRED"
     return len(cases)
 
 
@@ -255,7 +304,7 @@ def execute_message_action(
     )
     with factory() as session, session.begin():
         action, case = _lock_action_and_case(session, prepared)
-        if action.status == "EXECUTED":
+        if action.status not in IN_FLIGHT_ACTION_STATES:
             # A racing executor already recorded this action's outcome.
             return action
         record = session.scalar(
@@ -269,8 +318,9 @@ def execute_message_action(
         record.response_code = observation.code
         record.response_sha256 = digest
         if observation.status == "UNKNOWN":
-            action.status = "AMBIGUOUS"
-            record.status = "AMBIGUOUS"
+            action.status = _unresolved_status(case, observation, timestamp)
+            action.updated_at = datetime.now(UTC)  # lets the batch rotate unresolved lookups
+            record.status = "FAILED" if action.status == "CANCELLED" else "AMBIGUOUS"
         elif observation.status == "FAILED":
             action.status = "EXECUTED"
             action.executed_at = timestamp
@@ -317,7 +367,7 @@ def execute_payment_action(
     )
     with factory() as session, session.begin():
         action, case = _lock_action_and_case(session, prepared)
-        if action.status == "EXECUTED":
+        if action.status not in IN_FLIGHT_ACTION_STATES:
             # A racing executor already recorded this action's outcome.
             return action
         invoice = session.get(SubscriptionInvoice, case.invoice_id)
@@ -327,14 +377,15 @@ def execute_payment_action(
         action.response_code = observation.code
         action.response_sha256 = digest
         if observation.status == "UNKNOWN":
-            action.status = "AMBIGUOUS"
+            action.status = _unresolved_status(case, observation, timestamp)
+            action.updated_at = datetime.now(UTC)  # lets the batch rotate unresolved lookups
             return action
         action.status = "EXECUTED"
         action.executed_at = timestamp
         case.payment_retry_count += 1
-        classification = (
-            None if observation.status == "SUCCEEDED" else classify_provider_code(observation.code)
-        )
+        declined = observation.status != "SUCCEEDED"
+        # A code this version does not know is still a decline, so record it unclassified.
+        classification = PROVIDER_CODE_CLASSIFICATION.get(observation.code) if declined else None
         previous_number = session.scalar(
             select(RecurringPaymentAttempt.attempt_number)
             .where(RecurringPaymentAttempt.invoice_id == invoice.id)
@@ -364,16 +415,43 @@ def execute_payment_action(
         )
         session.add(attempt)
         if observation.status == "SUCCEEDED":
-            invoice.status = "PAID"
-            invoice.paid_at = timestamp
+            if invoice.status != "PAID":
+                invoice.status = "PAID"
+                invoice.paid_at = timestamp
+            if case.status in TERMINAL_CASE_STATES:
+                # The charge landed after an opt-out or expiry closed the case. The case keeps
+                # its published outcome, but the money moved, so the subscription is paid up.
+                subscription = session.get(Subscription, case.subscription_id)
+                if subscription is not None:
+                    subscription.status = "RECOVERED"
             terminate_case(
                 session, case=case, reason="PAYMENT_SUCCEEDED", now=timestamp, recovered=True
             )
         elif classification == "NON_RETRYABLE_HARD_DECLINE":
             terminate_case(session, case=case, reason="NON_RETRYABLE_FAILURE", now=timestamp)
+        elif classification is None:
+            # Nothing says the customer may be charged again, so stop.
+            terminate_case(session, case=case, reason="UNCLASSIFIED_FAILURE", now=timestamp)
         elif case.payment_retry_count >= 3:
             terminate_case(session, case=case, reason="PAYMENT_RETRIES_EXHAUSTED", now=timestamp)
         return action
+
+
+def _rotate_failed_lookup(factory: sessionmaker[Session], action_id: uuid.UUID) -> None:
+    """Move an in-flight action that failed to the back of the queue.
+
+    Its own transaction rolled back, so without this the oldest failing actions would hold the
+    front of every batch.
+    """
+    with factory() as session, session.begin():
+        session.execute(
+            update(ScheduledRecoveryAction)
+            .where(
+                ScheduledRecoveryAction.id == action_id,
+                ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
+            )
+            .values(updated_at=datetime.now(UTC))
+        )
 
 
 def run_recovery_action_batch(
@@ -390,19 +468,43 @@ def run_recovery_action_batch(
     # Each action runs at most once per batch. An action that stays AMBIGUOUS or fails would
     # otherwise be selected again at the head of the queue and use up the whole batch.
     attempted: set[uuid.UUID] = set()
+    unresolved = aliased(ScheduledRecoveryAction)
+    blocked_by_unresolved_payment = and_(
+        ScheduledRecoveryAction.action_type == "PAYMENT_RETRY",
+        exists().where(
+            unresolved.recovery_case_id == ScheduledRecoveryAction.recovery_case_id,
+            unresolved.action_type == "PAYMENT_RETRY",
+            unresolved.status.in_(IN_FLIGHT_ACTION_STATES),
+        ),
+    )
     while processed < limit:
         with factory() as session, session.begin():
             candidate = session.execute(
                 select(ScheduledRecoveryAction, RecoveryCase)
                 .join(RecoveryCase, RecoveryCase.id == ScheduledRecoveryAction.recovery_case_id)
                 .where(
-                    ScheduledRecoveryAction.status.in_(("SCHEDULED", "AMBIGUOUS", "EXECUTING")),
+                    # A closed case sends nothing new, but what it already sent is still looked up.
+                    or_(
+                        ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
+                        and_(
+                            ScheduledRecoveryAction.status == "SCHEDULED",
+                            ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),
+                            ~blocked_by_unresolved_payment,
+                        ),
+                    ),
                     ScheduledRecoveryAction.scheduled_for <= timestamp,
-                    ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),
                     ScheduledRecoveryAction.id.not_in(attempted),
                 )
+                # Oldest first. An unresolved lookup counts from its last try, so actions the
+                # network cannot settle do not hold the front of every batch.
                 .order_by(
-                    ScheduledRecoveryAction.scheduled_for,
+                    sql_case(
+                        (
+                            ScheduledRecoveryAction.status == "SCHEDULED",
+                            ScheduledRecoveryAction.scheduled_for,
+                        ),
+                        else_=ScheduledRecoveryAction.updated_at,
+                    ),
                     ScheduledRecoveryAction.created_at,
                     ScheduledRecoveryAction.id,
                 )
@@ -411,9 +513,8 @@ def run_recovery_action_batch(
             ).one_or_none()
             if candidate is not None:
                 action, case = candidate
-                if timestamp >= case.expires_at:
+                if case.status not in TERMINAL_CASE_STATES and timestamp >= case.expires_at:
                     terminate_case(session, case=case, reason="POLICY_EXPIRED", now=timestamp)
-                    case.status = "EXPIRED"
                     processed += 1
                     continue
         if candidate is None:
@@ -450,6 +551,7 @@ def run_recovery_action_batch(
             logger.exception(
                 "subscription_recovery_action_failed", extra={"action_public_id": public_id}
             )
+            _rotate_failed_lookup(factory, action.id)
             processed += 1
             continue
         processed += 1

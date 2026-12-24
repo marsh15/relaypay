@@ -70,7 +70,16 @@ def capture_fee(
     schedule = active_fee_schedule(session, merchant_account_id)
     if schedule is None:
         return NO_FEE
-    breakdown = calculator(amount, terms_of(schedule))
+    try:
+        breakdown = calculator(amount, terms_of(schedule))
+    except ValueError as error:
+        # The amount is already positive, so the schedule's fee and GST exceed it.
+        raise RelayPayError(
+            code="CAPTURE_AMOUNT_BELOW_FEES",
+            message="The capture amount does not cover the platform fee and GST",
+            http_status=422,
+            details={"amount": amount},
+        ) from error
     if (
         breakdown.fee < 0
         or breakdown.gst < 0

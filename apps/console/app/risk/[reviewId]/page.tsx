@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
-import { consoleLoginPath } from "@/lib/console-redirect";
-import { backendFetch, getSession } from "@/lib/server-api";
+import { Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { permissionsFor } from "@/lib/permissions";
+import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
 import { RiskActions } from "./actions";
 
 export const metadata: Metadata = { title: "Risk review" };
@@ -58,17 +59,16 @@ export default async function RiskReviewPage({
   searchParams,
 }: {
   params: Promise<{ reviewId: string }>;
-  searchParams: Promise<{ environment?: string }>;
+  searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await getSession();
   const [{ reviewId }, query] = await Promise.all([params, searchParams]);
-  if (!session) redirect(consoleLoginPath(`/risk/${encodeURIComponent(reviewId)}`, query.environment));
-  if (!query.environment) notFound();
-  const response = await backendFetch(
-    `/api/admin/v1/environments/${query.environment}/risk-reviews/${reviewId}`,
+  const path = `/risk/${encodeURIComponent(reviewId)}`;
+  const session = await requireSession(path, query.environment);
+  const environmentId = requireEnvironmentId(query.environment);
+  const item = await readRecord<Review>(
+    `/api/admin/v1/environments/${environmentId}/risk-reviews/${encodeURIComponent(reviewId)}`,
+    consoleLoginPath(path, environmentId),
   );
-  if (!response.ok) notFound();
-  const item = (await response.json()) as Review;
   const latest = item.versions[item.versions.length - 1];
 
   return (
@@ -176,13 +176,22 @@ export default async function RiskReviewPage({
               {item.escalation.disposition
                 ? ` · ${item.escalation.disposition.replaceAll("_", " ").toLowerCase()}`
                 : ""}
+              {item.escalation.dispositionedAt ? (
+                <>
+                  {" "}· <Timestamp value={item.escalation.dispositionedAt} />
+                </>
+              ) : null}
             </p>
+            {item.escalation.dispositionNote ? (
+              <p>Disposition note: {item.escalation.dispositionNote}</p>
+            ) : null}
           </section>
         ) : null}
         <RiskActions
-          environmentId={query.environment}
+          environmentId={environmentId}
           reviewId={item.id}
           csrfToken={session.csrfToken}
+          permissions={permissionsFor(session.organisationRole)}
           escalationStatus={item.escalation?.status ?? null}
         />
       </main>

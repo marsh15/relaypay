@@ -5,7 +5,9 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from relaypay.body_limit import install_request_body_limit
 from relaypay.config import Settings, get_settings
+from relaypay.contracts import PositivePaise
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
 from relaypay.mock_commerce.service import create_order, link_payment, synchronize_event
@@ -18,14 +20,14 @@ class OrderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     account_id: str = Field(alias="accountId")
     external_reference: str = Field(alias="externalReference", min_length=1, max_length=128)
-    total_amount: int = Field(alias="totalAmount", gt=0)
+    total_amount: PositivePaise = Field(alias="totalAmount")
     currency: Literal["INR"]
 
 
 class PaymentLinkCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     relaypay_payment_id: str = Field(alias="relaypayPaymentId")
-    amount: int = Field(gt=0)
+    amount: PositivePaise
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -122,4 +124,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_asgi_metrics(app, resolved, service="commerce")
     instrument_fastapi(app, resolved, service_name="relaypay-commerce", engine=engine)
+    install_request_body_limit(app)
     return app

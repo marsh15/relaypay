@@ -620,7 +620,7 @@ def test_recovery_batch_expires_a_case_with_no_action_left_to_run() -> None:
         with factory() as session, session.begin():
             expired = session.get(RecoveryCase, case_id)
             assert expired is not None
-            assert expired.status == "EXPIRED"
+            assert expired.status == "TERMINATED"
             assert expired.termination_reason == "POLICY_EXPIRED"
     finally:
         engine.dispose()

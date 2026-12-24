@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from relaypay.errors import RelayPayError
 from relaypay.fees.calculator import compute_capture_fee
 from relaypay.fees.models import FeeScheduleVersion
 from relaypay.fees.service import create_fee_schedule_version
@@ -313,3 +314,59 @@ def test_concurrent_first_fees_create_each_platform_account_once(
         )
     assert counts == {"PLATFORM_FEE_REVENUE": 1, "GST_PAYABLE_LIABILITY": 1}
     assert _account_balance(factory, world, "PLATFORM_FEE_REVENUE")[1] == FEE * len(payments)
+
+
+def _minimum_fee_world(factory: sessionmaker[Session], label: str) -> World:
+    """A schedule whose fee and GST are 118 paise for any small capture."""
+    world = build_world(factory, label=label)
+    with factory() as session, session.begin():
+        create_fee_schedule_version(
+            session,
+            merchant_account_id=world.merchant_account_id,
+            effective_from=datetime.now(UTC) - timedelta(minutes=1),
+            mdr_bps=200,
+            fixed_paise=0,
+            min_fee_paise=100,
+        )
+    return world
+
+
+def test_a_capture_the_fees_consume_entirely_still_finalizes(
+    factory: sessionmaker[Session],
+) -> None:
+    world = _minimum_fee_world(factory, "fees-net-zero")
+    provider = FakeProvider()
+    payment = create_payment(factory, world, amount=118)
+    authorize(factory, world, payment, provider)
+
+    operation = capture(factory, world, payment, provider)
+
+    assert operation_status(factory, world, operation) == "SUCCEEDED"
+    assert _capture_row(factory, payment).net_amount == 0
+    assert balances(factory, world).pending == 0
+    assert _account_balance(factory, world, "PLATFORM_FEE_REVENUE") == ("INCOME", 100)
+    assert _account_balance(factory, world, "GST_PAYABLE_LIABILITY") == ("LIABILITY", 18)
+    assert settle(factory, world) == 0
+    snapshot = capture_snapshot(
+        factory,
+        None,
+        organisation_ids=[world.organisation_id],
+        extra_provider_effects=fake_provider_effects(provider),
+    )
+    assert check_invariants(snapshot, quiesced=True) == []
+
+
+def test_a_capture_below_its_fees_is_refused_before_the_provider_is_called(
+    factory: sessionmaker[Session],
+) -> None:
+    world = _minimum_fee_world(factory, "fees-exceed")
+    provider = FakeProvider()
+    payment = create_payment(factory, world, amount=117)
+    authorize(factory, world, payment, provider)
+    sent = provider.mutation_count()
+
+    with pytest.raises(RelayPayError) as refused:
+        capture(factory, world, payment, provider)
+
+    assert (refused.value.code, refused.value.http_status) == ("CAPTURE_AMOUNT_BELOW_FEES", 422)
+    assert provider.mutation_count() == sent

@@ -41,6 +41,7 @@ from relaypay.reconciliation.service import (
     process_reconciliation_claim,
     refresh_mismatch_evidence,
     resolve_mismatch,
+    run_reconciliation_batch,
 )
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
@@ -48,6 +49,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from apps.api.main import create_app
+from tests.support.db import relaypay_factory
+from tests.support.operator_http import admin_client, console_user
+from tests.support.world import build_world
 
 pytestmark = pytest.mark.integration
 
@@ -799,3 +803,54 @@ def test_statement_import_http_contract_enforces_csrf_replay_and_conflict() -> N
         assert missing_csrf.status_code == 403
         assert missing_csrf.json()["error"]["code"] == "CSRF_INVALID"
     engine.dispose()
+
+
+def test_an_operator_works_a_mismatch_from_evidence_to_resolution() -> None:
+    with relaypay_factory("m2-mismatch-http") as factory:
+        world = build_world(factory, label="mismatch-http")
+        email = console_user(factory, world, role="ORGANISATION_ADMIN")
+        now = datetime.now(UTC)
+        base = f"/api/admin/v1/environments/{world.environment_public_id}"
+        with admin_client(email) as client:
+            imported = client.post(
+                f"{base}/statement-imports",
+                data={
+                    "provider": "PAYMENT_PROVIDER",
+                    "sourceReference": f"mismatch-{uuid.uuid4().hex}",
+                    "sourceFormat": "JSON",
+                    "periodStart": (now - timedelta(minutes=1)).isoformat(),
+                    "periodEnd": (now + timedelta(minutes=1)).isoformat(),
+                },
+                files={"statement": ("statement.json", _statement(now), "application/json")},
+            )
+            assert imported.status_code == 201, imported.text
+            mismatches = f"{base}/reconciliation-mismatches"
+            for _ in range(50):  # the batch is shared, so other tests' runs may go first
+                if client.get(mismatches).json():
+                    break
+                run_reconciliation_batch(factory)
+            found = client.get(mismatches).json()[0]
+            one = f"{mismatches}/{found['id']}"
+
+            detail = client.get(one).json()
+            assert detail["status"] == "OPEN"
+            (version,) = detail["evidenceVersions"]
+            assert version["version"] == 1
+            assert version["evidence"]["statementItem"]["amount"] > 0
+            assert version["evidence"]["internal"] is None
+
+            assert client.post(f"{one}/evidence-versions", json={}).status_code == 201
+            assert client.post(f"{one}/acknowledge", json={"note": "Seen"}).status_code == 200
+            assert client.post(f"{one}/resolve", json={"note": "Done"}).status_code == 200
+            detail = client.get(one).json()
+            assert (detail["status"], detail["acknowledgementNote"], detail["resolutionNote"]) == (
+                "RESOLVED",
+                "Seen",
+                "Done",
+            )
+            assert detail["resolvedAt"] is not None and detail["compensatingJournalId"] is None
+            assert [item["version"] for item in detail["evidenceVersions"]] == [2, 1]
+
+            other = build_world(factory, label="mismatch-foreign")
+            foreign = one.replace(world.environment_public_id, other.environment_public_id)
+            assert client.get(foreign).status_code == 404

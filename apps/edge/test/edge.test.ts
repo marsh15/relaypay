@@ -45,6 +45,19 @@ describe("RelayPay edge", () => {
     expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ traceparent, signature: expect.stringMatching(/^[0-9a-f]{64}$/) }); fetchMock.mockRestore();
   });
 
+  it("forwards v2 commands with a bounded origin wait", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200 }));
+    const headers = { ...replayHeaders, authorization: `Bearer rpk_test_abcdefgh.${"x".repeat(32)}`, "content-type": "application/json" };
+    const response = await worker.fetch(new Request(`https://edge.test/api/v2/payment_intents/pay_1/capture`, { method: "POST", body: "{}", headers }), environment());
+    expect(response.status).toBe(200); expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal); fetchMock.mockRestore();
+  });
+
+  it.each([{ EDGE_RATE_LIMIT: "sixty" }, { EDGE_REPLAY_SECONDS: "" }])("reports unusable admission limits %o", async (overrides) => {
+    const headers = { ...replayHeaders, authorization: `Bearer rpk_test_abcdefgh.${"x".repeat(32)}` };
+    const response = await worker.fetch(new Request("https://edge.test/api/v1/payment_intents", { headers }), environment(overrides));
+    expect(response.status).toBe(503); expect(await response.json()).toMatchObject({ error: { code: "EDGE_CONFIGURATION_INVALID" } });
+  });
+
   it("archives immutable digest-addressed webhook bytes and queues only a reference", async () => {
     const env = environment(); const body = '{"synthetic":true}';
     const response = await worker.fetch(new Request(`https://edge.test/api/inbound/v1/connectors/con_${"a".repeat(32)}/events`, { method: "POST", body, headers: { ...replayHeaders, "x-provider-event-id": "evt-1", "x-provider-timestamp": "1760000000", "x-provider-signature": `v1=${"b".repeat(64)}` } }), env);

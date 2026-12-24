@@ -3,6 +3,7 @@
 import hashlib
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from relaypay.ids import new_uuid
@@ -10,8 +11,10 @@ from relaypay.ledger.models import Journal, LedgerAccount, Posting
 from relaypay.merchant_balances.models import BalanceTransaction
 from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
 from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund
+from relaypay.proof.invariants import check_invariants
 from relaypay.proof.snapshot import capture_snapshot
 from relaypay.proof.snapshot_types import AckedOp, ProviderEffectSnap, SystemSnapshot
+from relaypay.provider_operations.finalizer import mark_operation_for_review
 from relaypay.provider_operations.models import (
     IdempotencyRecord,
     OperationHistory,
@@ -30,8 +33,10 @@ from tests.support.fake_provider import FakeProvider
 from tests.support.snapshots import fake_provider_effects
 from tests.support.world import (
     World,
+    authorize,
     balances,
     build_world,
+    create_payment,
     fund_available,
     make_beneficiary,
     paid_payment,
@@ -339,3 +344,49 @@ def _provider_rows(
         )
         for effect in effects
     ]
+
+
+def test_a_writer_that_waited_for_the_lock_does_not_look_out_of_order(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A begins first, B locks and commits first: the history must still read in commit order."""
+    world = build_world(factory, label="history-order")
+    public_id = authorize(factory, world, create_payment(factory, world))
+    with factory() as session, session.begin():
+        operation_id = session.scalar(
+            select(ProviderOperation.id).where(ProviderOperation.public_id == public_id)
+        )
+    assert operation_id is not None
+
+    def review(reason: str) -> None:
+        mark_operation_for_review(
+            factory,
+            operation_id=operation_id,
+            reason=reason,
+            evidence_attempt_id=None,
+            actor_type="RECOVERY_WORKER",
+            correlation_id="history-order",
+        )
+
+    real_get = Session.get
+    second_ran = False
+
+    def get(self: Session, *args: Any, **kwargs: Any) -> Any:
+        nonlocal second_ran
+        row = real_get(self, *args, **kwargs)
+        if not second_ran:
+            second_ran = True
+            review("SECOND_TO_BEGIN")
+        return row
+
+    monkeypatch.setattr(Session, "get", get)
+    review("FIRST_TO_BEGIN")
+    monkeypatch.undo()
+
+    assert second_ran
+    snapshot = capture_snapshot(factory, None, organisation_ids=[world.organisation_id])
+    assert [row.reason_code for row in snapshot.operation_history] == [
+        "SECOND_TO_BEGIN",
+        "FIRST_TO_BEGIN",
+    ]
+    assert check_invariants(snapshot, quiesced=False) == []

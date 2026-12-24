@@ -10,7 +10,7 @@ rows. Handling-time baselines and the analytics shape are versioned in code
 explainable.
 
 Tenant and environment dimensions are scope predicates on every query and never Prometheus labels.
-The six portfolio gauges (`relaypay_portfolio_completion_rate{kind=raw|approval_adjusted}`,
+The six portfolio gauges (`relaypay_portfolio_completion_rate{kind=raw}`,
 `..._recovery_rate`, `..._handling_time_reduction`, `..._model_cost_usd_micros`,
 `..._analyst_intervention_rate`, `..._invalid_action_rate`) are low-cardinality series refreshed
 explicitly; tenant identity lives in PostgreSQL where it can be joined, audited, and deleted.

@@ -3,11 +3,14 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from relaypay.config import Settings
+from relaypay.contracts import StrictRequest
 from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import APIKey, APIKeyVersion, Environment, Organisation
 from relaypay.identity.security import issue_api_key
 from relaypay.ids import new_public_id
+from relaypay.payments.service import MAX_PAYMENT_AMOUNT
 from sqlalchemy import select
 
 from apps.api.main import create_app
@@ -238,3 +241,46 @@ def test_merchant_api_key_cannot_call_administrative_retry_lookup(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "ADMIN_SESSION_REQUIRED"
+
+
+def test_unstorable_and_oversized_input_is_refused_not_a_server_error(
+    client: TestClient, merchant_keys: tuple[str, str]
+) -> None:
+    headers = _authorization(merchant_keys[0])
+    nul = client.post(
+        "/api/v1/customers", headers=headers, json={"merchant_customer_reference": "a\x00b"}
+    )
+    assert (nul.status_code, nul.json()["error"]["code"]) == (422, "VALIDATION_ERROR")
+    assert client.get("/api/v1/payment_intents/pay_%00", headers=headers).status_code == 404
+
+    customer = client.post(
+        "/api/v1/customers",
+        headers=headers,
+        json={"merchant_customer_reference": f"customer-{uuid.uuid4().hex}"},
+    ).json()["id"]
+
+    def create(amount: int) -> tuple[int, dict[str, object]]:
+        response = client.post(
+            "/api/v1/payment_intents",
+            headers={**headers, "Idempotency-Key": uuid.uuid4().hex},
+            json={"customer_id": customer, "merchant_reference": "large", "amount": amount},
+        )
+        return response.status_code, response.json()
+
+    assert create(MAX_PAYMENT_AMOUNT)[0] == 201
+    status, body = create(MAX_PAYMENT_AMOUNT + 1)
+    assert status == 422
+    assert body["error"]["code"] == "PAYMENT_AMOUNT_TOO_LARGE"  # type: ignore[index]
+
+
+def test_a_nul_in_a_sign_in_or_nested_value_is_a_validation_error(client: TestClient) -> None:
+    login = client.post(
+        "/api/session/login", json={"email": "a\x00b@example.test", "password": "long-enough"}
+    )
+    assert (login.status_code, login.json()["error"]["code"]) == (422, "VALIDATION_ERROR")
+
+    class Nested(StrictRequest):
+        evidence: dict[str, object]
+
+    with pytest.raises(ValidationError, match="NUL"):
+        Nested(evidence={"items": [{"note": "a\x00b"}]})

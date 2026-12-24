@@ -26,6 +26,7 @@ from relaypay.settlement_intelligence.models import (
     SettlementQuestion,
 )
 from relaypay.settlement_intelligence.provider import SettlementFakeProvider
+from relaypay.settlement_intelligence.queries import MAX_CITED_RECORDS
 from relaypay.settlement_intelligence.service import (
     PolicyWindow,
     answer_question,
@@ -408,8 +409,9 @@ def test_policies_forecasts_and_all_four_intents_end_to_end() -> None:
         assert replayed is False
         assert payload["intent"] == "UNSETTLED_PAYMENTS"
         numbers = _answer_numbers(payload)
-        assert numbers["unsettledCount"] == 2
-        assert numbers["unsettledTotal"] == 35_000
+        # The fully refunded capture has nothing left to settle.
+        assert numbers["unsettledCount"] == 1
+        assert numbers["unsettledTotal"] == 25_000
 
         # Intent 3: refund cash impact.
         payload = _ask(
@@ -511,7 +513,8 @@ def test_policies_forecasts_and_all_four_intents_end_to_end() -> None:
         citations = answer["citations"]
         assert isinstance(citations, list)
         record_ids = {str(item["recordId"]) for item in citations}
-        assert {early.public_id, late.public_id} <= record_ids
+        assert late.public_id in record_ids
+        assert early.public_id not in record_ids  # fully refunded
         with factory() as session, session.begin():
             for item in citations:
                 assert isinstance(item, dict)
@@ -1032,8 +1035,6 @@ def test_same_question_on_a_later_business_date_is_answered_afresh() -> None:
 
 
 def test_refund_cash_impact_sums_every_refund_past_the_citation_cap() -> None:
-    from relaypay.settlement_intelligence.queries import MAX_CITED_RECORDS
-
     engine = build_engine(DATABASE_URL, application_name="m13-refund-cap")
     factory = build_session_factory(engine)
     try:
@@ -1052,9 +1053,11 @@ def test_refund_cash_impact_sums_every_refund_past_the_citation_cap() -> None:
                 1_000,
                 now - timedelta(hours=2) + timedelta(seconds=index),
             )
-        numbers = _answer_numbers(
-            _ask(factory, organisation, environment, account, QUESTION_REFUND, "cap-1", now)[0]
-        )
+        payload = _ask(factory, organisation, environment, account, QUESTION_REFUND, "cap-1", now)[
+            0
+        ]
+        _assert_citations_were_capped(factory, payload)
+        numbers = _answer_numbers(payload)
         assert numbers["refundCount"] == count
         assert numbers["refundTotal"] == count * 1_000
         assert (
@@ -1063,5 +1066,42 @@ def test_refund_cash_impact_sums_every_refund_past_the_citation_cap() -> None:
             + numbers["createsReceivable"]
             == count * 1_000
         )
+    finally:
+        engine.dispose()
+
+
+def _assert_citations_were_capped(
+    factory: sessionmaker[Session], payload: dict[str, object]
+) -> None:
+    """The answer says records were left out, and its prompts fit the model token budget."""
+    answer = payload["answer"]
+    assert isinstance(answer, dict)
+    assert answer["citationsTruncated"] is True
+    assert MAX_CITED_RECORDS - 1 <= len(answer["citations"]) <= MAX_CITED_RECORDS
+    with factory() as session, session.begin():
+        run = session.scalars(
+            select(WorkflowRun)
+            .join(SettlementQuestion, SettlementQuestion.workflow_run_id == WorkflowRun.id)
+            .where(SettlementQuestion.public_id == payload["id"])
+        ).one()
+        assert run.status == "SUCCEEDED", run.tokens_used
+
+
+def test_answers_over_many_captures_stay_inside_the_token_budget() -> None:
+    engine = build_engine(DATABASE_URL, application_name="m13-capture-cap")
+    factory = build_session_factory(engine)
+    try:
+        organisation, environment, account = _organisation(factory, "M13 capture cap")
+        now = SCENARIO_ANCHOR
+        count = MAX_CITED_RECORDS + 5
+        for index in range(count):
+            _successful_capture(
+                factory, organisation, environment, 1_000, now - timedelta(hours=3, seconds=index)
+            )
+        for question in (QUESTION_UNSETTLED, QUESTION_ARRIVAL):
+            payload = _ask(factory, organisation, environment, account, question, question, now)[0]
+            _assert_citations_were_capped(factory, payload)
+            numbers = _answer_numbers(payload)
+            assert numbers.get("unsettledTotal", numbers.get("expectedSettlement")) == count * 1_000
     finally:
         engine.dispose()

@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from relaypay.config import Settings
 from relaypay.connectors.service import accept_inbound_webhook
 from sqlalchemy.orm import Session, sessionmaker
@@ -20,7 +21,9 @@ def build_inbound_router(
         signature: Annotated[str, Header(alias="X-Provider-Signature")],
     ) -> Response:
         body = await request.body()
-        _, replayed = accept_inbound_webhook(
+        # Off the event loop: admission waits on a database row lock.
+        _, replayed = await run_in_threadpool(
+            accept_inbound_webhook,
             session_factory,
             connector_public_id=connector_id,
             provider_event_id=event_id,

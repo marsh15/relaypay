@@ -202,15 +202,19 @@ def install_asgi_metrics(app: FastAPI, settings: Settings, *, service: str) -> N
     @app.middleware("http")
     async def observe(request: Request, call_next):  # type: ignore[no-untyped-def]
         started = time.monotonic()
-        response = await call_next(request)
-        metrics.observe_http(
-            service=service,
-            method=request.method,
-            route=http_route_label(request),
-            status_code=response.status_code,
-            duration_seconds=time.monotonic() - started,
-        )
-        return response
+        status_code = 500  # what the client gets when the handler raises
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            return response
+        finally:
+            metrics.observe_http(
+                service=service,
+                method=request.method,
+                route=http_route_label(request),
+                status_code=status_code,
+                duration_seconds=time.monotonic() - started,
+            )
 
     @app.get("/metrics", include_in_schema=False)
     def prometheus_metrics() -> Response:

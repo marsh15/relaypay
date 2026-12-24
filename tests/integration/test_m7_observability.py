@@ -10,6 +10,7 @@ from relaypay.observability import service as observability_service
 from relaypay.observability.models import RequestLog, UsageRollup
 from relaypay.observability.service import record_request
 from sqlalchemy import delete, func, select
+from starlette.requests import ClientDisconnect
 
 from apps.api.main import create_app
 
@@ -204,3 +205,31 @@ def test_retention_prune_runs_probabilistically(
             session.execute(delete(UsageRollup).where(UsageRollup.route == route))
     finally:
         engine.dispose()
+
+
+def test_an_unhandled_error_is_still_counted_and_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 0.0)
+    app = create_app(get_settings())
+
+    @app.get("/test-only/boom")
+    def boom() -> None:
+        raise RuntimeError("synthetic failure")
+
+    @app.get("/test-only/gone")
+    def gone() -> None:
+        raise ClientDisconnect
+
+    prefix = f"req_boom_{uuid.uuid4().hex}"
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for path in ("boom", "gone"):
+            client.get(f"/test-only/{path}", headers={"X-Request-ID": f"{prefix}_{path}"})
+        with app.state.session_factory() as session, session.begin():
+            rows = session.scalars(
+                select(RequestLog).where(RequestLog.request_id.startswith(prefix))
+            ).all()
+            # An abandoned upload is not a server error.
+            assert {(row.route, row.status_code) for row in rows} == {
+                ("/test-only/boom", 500),
+                ("/test-only/gone", 499),
+            }
+            session.execute(delete(RequestLog).where(RequestLog.request_id.startswith(prefix)))

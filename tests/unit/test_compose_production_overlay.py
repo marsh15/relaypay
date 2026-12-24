@@ -1,6 +1,7 @@
 import ipaddress
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from relaypay.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OBSERVABILITY_SERVICES = {"otel-collector", "prometheus", "grafana"}
@@ -140,3 +142,18 @@ def test_dynamic_ingress_addresses_cannot_take_caddys_address() -> None:
     # Docker does not reserve static addresses, so the API, console, or receiver could
     # otherwise be assigned Caddy's address first and stop Caddy from starting.
     assert caddy_ip not in ipaddress.ip_network(pool["ip_range"])
+
+
+@pytest.mark.parametrize("service", ["migrate", "api", "poller", "receiver", "provider"])
+def test_edited_production_example_starts_every_python_service(service: str) -> None:
+    """Every setting production validation demands must reach the container's environment."""
+    environment = _render_production_config()["services"][service]["environment"]
+    values = {
+        key: secrets.token_urlsafe(32) if str(value).startswith("GENERATE_") else value
+        for key, value in environment.items()
+        if key in Settings.model_fields and value not in (None, "")
+    }
+    for name in ("RELAYPAY", "PROVIDER", "RECEIVER"):
+        values.setdefault(f"{name}_DATABASE_URL", "postgresql+psycopg://app:pw@db:5432/app")
+
+    assert Settings(_env_file=None, **values).APP_ENV == "production"  # type: ignore[arg-type]

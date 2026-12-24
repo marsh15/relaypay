@@ -113,6 +113,11 @@ def business_date_of(window: PolicyWindow, moment: datetime) -> date:
     return local.date() + timedelta(days=1)
 
 
+def local_date_of(window: PolicyWindow, moment: datetime) -> date:
+    """The operator's calendar date in the policy timezone, which "today" means in a question."""
+    return moment.astimezone(resolve_zone(window)).date()
+
+
 def next_business_date(window: PolicyWindow, value: date) -> date:
     """The next settlement business date strictly after ``value``."""
     current = value + timedelta(days=1)

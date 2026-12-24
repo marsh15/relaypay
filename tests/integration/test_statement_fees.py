@@ -23,8 +23,11 @@ from relaypay.mock_provider.service import (
     configure_fee_terms,
     export_statement,
 )
+from relaypay.reconciliation.models import MismatchEvidenceVersion, ReconciliationMismatch
 from relaypay.reconciliation.schedule import json_statement_to_csv
+from relaypay.reconciliation.service import import_statement, refresh_mismatch_evidence
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.provider.main import create_app
@@ -287,3 +290,91 @@ def test_partial_fee_terms_are_rejected(provider: sessionmaker[Session]) -> None
             provider, account_public_id="acct_none", mdr_bps=100, fixed_paise=None, gst_bps=None
         )
     assert raised.value.code == "INVALID_FEE_TERMS"
+
+
+def test_a_fee_bearing_export_imports_as_json_and_compares_fees(
+    factory: sessionmaker[Session], provider: sessionmaker[Session]
+) -> None:
+    world, captures = _world_with_scheduled_captures(factory, "fees-json")
+    account = _provider_account(provider, captures)
+    configure_fee_terms(
+        provider, account_public_id=account, mdr_bps=MDR_BPS + 50, fixed_paise=0, gst_bps=GST_BPS
+    )
+    now = datetime.now(UTC)
+    period = dict(period_start=now - timedelta(hours=1), period_end=now + timedelta(hours=1))
+    exported = export_statement(
+        provider, account_public_id=account, source_reference="json-import", **period
+    )
+    with factory() as session, session.begin():
+        imported = import_statement(
+            session,
+            principal=world.admin_principal,
+            environment_public_id=world.environment_public_id,
+            provider="PAYMENT_PROVIDER",
+            source_reference=f"json-{uuid.uuid4().hex}",
+            source_format="JSON",
+            raw_bytes=exported.body,
+            **period,
+        )
+        session.expunge_all()
+    _run(factory, imported.reconciliation_run)
+    _, streamed, _ = _import_v2(factory, world, json_statement_to_csv(exported.body), when=now)
+    _run(factory, streamed)
+
+    inline = _outcome(factory, imported.reconciliation_run)
+    assert {"FEE_MISMATCH", "TAX_MISMATCH"} <= set(inline.types.values())
+    # The two routes agree on the whole outcome, evidence included.
+    assert inline == _outcome(factory, streamed)
+
+
+def test_refreshed_evidence_keeps_the_fee_and_tax_values(
+    factory: sessionmaker[Session], provider: sessionmaker[Session]
+) -> None:
+    world, captures = _world_with_scheduled_captures(factory, "fees-refresh")
+    account = _provider_account(provider, captures)
+    configure_fee_terms(
+        provider, account_public_id=account, mdr_bps=MDR_BPS + 50, fixed_paise=0, gst_bps=GST_BPS
+    )
+    assert "TAX_MISMATCH" in _reconcile(factory, provider, world, account)
+
+    with factory() as session, session.begin():
+        for mismatch in session.scalars(
+            select(ReconciliationMismatch).where(
+                ReconciliationMismatch.environment_id == world.environment_id,
+                ReconciliationMismatch.mismatch_type.in_(["FEE_MISMATCH", "TAX_MISMATCH"]),
+            )
+        ).all():
+            original = session.scalar(
+                select(MismatchEvidenceVersion.evidence).where(
+                    MismatchEvidenceVersion.reconciliation_mismatch_id == mismatch.id
+                )
+            )
+            refreshed = refresh_mismatch_evidence(
+                session,
+                principal=world.admin_principal,
+                environment_public_id=world.environment_public_id,
+                mismatch_public_id=mismatch.public_id,
+            )
+            assert original is not None
+            assert refreshed.evidence["statementItem"]["feeAmount"] == 2_500  # type: ignore[index]
+            assert refreshed.evidence["internal"]["gstAmount"] == 360  # type: ignore[index]
+            assert refreshed.evidence == {**original, "reason": refreshed.evidence["reason"]}
+
+
+def test_the_database_refuses_partial_fee_terms(provider: sessionmaker[Session]) -> None:
+    for terms in ((100, None, None), (None, 5, None), (100, 5, None), (None, None, 1800)):
+        with (
+            pytest.raises(IntegrityError, match="provider_accounts_fee_terms_check"),
+            provider() as session,
+            session.begin(),
+        ):
+            session.add(
+                ProviderAccount(
+                    public_id=f"acct_partial_{uuid.uuid4().hex}",
+                    name="Partial terms",
+                    signing_secret_digest=b"unused",
+                    fee_mdr_bps=terms[0],
+                    fee_fixed_paise=terms[1],
+                    fee_gst_bps=terms[2],
+                )
+            )

@@ -1,8 +1,17 @@
 import type { Evidence } from "@/lib/evidence-types";
+import { needsRole } from "@/lib/permissions";
 import { ReplayDeliveryButton } from "./replay-delivery-button";
 import { EvidenceSection, StateBadge } from "./shared";
 
-export function DeliverySection({ evidence, csrfToken }: { evidence: Evidence; csrfToken: string }) {
+export function DeliverySection({
+  evidence,
+  csrfToken,
+  canAdminister,
+}: {
+  evidence: Evidence;
+  csrfToken: string;
+  canAdminister: boolean;
+}) {
   return (
     <EvidenceSection
       id="delivery"
@@ -35,6 +44,9 @@ export function DeliverySection({ evidence, csrfToken }: { evidence: Evidence; c
           );
         })}
       </div>
+      {!canAdminister && evidence.deliveries.length > 0 ? (
+        <p className="supporting-copy">Replaying a delivery {needsRole.administer}</p>
+      ) : null}
       <div className="delivery-list">
         {evidence.deliveries.map((delivery) => {
           const attempts = evidence.deliveryAttempts.filter(
@@ -62,11 +74,13 @@ export function DeliverySection({ evidence, csrfToken }: { evidence: Evidence; c
               ) : (
                 <p>Delivery row pending materialization or first attempt.</p>
               )}
-              <ReplayDeliveryButton
-                deliveryId={delivery.id}
-                status={delivery.status}
-                csrfToken={csrfToken}
-              />
+              {canAdminister ? (
+                <ReplayDeliveryButton
+                  deliveryId={delivery.id}
+                  status={delivery.status}
+                  csrfToken={csrfToken}
+                />
+              ) : null}
             </article>
           );
         })}

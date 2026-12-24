@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -46,7 +47,9 @@ class MerchantAccount(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
+    status: Mapped[Literal["ACTIVE", "DISABLED"]] = mapped_column(
+        String(16), nullable=False, default="ACTIVE"
+    )
     # Compare-and-swap token for the optimistic payout reservation strategy.
     balance_version: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0, server_default=text("0")
@@ -66,7 +69,7 @@ class SettlementRun(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ),
         UniqueConstraint("organisation_id", "environment_id", "id"),
         UniqueConstraint("organisation_id", "environment_id", "idempotency_key_digest"),
-        CheckConstraint("status IN ('PROCESSING', 'COMPLETED', 'FAILED')"),
+        CheckConstraint("status IN ('PROCESSING', 'COMPLETED')"),
         CheckConstraint("settled_amount >= 0"),
         CheckConstraint("octet_length(idempotency_key_digest) = 32"),
         CheckConstraint("octet_length(fingerprint_sha256) = 32"),
@@ -84,7 +87,9 @@ class SettlementRun(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     merchant_account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     idempotency_key_digest: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     fingerprint_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PROCESSING")
+    status: Mapped[Literal["PROCESSING", "COMPLETED"]] = mapped_column(
+        String(16), nullable=False, default="PROCESSING"
+    )
     settled_amount: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     response_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
     response_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)

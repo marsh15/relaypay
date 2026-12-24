@@ -297,15 +297,18 @@ def post_capture_journal(
         reference_id=capture_id,
         entries=entries,
     )
-    add_balance_transaction(
-        session,
-        organisation_id=organisation_id,
-        environment_id=resolved_environment_id,
-        merchant_account_id=merchant_account_id,
-        journal_id=result.journal_id,
-        transaction_type="CAPTURE",
-        pending_delta=net,
-    )
+    # Fee and GST can take the whole capture. The merchant's balances then do not move, and a
+    # balance transaction must move at least one of them.
+    if net:
+        add_balance_transaction(
+            session,
+            organisation_id=organisation_id,
+            environment_id=resolved_environment_id,
+            merchant_account_id=merchant_account_id,
+            journal_id=result.journal_id,
+            transaction_type="CAPTURE",
+            pending_delta=net,
+        )
     return result
 
 

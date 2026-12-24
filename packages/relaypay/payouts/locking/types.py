@@ -48,7 +48,8 @@ class PayoutReserver(Protocol):
     Contract:
     - ``amount <= payout_eligible`` -> RESERVED with a new payout id; never overdraw: the sum
       of reservations never exceeds the available balance, however many callers race.
-    - ``amount > payout_eligible`` -> INSUFFICIENT, no payout row, no reservation.
+    - ``amount > payout_eligible`` -> INSUFFICIENT, no payout row, no reservation. The constraint
+      guard compares with the available balance only, so it ignores a merchant receivable.
     - Same idempotency key again -> REPLAYED with the original payout id, no second reservation.
     - Any other failure propagates as an exception; it is never reported as INSUFFICIENT.
     """
