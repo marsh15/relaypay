@@ -61,7 +61,7 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 | `PROVIDER_SIGNING_SECRET` | required, 16+ chars | yes | Verifies provider response signatures |
 | `PROVIDER_CONTROL_SECRET` | required, 16+ chars | yes | Authorizes provider `/control/*` calls |
 | `PROVIDER_WEBHOOK_SECRET` | default `dev-provider-webhook-secret-change-me`, 16+ chars | yes | Signs the provider simulator's pushed webhooks and verifies inbound PSP webhooks. Separate from `PROVIDER_SIGNING_SECRET`. Production rejects the development default |
-| `AUTO_STATEMENT_IMPORT_ENABLED` | `false` | no | Streams the previous UTC day's provider effects and imports them by known owner, including effects whose RelayPay operations predate the statement. Rows without a single known owner are excluded. Locally active environments still get a run when a provider transaction is missing |
+| `AUTO_STATEMENT_IMPORT_ENABLED` | `false` | no | Streams a recent UTC day's provider effects and imports them by known owner, one day per hourly run. It imports the previous day, and first catches up any of the last 7 days that an environment with activity missed. Turning it on therefore backfills up to 7 days. Effects whose RelayPay operations predate the statement are included. Rows without a single known owner are excluded. Locally active environments still get a run when a provider transaction is missing |
 | `API_RATE_LIMIT_ENABLED` | `true` | no | Per-API-key GCRA limiter on `/api/v1` and `/api/v2`. Fails open if PostgreSQL errors |
 | `API_RATE_LIMIT_RPS`, `API_RATE_LIMIT_BURST` | `100`, `200` (each at least 1) | no | Sustained rate and burst for a key with no limits of its own. `api_keys.rate_limit_rps` and `rate_limit_burst` override them per key |
 | `PSP_WEBHOOK_REPLAY_SECONDS` | `300`, minimum 30 | no | Replay window for inbound PSP webhooks (`/api/inbound/v1/psp/{provider}`) |
@@ -80,7 +80,7 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 | `PROVIDER_PENDING_DEADLINE_SECONDS` | `900`, at least 1 | no | How long an authorization the provider reports as waiting for the customer (UPI collect, `nextAction`) may stay pending before the operation goes to review as `PENDING_DEADLINE_EXCEEDED`. Its pending lookups do not count toward the five-lookup review limit meanwhile |
 | `PROVIDER_NOT_FOUND_GRACE_SECONDS` | `600` | no | Seconds after a recorded send before a signed provider or bank "not found" fails the operation ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)) |
 | `AUTH_HOLD_SECONDS` | `604800` | no | How long a succeeded authorization holds funds before an uncaptured payment expires (minimum 60) |
-| `REDPANDA_BROKERS` | `localhost:19092` | no | Outbox publish target (`redpanda:9092` in Compose) |
+| `REDPANDA_BROKERS` | `127.0.0.1:19092` | no | Outbox publish target (`redpanda:9092` in Compose). Not `localhost`: where that resolves to IPv6 first, the Kafka client fails because Compose publishes the port on IPv4 only |
 
 ### Observability and edge
 
@@ -90,8 +90,8 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector:4318` | OTLP/HTTP endpoint |
 | `PROMETHEUS_WORKER_PORT` | `9100` | Poller metrics port (1024 to 65535) |
 | `REQUEST_LOG_RETENTION` | `10000` | Approximate cap on raw request-log rows (100 to 1,000,000), enforced by probabilistic pruning |
-| `EDGE_ORIGIN_SIGNATURE_REQUIRED` | `false` | Require the edge HMAC on `/api/v1*` and `/api/inbound/v1*` |
-| `EDGE_ORIGIN_SIGNING_SECRET` | dev default | Secret shared with the Worker's `ORIGIN_SIGNING_SECRET`; rejected at start-up while enforcement is on and the value is still the default |
+| `EDGE_ORIGIN_SIGNATURE_REQUIRED` | `false` | Require the edge HMAC on `/api/v1*`, `/api/v2*` and `/api/inbound/v1*` |
+| `EDGE_ORIGIN_SIGNING_SECRET` | dev default | Secret shared with the Worker's `ORIGIN_SIGNING_SECRET`; used only while enforcement is on. Start-up then rejects the default, and in production any placeholder or a value under 16 characters |
 | `EDGE_ORIGIN_REPLAY_SECONDS` | `300` | Timestamp window, 30 to 900 |
 
 ## Production validation
@@ -101,7 +101,7 @@ encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
 `IDEMPOTENCY_KEY_PEPPER`, `WEBHOOK_SECRET_ENCRYPTION_KEY`, `PROVIDER_SIGNING_SECRET`,
 `PROVIDER_CONTROL_SECRET`, `PROVIDER_WEBHOOK_SECRET`, `BANK_SIGNING_SECRET`, `BANK_CONTROL_SECRET`,
 `COMMERCE_CONTROL_SECRET`, `CONNECTOR_CREDENTIAL_ENCRYPTION_KEY`, `DISPUTE_PACKAGE_SIGNING_SECRET`,
-`RECEIVER_WEBHOOK_SECRET`, `EDGE_ORIGIN_SIGNING_SECRET`) still starts with `dev-`, `dev_` or the
+`RECEIVER_WEBHOOK_SECRET`, and `EDGE_ORIGIN_SIGNING_SECRET` when edge signatures are enforced) still starts with `dev-`, `dev_` or the
 `GENERATE_` placeholder from `.env.production.example`, or is shorter than 16 characters.
 `compose.production.yaml` also requires every secret with `${VAR:?}`.
 
@@ -110,7 +110,7 @@ encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
 | Variable | Used by | Notes |
 | --- | --- | --- |
 | `API_HOST_PORT`, `CONSOLE_HOST_PORT` | `compose.yaml` | Host ports for the API (default 8000) and console (default 3000) |
-| `POSTGRES_PASSWORD` and `*_DB_PASSWORD` | Compose, `infra/postgres/init` | Passwords for the superuser and the migrator and app roles (`RELAYPAY_`, `PROVIDER_`, `BANK_`, `COMMERCE_`, plus `RECEIVER_APP_`). `.env.example` omits the two bank ones; Compose defaults them |
+| `POSTGRES_PASSWORD` and `*_DB_PASSWORD` | Compose, `infra/postgres/init` | Passwords for the superuser and the migrator and app roles (`RELAYPAY_`, `PROVIDER_`, `BANK_`, `COMMERCE_`, plus `RECEIVER_APP_`) |
 | `CADDY_DOMAIN`, `CADDY_ACME_EMAIL` | Caddy | Required by the production overlay |
 | `CADDY_PROXY_SUBNET`, `CADDY_PROXY_IP`, `CADDY_PROXY_IP_RANGE` | Production Compose | Ingress subnet, Caddy address, and the range for other services' dynamic addresses, default `172.29.241.0/24`, `172.29.241.2`, and `172.29.241.128/25`. Keep the Caddy address outside the range. Uvicorn accepts forwarded client addresses only from the configured Caddy address |
 | `INTERNAL_API_BASE_URL` | Console | Where server components and the `/backend/*` proxy reach the API (default `http://localhost:8000`; Compose sets `http://api:8000`) |
@@ -121,15 +121,21 @@ encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | `scripts/compare_live_providers.py` | Release-only comparison; inert without keys; never run in CI |
 | `PLAYWRIGHT_BASE_URL`, `PLAYWRIGHT_CHANNEL`, `CI` | Console e2e | |
 | `ORIGIN_SIGNING_SECRET` | Edge Worker | Set in `apps/edge/.dev.vars` locally; see [cloudflare-edge](operations/cloudflare-edge.md) |
+| `RELAYPAY_CRASH_POINTS`, `RELAYPAY_CRASH_SEED`, `RELAYPAY_CRASH_MODE` | `relaypay.proof.crashpoints`, `compose.chaos.yaml` | Crash injection for chaos runs; inert when `APP_ENV=production` |
+| `HYPOTHESIS_PROFILE` | `tests/conftest.py` | Hypothesis profile; default `ci` |
+| `PAYOUT_RACE_N` | `tests/integration/test_payout_500_way.py` | Overrides the size of the payout race; an even number of at least 2 |
+| `RAZORPAY_TEST_KEY_ID`, `RAZORPAY_TEST_KEY_SECRET`, `CASHFREE_TEST_CLIENT_ID`, `CASHFREE_TEST_CLIENT_SECRET`, `CASHFREE_TEST_ORDER_ID` | `scripts/live_psp_smoke.py` | Optional read-only sandbox checks; skipped without them and in CI |
+| `RELAYPAY_SCALE_TRACE` | `scripts/reconcile_scale_proof.py` | Set to trace the SQL statements of the reconciliation scale proof |
+| `LOAD_BASE_URL` | `compose.load.yaml`, `loadtest/k6` | API origin the load test calls; default `http://api:8000` |
 
 ## Gaps to know about
 
 - Compose does not forward `LOG_LEVEL`, `SESSION_COOKIE_NAME`, `INBOUND_WEBHOOK_REPLAY_SECONDS`,
   `PSP_WEBHOOK_REPLAY_SECONDS`, `PROVIDER_WEBHOOK_PUSH_SECONDS`, `API_RATE_LIMIT_*`, `REQUEST_LOG_RETENTION`,
-  `PROMETHEUS_WORKER_PORT`, or any `EDGE_*` variable to containers. They take effect only for
+  `PROMETHEUS_WORKER_PORT`, `AUTH_HOLD_SECONDS`, `PROVIDER_NOT_FOUND_GRACE_SECONDS`,
+  `PROVIDER_PENDING_DEADLINE_SECONDS`, or any `EDGE_*` variable to containers. They take effect only for
   processes you run on the host.
 - `INBOUND_WEBHOOK_REPLAY_SECONDS` is absent from both example files.
 - `.env.production.example` includes `APP_ENV`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
   `PROMETHEUS_WORKER_PORT`, and `REQUEST_LOG_RETENTION`, none of which changes container behavior
   (the overlay fixes `APP_ENV`, and the others are not forwarded). `OBSERVABILITY_ENABLED` does.
-- `NEXT_PUBLIC_API_BASE_URL` appears in `.env.example` but nothing reads it.

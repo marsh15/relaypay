@@ -164,7 +164,7 @@ addresses, export the matching Alembic migration URLs before `make migrate`.
 | `make console-check`, `make console-e2e` | Console lint, types, build and audit, plus Playwright and axe journeys against the running stack. |
 | `make edge-check`, `make compose-check`, `make dependency-audit` | Worker tests and dry build, Compose validation, and committed dependency audits. |
 | `make reconcile-check`, `make reconcile-proof` | Offline reconciliation tests and its two-million-order memory proof. |
-| `make check` | Combined local checks. Run the console journeys and chaos sweep separately. |
+| `make check` | Combined local checks. Run `make core-spec`, the console journeys and the chaos sweep separately. |
 | `make chaos`, `make chaos-full` | Standard failure-injection sweep and the isolated process-restart sweep. See the [resilience proofs guide](docs/operations/resilience-proofs.md) before running the full sweep. |
 
 The [CI workflow](.github/workflows/ci.yml) runs migration upgrade proofs, release checks,

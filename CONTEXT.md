@@ -151,7 +151,8 @@ The durable execution record for one activated Workflow Definition and trigger e
 _Avoid_: background task, agent session
 
 **Workflow Step**:
-One leased, retryable unit of a Workflow Run whose state is authoritative in PostgreSQL.
+A recorded step of a Workflow Run, authoritative in PostgreSQL. No product path leases or retries
+it.
 _Avoid_: Network request, queue message
 
 **Artifact**:
@@ -159,7 +160,7 @@ Bounded immutable synthetic bytes or canonical JSON produced or selected by a Wo
 _Avoid_: Model response, mutable document
 
 **Dead Letter**:
-Immutable evidence that event publication, consumption, or a Workflow Step exhausted its policy.
+An inbound event, PSP event, or webhook delivery that exhausted its processing policy.
 _Avoid_: Error log, failed queue item
 
 ## Dispute response

@@ -5,6 +5,7 @@
 | Document | Contents |
 | --- | --- |
 | [architecture.md](architecture.md) | Components, ports, poller schedule, the lost-response flow, data ownership, concurrency rules, outbox and model boundaries |
+| [engineering-walkthrough.md](engineering-walkthrough.md) | A guided read of the code: the main path, where the rules live, and how to change it safely |
 | [diagrams/](diagrams/) | `architecture.svg` (rendered) and `architecture.excalidraw` (editable source) |
 | [database.md](database.md) | Databases and roles, migration chains, tables by domain, ledger, constraints, immutability, seed and reset |
 | [api/reference.md](api/reference.md) | Routes, authentication, idempotency, pagination, webhooks, simulator endpoints |
@@ -18,7 +19,7 @@
 | [operations/cloudflare-edge.md](operations/cloudflare-edge.md) | The optional Cloudflare Worker (source and local proof only) |
 | [../packages/relaypay_reconcile/README.md](../packages/relaypay_reconcile/README.md) | Standalone, offline settlement/order reconciliation, formats and exact exception definitions |
 | [../loadtest/README.md](../loadtest/README.md) | Reproducible synthetic HTTP workloads, machine context and measurement limits |
-| [rca/](rca/README.md) | Root-cause analyses for the defects the v2.0 proof harness found (F1 to F4) |
+| [rca/](rca/README.md) | Six root-cause analyses for defects the v2.0 proof harness and scale measurements found |
 | [threat-model.md](threat-model.md) | Trust boundaries, controls, and residual risk |
 | [limitations.md](limitations.md) | Sandbox scope, deployment assumptions, and verification boundaries |
 | [adr/](adr/README.md) | Architecture decision records (ADR-001 to ADR-014) |

@@ -30,7 +30,7 @@ happened, and is the money right?" for any record without leaving the console.
 ## Positioning
 
 Evidence-first: every state the console shows is backed by immutable, cited records (provider
-attempts, PSP inbox events, balanced journals, statement items, mismatch evidence versions).
+attempts, balanced journals, statement items, mismatch evidence versions).
 The console distinguishes provider facts, internal financial facts and operator annotations, and
 never presents an annotation as financial truth.
 
@@ -38,8 +38,8 @@ never presents an annotation as financial truth.
 
 Routes: Scenario Lab (lost-response proof), Payments and payment evidence, Ledger journals,
 Operations workspace (merchant accounts, settlements, beneficiaries, payouts, connectors,
-webhooks, dead letters, reconciliation, API keys, audit logs, usage, metrics), Reconcile (offline
-seller CSV), Recovery cases, Merchant risk reviews, Settlement questions and forecasts,
+webhooks, dead letters, reconciliation, API keys, audit logs, metrics), Reconcile (offline
+seller CSV), Mismatches (acknowledge, resolve and re-record evidence), Recovery cases, Merchant risk reviews, Settlement questions and forecasts,
 Disputes (maker-checker), Agent runs. Records are scoped by organisation and environment
 (TEST and LIVE_LIKE). Session login with CSRF; a Next.js backend proxy to the FastAPI API.
 
@@ -48,7 +48,7 @@ Disputes (maker-checker), Agent runs. Records are scoped by organisation and env
 - Domain terms in CONTEXT.md are binding (Statement Import, Mismatch, Acknowledgement,
   Resolution, Pending/Available Payable, Settlement Run, and so on).
 - Synthetic data only; the UI must keep saying so without shouting.
-- Amounts are INR minor units; identifiers are public prefixed IDs (pi_, jrn_, rsk_ ...).
+- Amounts are INR minor units; identifiers are public prefixed IDs (pay_, jrn_, rsk_ ...).
 - Strict CSP: self-hosted fonts and assets only, no external hosts.
 - Existing Playwright and axe journeys define functional contracts (labels, roles, flows).
 

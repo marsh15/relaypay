@@ -13,3 +13,6 @@ rows, workers claim them with expiring tokens, and every attempt signs timestamp
 There is no state/event split-brain and endpoint edits cannot rewrite history. Delivery is
 at-least-once, so the bundled receiver deduplicates event ID plus digest. Redis loss affects latency,
 not durable progress.
+
+**Amended 2026-12-23.** There is no Redis in this checkout; delivery rows and their leases are in
+PostgreSQL.

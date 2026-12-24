@@ -39,14 +39,15 @@ Thresholds (`<1%` HTTP errors, `>99%` journey success, command p95 `<2s`) are lo
 regression tripwires, not service guarantees. k6's `handleSummary` persists results even
 when these thresholds fail. See the [official summary documentation](https://grafana.com/docs/k6/latest/results-output/end-of-test/custom-summary/).
 
-`--limiter on|off` is a **label only** for the planned rate limiter. No API rate limiter is
-implemented by this kit; both labels currently run identical server behavior. Do not publish
-an on/off performance comparison as if traffic were actually limited.
+`--limiter on|off` is a **label only**; both labels run identical server behavior. The API's per-key
+rate limiter is always on in the Compose stack (100 requests per second, burst 200, for the load
+key), so a run that exceeds it receives `429`. Do not publish an on/off performance comparison.
 
 This kit measures HTTP behavior. It does not measure duplicate financial effects, recovery
 latency, lock contention, queue lag or container resource consumption. Those require the
 proof suite and separate operational measurements. Do not equate a successful k6 run with
-validated financial invariants; the maintainer's invariant checker is still pending.
+validated financial invariants; the invariant checker
+(`packages/relaypay/proof/invariants.py`) runs in the chaos sweep, not here.
 
 Run the offline workload guard tests with:
 

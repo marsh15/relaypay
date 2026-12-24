@@ -2,7 +2,7 @@
 
 The API is a FastAPI application (`apps/api`, port 8000). The current OpenAPI document is
 [`contracts/openapi/v2.0.0.json`](../../contracts/openapi/v2.0.0.json) (`info.version` `2.0.0`).
-It describes 84 operations on 75 paths and is checked against the code by `make api-contract`.
+It describes 87 operations on 78 paths and is checked against the code by `make api-contract`.
 `/api/v1` is frozen: every v1 operation must stay byte-identical to the
 [`api-v1-v0.6.0.json`](../../contracts/openapi/api-v1-v0.6.0.json) baseline.
 [`v0.9.0.json`](../../contracts/openapi/v0.9.0.json) is the v1.0.x document, kept for history. `/metrics` is deliberately excluded from it. This page
@@ -35,7 +35,8 @@ organisations must pass `organisationId` (otherwise `409 ORGANISATION_CONTEXT_RE
 cookie is HttpOnly, `SameSite=Lax`, path `/`, eight hours, and `Secure` when
 `APP_ENV=production`. The login response and `GET /api/session/me` return a `csrfToken`, an HMAC of
 the session id, to send as `X-CSRF-Token`. Login is limited to 10 requests per 60 seconds per
-client address (first `X-Forwarded-For` entry when present), per API process.
+client address, per API process. The address is `request.client.host`; Uvicorn takes it from
+`X-Forwarded-For` only when the request comes from a trusted proxy (`FORWARDED_ALLOW_IPS`).
 
 **Roles and scopes** (membership role to scopes):
 
@@ -43,11 +44,17 @@ client address (first `X-Forwarded-For` entry when present), per API process.
 | --- | --- |
 | `ORGANISATION_ADMIN` | `admin`, `members:write`, `keys:write`, `operations:write` |
 | `DEVELOPER`, `VIEWER` | `technical:read`, `financial:read` |
-| `OPERATIONS_ANALYST` | the two above plus `workflows:write` |
-| `APPROVER` | the above plus `approvals:write` |
+| `OPERATIONS_ANALYST` | `technical:read`, `financial:read`, `workflows:write` |
+| `APPROVER` | `technical:read`, `financial:read`, `approvals:write` |
 
 `PLATFORM_ADMIN` (a user attribute, not a membership role) is required only to create
-organisations. Cross-tenant and cross-environment identifiers return `404 RESOURCE_NOT_FOUND`.
+organisations. Cross-tenant and cross-environment identifiers return `404 RESOURCE_NOT_FOUND`. The
+session-only evidence route is the exception: it finds a payment in any of the organisation's
+environments and names that environment.
+
+Since December 2026 the evidence `status` is the payment's own, so a voided, expired, failed or
+partially refunded payment reads `CANCELLED`, `EXPIRED`, `FAILED` or `PARTIALLY_REFUNDED`. Before, it
+read `CAPTURED`, `AUTHORIZED` or `CREATED`. A posting's `journalId` is the journal's public `jrn_` id.
 
 ## Idempotency
 
@@ -104,9 +111,9 @@ Operation status is one of `PROCESSING`, `SUCCEEDED`, `FAILED`, `REQUIRES_REVIEW
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
 | `POST /api/session/login` | none (rate limited) | Create a session |
-| `GET /api/session/me` | session | Session identity, memberships, `csrfToken` (read-only) |
+| `GET /api/session/me` | session | The session's user, organisation, organisation role and `csrfToken` (read-only) |
 | `POST /api/session/logout` | session + CSRF | Revoke the session |
-| `GET /api/v1/payment_intents/{id}/evidence` | session | Redacted evidence bundle: resources, idempotency records, provider operations and attempts, operation history, ledger, events, recipients, deliveries and delivery attempts. Capped at 100 rows per collection |
+| `GET /api/v1/payment_intents/{id}/evidence` | session | Redacted evidence bundle: the payment's environment and status, its resources (including a void), idempotency records, provider operations and attempts, operation history, ledger, events, recipients, deliveries and delivery attempts. Capped at 100 rows per collection, except that a listed journal's postings are always complete |
 | `POST /api/v1/operations/{id}/retry_lookup` | session + CSRF + org admin | One more status lookup for an operation in `REQUIRES_REVIEW`; never resends the mutation |
 | `GET /api/v1/webhook_deliveries/{id}` | session | Delivery with its event, endpoint version, and up to 100 attempts |
 | `POST /api/v1/webhook_deliveries/{id}/replay` | session + CSRF + org admin | New delivery from a `DELIVERED` or `DEAD_LETTER` one |
@@ -120,22 +127,23 @@ layer (see `apps/api/routes/admin.py`); the table lists the permission where the
 
 | Area | Routes under `{E}` unless noted | Notes |
 | --- | --- | --- |
-| Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN`; it can attach only a user with no organisation yet (a user who belongs to another organisation answers 404 like an unknown email; a platform admin can attach them) |
-| API keys | `POST /api-keys`, `POST /api-keys/{id}/rotate`, `/versions/{n}/activate`, `/revoke`, `PATCH /api-keys/{id}/scopes` | `ORGANISATION_ADMIN`; audited |
+| Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN`; it can attach only a user with no organisation yet (a user who belongs to another organisation answers 404 like an unknown email; a platform admin can attach them). `409 LAST_ORGANISATION_ADMIN` when no active administrator would remain |
+| API keys | `POST /api-keys`, `POST /api-keys/{id}/rotate`, `/versions/{n}/activate`, `/revoke`, `PATCH /api-keys/{id}/scopes` | `ORGANISATION_ADMIN`; audited. Scopes are `customers:write`, `payments:read` and `payments:write`; anything else is `422` |
 | Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources |
 | Payment investigation | `GET /operations/payments?status=captured` | Optional persisted status filter; cursor binds to the filter; links to payment evidence in the console |
 | Ledger investigation | `GET /operations/journals`, `GET /journals/{id}` | Journal list and read-only postings detail with `debitTotal`, `creditTotal`, and `balanced` |
 | Fee schedules | `GET /operations/fee-schedules` | Read-only fee schedule versions per merchant account (`version`, `effectiveFrom`, `mdrBps`, `fixedPaise`, `gstBps`, bounds, `refundFeePolicy`); the current terms are the highest version whose `effectiveFrom` has passed |
-| Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key` |
+| Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key`. Balance transactions are listed newest first, at most 500 |
 | Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts` | Create and retry take an `Idempotency-Key` |
-| Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `file`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-mismatches`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | The multipart statement file is capped at 1 MiB and 10,000 items; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
-| Connectors | `POST /connector-versions`, `.../{id}/verify`, `.../{id}/activate` | Verify and activate return `204` |
-| Disputes | `GET /disputes`, `GET /disputes/{id}`, `POST .../agent-drafts`, `.../drafts`, `.../packages`, `GET /dispute-packages/{id}/download`, `POST .../submit` | Submit needs `workflows:write` and a session user |
+| Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-mismatches[/{id}]`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
+| Connectors | `POST /connector-versions`, `.../{id}/verify`, `.../{id}/activate` | Verify and activate return `204`. Verify names the connector's own `kind` and checks that service's health; an unreachable service is recorded as a failed check and answers `409` |
+| Disputes | `GET /disputes`, `GET /disputes/{id}`, `POST .../agent-drafts`, `.../drafts`, `.../packages`, `GET /dispute-packages/{id}/download`, `POST .../submit` | Submit needs `workflows:write` and a session user. Package data carries `makerIsCurrentUser`. Freezing an unchanged draft again returns the pending package |
 | Subscription recovery | `GET`/`POST /subscriptions`, `POST /subscriptions/{id}/invoices`, `POST /subscription-invoices/{id}/failures`, `GET /recovery-cases[/{id}]`, `POST /recovery-actions/{id}/execute`, `POST /recovery-cases/{id}/opt-outs` | Reads need `financial:read`; writes `workflows:write` |
 | Settlement intelligence | `GET`/`POST /settlement-policies`, `POST /merchant-accounts/{id}/settlement-forecasts`, `GET /settlement-forecasts[/{id}]`, `GET`/`POST /settlement-questions`, `GET /settlement-questions/{id}` | Questions take an `Idempotency-Key` |
 | Risk review | `GET`/`POST /risk-reviews`, `GET /risk-reviews/{id}`, `POST .../annotations`, `POST .../escalation/disposition` | Disposition needs `approvals:write` |
 | Workflows and approvals | `GET /workflow-runs[/{id}]`, `POST /approval-requests/{id}/decisions` | Decisions need `approvals:write` and a different user than the maker |
 | Analytics | `GET /analytics/portfolio` | `technical:read` |
+| Reconciliation preview | `POST /api/admin/v1/reconcile/preview` | Session and CSRF. Multipart `settlement` and `orders` CSVs, optional `mapping` or `format`; 5 MiB of files, 50,000 rows per CSV. Nothing is stored; not in the OpenAPI document |
 
 ### Streamed statement import
 
@@ -150,6 +158,11 @@ rejection names the row and field but never echoes the value. It returns `201` w
 runStatus, algorithmVersion: 2, sha256}`, or `200` with the same body when the same
 `sourceReference` and bytes are sent again; different bytes under a known reference are `409
 STATEMENT_SOURCE_CONFLICT`.
+
+Manual imports on both routes refuse a `sourceReference` that starts with `auto:` or `auto-scoped:`
+(`422 INVALID_STATEMENT`), because the daily import uses those names to record a finished day. A JSON
+statement item may carry `feeAmount` and `taxAmount`, both or neither; such a statement is matched by
+algorithm 2, which is the one that compares fees.
 
 Streamed imports are matched by algorithm 2 in chunks of 50,000 ordinals, resumable after a crash. The worker matches streamed runs in 5,000-row chunks and hands a run back once a two-second tick budget is spent, so a large import finishes over several ticks instead of holding up recovery, payouts and deliveries for every tenant.
 It reports the algorithm-1 mismatch types plus `FEE_MISMATCH` and `TAX_MISMATCH` (the statement's
@@ -275,8 +288,8 @@ requires the matching `X-*-Control` secret header.
 | Service | Endpoints |
 | --- | --- |
 | provider `:8001` | `POST /v1/effects`, `GET /v1/effects/{stable_key}?account_id=`, control: `POST /control/faults`, `POST /control/chaos`, `GET /control/effects/{stable_key}/proof`, `POST /control/statements`, `POST /control/statements/stream`, `POST /control/fee-terms`. The stream sends one JSON row per line and ends with `{"endOfStatement": true, "itemCount": n}`; the daily import refuses a stream without that line or with a different count, so a statement cut short by a provider error is fetched again rather than imported as whole. Faults: `LOSE_RESPONSE`, `DECLINE`, `MALFORMED`, `UNSIGNED`, `MISMATCHED`, `PENDING`, `SLOW_RESPONSE`, `UPI_COLLECT`. `POST /control/fee-terms` (`{accountId, mdrBps, fixedPaise, gstBps}`, or only `accountId` to clear) makes later statement exports carry `feeAmount` and `taxAmount` on every successful capture (null on a capture too small to bear the fee and tax), computed like RelayPay's own fee (basis points of the amount plus a fixed amount, tax on the fee, half-up); terms that differ from a merchant's schedule yield `FEE_MISMATCH` and `TAX_MISMATCH`. A chaos profile (basis points per aspect, plus `seed`) draws each decision from `sha256(seed\|stable key\|aspect)`; one-shot faults win. With `PROVIDER_WEBHOOK_URL` set, every effect pushes one signed `effect.updated` webhook; see [provider chaos and push](#provider-chaos-and-push) |
-| bank `:8003` | `POST /v1/transfers`, `GET /v1/transfers/{stable_key}`, control: `POST /control/faults` (`LOSE_RESPONSE`, `DECLINE`, `PENDING`) |
-| commerce `:8004` | control-secret protected: `POST /v1/orders`, `/v1/orders/{id}/payment-links`, `/v1/events/{id}` |
+| bank `:8003` | `POST /v1/transfers`, `GET /v1/transfers/{stable_key}`, control: `POST /control/faults` (`LOSE_RESPONSE`, `DECLINE`, `PENDING`), `GET /control/signing-digest` |
+| commerce `:8004` | control-secret protected: `POST /v1/orders`, `/v1/orders/{id}/payment-links`, `/v1/events/{id}`, `GET /control/credential-digest` |
 | dispute network `:8005` | `POST /v1/submissions`, `GET /v1/submissions/{stable_key}` |
 | recovery network `:8006` | `POST /v1/messages`, `POST /v1/payment-retries`, and `GET` lookups by stable key |
 | merchant site `:8007` | `GET /v1/sites/{site_ref}/snapshot` |
@@ -326,10 +339,9 @@ operation reads are unchanged and stay on `/api/v1`. Every v2 command takes an `
 v2 fingerprints are versioned, so a key already used on a v1 route returns
 `409 IDEMPOTENCY_KEY_REUSED` on v2 and never replays across versions.
 
-The capture response exposes fee/GST fields, and the schema and finalizer support them.
-The fee calculator is still a maintainer-owned stub: a merchant with a configured fee schedule
-cannot complete that computation yet. The default no-schedule path has zero fees. See
-[PROVENANCE.md](../../PROVENANCE.md) and [limitations](../limitations.md).
+The capture response exposes fee and GST fields. They are computed from the merchant account's fee
+schedule and are zero without one. See [PROVENANCE.md](../../PROVENANCE.md) and
+[limitations](../limitations.md).
 
 | Method and path | Body | Notes |
 | --- | --- | --- |
