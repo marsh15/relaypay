@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 
 from fastapi import Body, FastAPI, Header
 from pydantic import BaseModel, ConfigDict, Field
+from relaypay.body_limit import install_request_body_limit
 from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
@@ -82,4 +83,5 @@ def create_app(
             "effectCount": resolved_payments.effect_count,
         }
 
+    install_request_body_limit(app)
     return app

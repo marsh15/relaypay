@@ -12,8 +12,9 @@ from relaypay.event_delivery.models import (
     WebhookDeliveryAttempt,
     WebhookEndpointVersion,
 )
+from relaypay.identity.models import Environment
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
-from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund
+from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
 from relaypay.provider_operations.models import (
     IdempotencyRecord,
     OperationHistory,
@@ -22,6 +23,8 @@ from relaypay.provider_operations.models import (
 )
 
 MAX_EVIDENCE_ROWS = 100
+# The payment's own status in this view's established upper-case spelling.
+_STATUS_LABELS = {"authorised": "AUTHORIZED"}
 
 
 def _time(value: datetime | None) -> str | None:
@@ -145,7 +148,7 @@ def payment_evidence(
         else []
     )
     resources: list[Any] = []
-    for model in (Authorization, Capture, Refund):
+    for model in (Authorization, Capture, Void, Refund):
         resources.extend(
             session.scalars(
                 select(model)
@@ -153,6 +156,7 @@ def payment_evidence(
                     model.organisation_id == organisation_id,
                     model.payment_intent_id == payment.id,
                 )
+                .order_by(model.created_at, model.id)
                 .limit(MAX_EVIDENCE_ROWS)
             )
         )
@@ -164,6 +168,7 @@ def payment_evidence(
                     Journal.organisation_id == organisation_id,
                     Journal.provider_operation_id.in_(operation_ids),
                 )
+                .order_by(Journal.created_at, Journal.id)
                 .limit(MAX_EVIDENCE_ROWS)
             )
         )
@@ -184,7 +189,9 @@ def payment_evidence(
                     Posting.organisation_id == organisation_id,
                     Posting.journal_id.in_(journal_ids),
                 )
-                .limit(MAX_EVIDENCE_ROWS)
+                # Bounded by the journals above. Cutting a journal's postings short would
+                # make a balanced ledger look unbalanced.
+                .order_by(Posting.created_at, Posting.id)
             )
         )
         if journal_ids
@@ -204,7 +211,6 @@ def payment_evidence(
         if operation_ids
         else []
     )
-    authorizations = [item for item in resources if isinstance(item, Authorization)]
     captures = [item for item in resources if isinstance(item, Capture)]
     refunds = [item for item in resources if isinstance(item, Refund)]
     captured_amount = sum(item.amount for item in captures if item.status == "SUCCEEDED")
@@ -212,13 +218,7 @@ def payment_evidence(
     reserved_amount = sum(
         item.amount for item in refunds if item.status in {"PROCESSING", "REQUIRES_REVIEW"}
     )
-    lifecycle_status = "CREATED"
-    if any(item.status == "SUCCEEDED" for item in authorizations):
-        lifecycle_status = "AUTHORIZED"
-    if captured_amount:
-        lifecycle_status = "CAPTURED"
-    if captured_amount and refunded_amount == captured_amount:
-        lifecycle_status = "REFUNDED"
+    journal_public_ids = {item.id: item.public_id for item in journals}
     operation_public_ids = {item.id: item.public_id for item in operations}
     event_public_ids = {item.id: item.public_id for item in events}
     recipient_event_public_ids = {
@@ -237,11 +237,14 @@ def payment_evidence(
     return {
         "paymentIntent": {
             "id": payment.public_id,
+            "environmentId": session.scalar(
+                select(Environment.public_id).where(Environment.id == payment.environment_id)
+            ),
             "merchantReference": payment.merchant_reference,
             "amount": payment.amount,
             "currency": payment.currency,
             "createdAt": _time(payment.created_at),
-            "status": lifecycle_status,
+            "status": _STATUS_LABELS.get(payment.status, payment.status.upper()),
             "refundAvailability": {
                 "captured": captured_amount,
                 "succeededRefunds": refunded_amount,
@@ -313,7 +316,7 @@ def payment_evidence(
             ],
             "postings": [
                 {
-                    "journalId": str(item.journal_id),
+                    "journalId": journal_public_ids[item.journal_id],
                     "accountCode": account_code,
                     "side": item.side,
                     "amount": item.amount,

@@ -3,6 +3,7 @@ import functools
 import hashlib
 import hmac
 import secrets
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -29,6 +30,15 @@ from relaypay.signatures import constant_time_equal
 
 _PASSWORD_HASHER = PasswordHasher(time_cost=3, memory_cost=65_536, parallelism=2)
 _SESSION_TTL = timedelta(hours=8)
+
+# Anyone can start a password check, and each one holds 64 MiB. Three at once use 192 MiB,
+# which leaves the rest of the API container's 512 MiB for the application itself.
+MAX_CONCURRENT_PASSWORD_CHECKS = 3
+PASSWORD_CHECK_WAIT_SECONDS = 2.0
+_password_check_slots = threading.BoundedSemaphore(MAX_CONCURRENT_PASSWORD_CHECKS)
+
+# Every scope a merchant route checks. A key given anything else would silently do nothing.
+APIKeyScope = Literal["customers:write", "payments:read", "payments:write"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +84,24 @@ def verify_password(password_hash: str, candidate: str) -> bool:
         return False
 
 
+def _check_password(user: User | None, candidate: str) -> bool:
+    """Verify a login password while holding one of the few process-wide memory slots."""
+    if not _password_check_slots.acquire(timeout=PASSWORD_CHECK_WAIT_SECONDS):
+        raise RelayPayError(
+            code="LOGIN_BUSY",
+            message="Too many sign-ins are being checked; try again shortly",
+            http_status=503,
+            retry_after=5,
+        )
+    try:
+        if user is None:
+            verify_password(_dummy_password_hash(), candidate)
+            return False
+        return verify_password(user.password_hash, candidate)
+    finally:
+        _password_check_slots.release()
+
+
 def _token_digest(token: str, secret: str) -> bytes:
     return digest_secret(token, secret)
 
@@ -108,14 +136,7 @@ def issue_session(
     users = session.scalars(
         select(User).where(User.email_normalized == normalized, User.status == "ACTIVE")
     ).all()
-    if len(users) != 1:
-        verify_password(_dummy_password_hash(), password)
-        raise RelayPayError(
-            code="INVALID_CREDENTIALS",
-            message="Email or password is incorrect",
-            http_status=401,
-        )
-    if not verify_password(users[0].password_hash, password):
+    if not _check_password(users[0] if len(users) == 1 else None, password):
         raise RelayPayError(
             code="INVALID_CREDENTIALS",
             message="Email or password is incorrect",
@@ -344,7 +365,3 @@ def _membership_scopes(role: str) -> frozenset[str]:
     if role == "APPROVER":
         return frozenset({"technical:read", "financial:read", "approvals:write"})
     return frozenset({"technical:read", "financial:read"})
-
-
-def sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()

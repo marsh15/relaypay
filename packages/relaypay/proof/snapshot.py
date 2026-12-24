@@ -15,6 +15,8 @@ effect that matches nothing in scope is therefore invisible to a scoped snapshot
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from datetime import datetime
+from itertools import groupby
 
 from sqlalchemy import ColumnElement, Row, select, text, true
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
@@ -444,6 +446,7 @@ def _read_relaypay(session: Session, scope: tuple[uuid.UUID, ...] | None) -> Sys
                 OperationHistory.from_status,
                 OperationHistory.to_status,
                 OperationHistory.reason_code,
+                OperationHistory.created_at,
             )
             .where(org(OperationHistory.organisation_id))
             .order_by(
@@ -535,39 +538,44 @@ def _stream_postings(
         yield PostingSnap(str(row.journal_id), str(row.account_id), row.side, row.amount)
 
 
-def _chain_order(
-    rows: list[tuple[str | None, str, str]],
-) -> list[tuple[str | None, str, str]]:
-    """Order one operation's rows as the walk they record.
+type _Step = tuple[str | None, str, str, datetime]  # from, to, reason, created_at
+
+
+def _chain_order(rows: list[_Step]) -> list[_Step]:
+    """Order one operation's rows, given in ``created_at`` order, as the walk they record.
 
     Rows written in one transaction share ``created_at``, so (created_at, id) cannot tell which
-    came first. Follow from-status to to-status from PROCESSING (creation is not recorded); rows
-    that do not continue the walk keep their database order after it, so a corrupt history stays
+    came first. Within such a group, follow from-status to to-status from where the walk stands
+    (PROCESSING at first; creation is not recorded). Rows that do not continue the walk keep their
+    database order after it, and rows never move across different times, so a corrupt history stays
     visible to the checker instead of being repaired here.
     """
-    remaining = list(rows)
-    ordered: list[tuple[str | None, str, str]] = []
+    ordered: list[_Step] = []
     current: str | None = "PROCESSING"
-    while remaining:
-        step = next((row for row in remaining if row[0] == current), None)
-        if step is None:
-            break
-        remaining.remove(step)
-        ordered.append(step)
-        current = step[1]
-    return [*ordered, *remaining]
+    for _, group in groupby(rows, key=lambda row: row[3]):
+        remaining = list(group)
+        while step := next((row for row in remaining if row[0] == current), None):
+            remaining.remove(step)
+            ordered.append(step)
+            current = step[1]
+        if remaining:
+            ordered.extend(remaining)
+            current = remaining[-1][1]
+    return ordered
 
 
 def _number_history(
-    rows: Sequence[Row[tuple[uuid.UUID, str | None, str, str]]],
+    rows: Sequence[Row[tuple[uuid.UUID, str | None, str, str, datetime]]],
 ) -> tuple[OperationHistorySnap, ...]:
-    by_operation: dict[uuid.UUID, list[tuple[str | None, str, str]]] = {}
-    for operation_id, from_status, to_status, reason_code in rows:
-        by_operation.setdefault(operation_id, []).append((from_status, to_status, reason_code))
+    by_operation: dict[uuid.UUID, list[_Step]] = {}
+    for operation_id, from_status, to_status, reason_code, created_at in rows:
+        by_operation.setdefault(operation_id, []).append(
+            (from_status, to_status, reason_code, created_at)
+        )
     return tuple(
         OperationHistorySnap(str(operation_id), ordinal, from_status, to_status, reason_code)
         for operation_id, steps in by_operation.items()
-        for ordinal, (from_status, to_status, reason_code) in enumerate(_chain_order(steps))
+        for ordinal, (from_status, to_status, reason_code, _) in enumerate(_chain_order(steps))
     )
 
 

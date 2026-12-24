@@ -5,7 +5,9 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from relaypay.body_limit import install_request_body_limit
 from relaypay.config import Settings, get_settings
+from relaypay.contracts import PositivePaise
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
 from relaypay.mock_bank.service import (
@@ -25,7 +27,7 @@ class TransferRequest(BaseModel):
     stable_key: str = Field(alias="stableKey", min_length=1, max_length=128)
     beneficiary_reference: str = Field(alias="beneficiaryReference", min_length=1, max_length=128)
     payout_reference: str = Field(alias="payoutReference", min_length=1, max_length=128)
-    amount: int = Field(strict=True, gt=0)
+    amount: PositivePaise
     currency: Literal["INR"]
 
 
@@ -124,4 +126,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_asgi_metrics(app, resolved, service="bank")
     instrument_fastapi(app, resolved, service_name="relaypay-bank", engine=engine)
+    install_request_body_limit(app)
     return app

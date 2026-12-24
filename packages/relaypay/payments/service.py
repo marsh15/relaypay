@@ -28,6 +28,9 @@ from relaypay.payments.models import (
 from relaypay.payments.transitions import record_creation
 from relaypay.provider_operations.models import IdempotencyRecord, ProviderOperation
 
+# INR 1,000 crore. The stored ledger totals are 64-bit, so a merchant near the type's limit could
+# no longer post a capture the provider has already made.
+MAX_PAYMENT_AMOUNT = 1_000_000_000_000
 DEFAULT_AUTH_HOLD_SECONDS = 604_800  # 7 days; the API passes AUTH_HOLD_SECONDS
 
 
@@ -150,6 +153,14 @@ def create_payment_intent(
             if existing is not None:
                 _validate_fingerprint(existing, fingerprint)
                 return _terminal_result(existing, replayed=True)
+            # After the replay check: a payment stored before the limit existed still replays.
+            if payload.amount > MAX_PAYMENT_AMOUNT:
+                raise RelayPayError(
+                    code="PAYMENT_AMOUNT_TOO_LARGE",
+                    message="The payment amount exceeds the supported maximum",
+                    http_status=422,
+                    details={"maximumAmount": MAX_PAYMENT_AMOUNT},
+                )
 
             customer = session.scalar(
                 select(Customer).where(

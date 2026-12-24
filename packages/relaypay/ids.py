@@ -84,11 +84,3 @@ def new_uuid() -> uuid.UUID:
 
 def new_public_id(prefix: PublicIdPrefix) -> str:
     return f"{prefix}{_PUBLIC_ID_SEPARATOR}{new_uuid().hex}"
-
-
-def parse_public_id(value: str, prefix: PublicIdPrefix) -> str:
-    expected = f"{prefix}{_PUBLIC_ID_SEPARATOR}"
-    if not value.startswith(expected) or len(value) != len(expected) + 32:
-        raise ValueError(f"expected a canonical {prefix} public identifier")
-    uuid.UUID(hex=value[len(expected) :])
-    return value

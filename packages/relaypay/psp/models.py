@@ -17,7 +17,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from relaypay.database import Base
 from relaypay.model_mixins import UpdatedAtMixin, UUIDPrimaryKeyMixin
 
-PSP_PROVIDERS = ("SIMULATOR", "RAZORPAY", "CASHFREE")
 PSP_EVENT_STATUSES = (
     "PENDING",  # verified, matched, waiting to be applied
     "PROCESSING",  # leased by the poller

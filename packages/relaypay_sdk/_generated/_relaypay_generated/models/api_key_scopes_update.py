@@ -8,6 +8,7 @@ from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
+from ..models.api_key_scopes_update_scopes_item import APIKeyScopesUpdateScopesItem
 from typing import cast
 
 
@@ -23,17 +24,20 @@ T = TypeVar("T", bound="APIKeyScopesUpdate")
 class APIKeyScopesUpdate:
     """ 
         Attributes:
-            scopes (list[str]):
+            scopes (list[APIKeyScopesUpdateScopesItem]):
      """
 
-    scopes: list[str]
+    scopes: list[APIKeyScopesUpdateScopesItem]
 
 
 
 
 
     def to_dict(self) -> dict[str, Any]:
-        scopes = self.scopes
+        scopes = []
+        for scopes_item_data in self.scopes:
+            scopes_item = scopes_item_data.value
+            scopes.append(scopes_item)
 
 
 
@@ -51,7 +55,14 @@ class APIKeyScopesUpdate:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        scopes = cast(list[str], d.pop("scopes"))
+        scopes = []
+        _scopes = d.pop("scopes")
+        for scopes_item_data in (_scopes):
+            scopes_item = APIKeyScopesUpdateScopesItem(scopes_item_data)
+
+
+
+            scopes.append(scopes_item)
 
 
         api_key_scopes_update = cls(

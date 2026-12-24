@@ -8,10 +8,10 @@ from fastapi import Cookie, Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from relaypay.body_limit import install_request_body_limit, safe_request_id
 from relaypay.config import Settings, get_settings
-from relaypay.contracts import EmptyCommand
+from relaypay.contracts import EmptyCommand, StrictRequest
 from relaypay.database import build_engine, build_session_factory
 from relaypay.demo_scenarios.service import HTTPScenarioFaultController, ScenarioFaultController
 from relaypay.disputes.network import HTTPDisputeNetwork
@@ -39,6 +39,7 @@ from relaypay.reconciliation.scale import MAX_STREAMED_BYTES
 from relaypay.subscriptions.network import HTTPCommunicationNetwork, HTTPRecurringPaymentNetwork
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.requests import ClientDisconnect
 
 from apps.api.routes.admin import build_admin_router
 from apps.api.routes.inbound import build_inbound_router
@@ -50,8 +51,7 @@ from apps.api.routes.seller_reconciliation import MAX_PREVIEW_BODY_BYTES, PREVIE
 logger = logging.getLogger("relaypay.api")
 
 
-class LoginRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class LoginRequest(StrictRequest):
     email: Annotated[
         str,
         Field(
@@ -186,7 +186,22 @@ def create_app(
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         request_id = safe_request_id(request.headers.get("X-Request-ID"))
         started = time.monotonic()
-        response = await call_next(request)
+        # PostgreSQL text cannot hold NUL, so no identifier or cursor containing one can match.
+        if "\x00" in request.scope["path"] or "%00" in request.url.query:
+            response = _error_response(
+                RelayPayError(code="NOT_FOUND", message="Resource not found", http_status=404)
+            )
+        else:
+            try:
+                response = await call_next(request)
+            except ClientDisconnect:
+                # Nobody is left to answer; 499 keeps an abandoned upload out of the 5xx count.
+                await record_outcome(request, request_id, started, 499)
+                raise
+            except Exception:
+                # The client gets a 500 from the outer error handler; count and log it too.
+                await record_outcome(request, request_id, started, 500)
+                raise
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -194,6 +209,12 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         response.headers["Server-Timing"] = f"app;dur={(time.monotonic() - started) * 1000:.1f}"
+        await record_outcome(request, request_id, started, response.status_code)
+        return response
+
+    async def record_outcome(
+        request: Request, request_id: str, started: float, status_code: int
+    ) -> None:
         elapsed_seconds = time.monotonic() - started
         route = http_route_label(request)
         method = http_method_label(request.method)
@@ -201,10 +222,10 @@ def create_app(
             service="api",
             method=request.method,
             route=route,
-            status_code=response.status_code,
+            status_code=status_code,
             duration_seconds=elapsed_seconds,
         )
-        if response.status_code < 400 and request.method == "POST":
+        if status_code < 400 and request.method == "POST":
             if route == "/api/v1/payment_intents":
                 app.state.operations_metrics.payments.labels("create", "accepted").inc()
             elif route.endswith("/authorize"):
@@ -220,7 +241,7 @@ def create_app(
                     "requestId": request_id,
                     "method": method,
                     "path": route,
-                    "status": response.status_code,
+                    "status": status_code,
                     "durationMs": round(elapsed_seconds * 1000, 1),
                 },
                 separators=(",", ":"),
@@ -242,13 +263,12 @@ def create_app(
                     environment_id=principal.environment_id if principal else None,
                     method=method,
                     route=route,
-                    status_code=response.status_code,
+                    status_code=status_code,
                     duration_ms=round(elapsed_seconds * 1000),
                     retention=resolved.REQUEST_LOG_RETENTION,
                 )
             except Exception:
                 logger.exception("request_metadata_persistence_failed request_id=%s", request_id)
-        return response
 
     def get_session_factory(request: Request) -> sessionmaker[Session]:
         return request.app.state.session_factory  # type: ignore[no-any-return]
@@ -462,6 +482,7 @@ def create_app(
         result = read_operation(
             session_factory,
             organisation_id=principal.organisation_id,
+            environment_id=claim.environment_id,
             operation_public_id=operation_id,
         )
         return Response(content=result.body, status_code=result.status_code, headers=result.headers)

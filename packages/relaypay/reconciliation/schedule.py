@@ -1,4 +1,4 @@
-"""Daily automatic statement import (M18 T18.2).
+"""Daily automatic statement import (M18 T18.2), with a bounded catch-up for missed days.
 
 The provider supplies an account-wide export. RelayPay attributes rows to a single environment
 using its own operation keys and persists only that environment's rows in its SYSTEM import.
@@ -30,11 +30,15 @@ from relaypay.reconciliation.scale import (
     MAX_STREAMED_ITEMS,
     import_streamed_statement_as_system,
 )
+from relaypay.reconciliation.service import AUTO_SOURCE_PREFIX, SCOPED_AUTO_SOURCE_PREFIX
 
 logger = logging.getLogger(__name__)
 
-AUTO_SOURCE_PREFIX = "auto:"
-SCOPED_AUTO_SOURCE_PREFIX = "auto-scoped:"
+# How many recent UTC days, yesterday included, a run looks back over for a missed import.
+CATCH_UP_DAYS = 7
+# Days this process has tried since every missing day last had a turn. In memory only: losing it
+# on a restart just starts a new round at the oldest missing day.
+_TRIED_DAYS: set[date] = set()
 _HEADER = (
     "providerItemId",
     "stableKey",
@@ -52,10 +56,13 @@ _STREAM_COLUMNS = (*_HEADER, "feeAmount", "taxAmount")
 StatementFetcher = Callable[[str, datetime, datetime], Iterable[dict[str, object]]]
 
 
-def previous_utc_day(now: datetime) -> tuple[date, datetime, datetime]:
-    day = (now.astimezone(UTC) - timedelta(days=1)).date()
+def _utc_day(day: date) -> tuple[date, datetime, datetime]:
     start = datetime(day.year, day.month, day.day, tzinfo=UTC)
     return day, start, start + timedelta(days=1)
+
+
+def previous_utc_day(now: datetime) -> tuple[date, datetime, datetime]:
+    return _utc_day((now.astimezone(UTC) - timedelta(days=1)).date())
 
 
 def json_statement_to_csv(raw: bytes) -> bytes:
@@ -134,36 +141,67 @@ def _partition_items(
     return partition
 
 
+def _pending_scopes(
+    session: Session, day: date, start: datetime, end: datetime
+) -> tuple[set[EnvironmentScope], set[EnvironmentScope]]:
+    """Environments without this day's import, and those among them with activity that day."""
+    active = (
+        session.execute(
+            select(Environment.organisation_id, Environment.id).where(
+                Environment.status == "ACTIVE", Environment.created_at < end
+            )
+        )
+        .tuples()
+        .all()
+    )
+    done = set(
+        session.scalars(
+            select(StatementImport.environment_id).where(
+                StatementImport.source_reference == f"{SCOPED_AUTO_SOURCE_PREFIX}{day.isoformat()}"
+            )
+        )
+    )
+    pending = {(org, env) for org, env in active if env not in done}
+    return pending, pending.intersection(_environments_with_local_activity(session, start, end))
+
+
+def _next_day(missing: list[date], tried: set[date]) -> date:
+    """Oldest missing day that has not had its turn, so one failing day cannot block the rest."""
+    untried = [day for day in missing if day not in tried]
+    if not untried:
+        tried.clear()
+        untried = missing
+    tried.add(untried[0])
+    return untried[0]
+
+
 def run_daily_statement_import(
     factory: sessionmaker[Session],
     *,
     fetch: StatementFetcher,
     now: datetime | None = None,
+    tried: set[date] = _TRIED_DAYS,
 ) -> int:
-    """Discover owners from provider rows and import the previous UTC day once per tenant."""
-    day, start, end = previous_utc_day(now or datetime.now(UTC))
-    source_reference = f"{SCOPED_AUTO_SOURCE_PREFIX}{day.isoformat()}"
+    """Import one missing recent UTC day, oldest first, once per tenant.
+
+    Yesterday counts as missing while any environment lacks its import, because provider rows can
+    still discover an owner. An older day counts only while an environment with activity on that
+    day lacks its import; otherwise quiet environments would keep it missing for ever. Each call
+    asks the provider for at most one export, so a longer outage is caught up over several calls.
+    """
+    yesterday, _, _ = previous_utc_day(now or datetime.now(UTC))
+    scopes: dict[date, tuple[set[EnvironmentScope], set[EnvironmentScope]]] = {}
     with factory() as session, session.begin():
-        active = set(
-            session.execute(
-                select(Environment.organisation_id, Environment.id).where(
-                    Environment.status == "ACTIVE"
-                )
-            )
-            .tuples()
-            .all()
-        )
-        done = set(
-            session.scalars(
-                select(StatementImport.environment_id).where(
-                    StatementImport.source_reference == source_reference
-                )
-            )
-        )
-        pending = {(org, env) for org, env in active if env not in done}
-        targets = pending.intersection(_environments_with_local_activity(session, start, end))
-    if not pending:
+        for age in reversed(range(CATCH_UP_DAYS)):
+            day, start, end = _utc_day(yesterday - timedelta(days=age))
+            pending, targets = _pending_scopes(session, day, start, end)
+            if targets or (pending and day == yesterday):
+                scopes[day] = pending, targets
+    if not scopes:
         return 0
+    day, start, end = _utc_day(_next_day(list(scopes), tried))
+    pending, targets = scopes[day]
+    source_reference = f"{SCOPED_AUTO_SOURCE_PREFIX}{day.isoformat()}"
 
     with tempfile.TemporaryDirectory(prefix="relaypay-statement-") as directory:
         paths: dict[EnvironmentScope, Path] = {}

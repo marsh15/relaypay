@@ -62,7 +62,6 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset(
 )
 
 CREATION_REASON = "PAYMENT_CREATED"
-BACKFILL_REASON = "BACKFILL_V2"
 
 
 def is_allowed(source: str, target: str) -> bool:

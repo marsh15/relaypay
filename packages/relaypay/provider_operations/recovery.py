@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 class RecoveryClaim:
     operation_id: uuid.UUID
     organisation_id: uuid.UUID
+    environment_id: uuid.UUID
     operation_public_id: str
     stable_key: str
     lease_token: uuid.UUID
@@ -73,6 +74,7 @@ def claim_due_operations(
                 RecoveryClaim(
                     operation.id,
                     operation.organisation_id,
+                    operation.environment_id,
                     operation.public_id,
                     operation.stable_provider_key,
                     token,
@@ -240,6 +242,7 @@ def claim_specific_operation(
         return RecoveryClaim(
             operation.id,
             operation.organisation_id,
+            operation.environment_id,
             operation.public_id,
             operation.stable_provider_key,
             token,

@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from relaypay.agent_runtime.contracts import StructuredModelProvider
 from relaypay.agent_runtime.models import ApprovalRequest
 from relaypay.agent_runtime.workflows import (
@@ -20,13 +20,19 @@ from relaypay.agent_runtime.workflows import (
 )
 from relaypay.analytics.service import portfolio_analytics, refresh_portfolio_metrics
 from relaypay.config import Settings
-from relaypay.connectors.adapters import BankConnectorAdapter, PaymentConnectorAdapter
+from relaypay.connectors.adapters import (
+    BankConnectorAdapter,
+    CommerceConnectorAdapter,
+    PaymentConnectorAdapter,
+)
+from relaypay.connectors.protocols import ConnectorAdapter
 from relaypay.connectors.service import (
     activate_connector_version,
+    connector_kind_of_version,
     create_connector_version,
     verify_connector_version,
 )
-from relaypay.contracts import EmptyCommand
+from relaypay.contracts import EmptyCommand, StrictRequest
 from relaypay.demo_scenarios.service import (
     ScenarioFaultController,
     read_scenario_run,
@@ -42,6 +48,7 @@ from relaypay.disputes.service import (
     freeze_draft,
     latest_draft_for_admin,
     list_cases,
+    lock_case_for_approval,
     mark_package_approved,
     read_case,
     read_package_for_admin,
@@ -51,7 +58,7 @@ from relaypay.errors import RelayPayError, not_found
 from relaypay.event_delivery.admin import read_delivery, replay_delivery
 from relaypay.event_delivery.delivery import WebhookTransport
 from relaypay.idempotency import build_fingerprint, canonical_json_bytes
-from relaypay.identity.security import Principal, verify_csrf
+from relaypay.identity.security import APIKeyScope, Principal, verify_csrf
 from relaypay.identity.service import (
     activate_api_key_version,
     append_audit,
@@ -86,12 +93,16 @@ from relaypay.payouts.service import (
     list_payouts,
 )
 from relaypay.provider_operations.service import ProviderTransport
+from relaypay.reconciliation.models import ReconciliationMismatch
 from relaypay.reconciliation.scale import StreamedStatementHasher, import_streamed_statement
 from relaypay.reconciliation.service import (
     MAX_STATEMENT_BYTES,
     acknowledge_mismatch,
     import_statement,
+    journal_public_ids,
     list_mismatches,
+    manual_import_environment,
+    read_mismatch,
     refresh_mismatch_evidence,
     resolve_mismatch,
 )
@@ -159,71 +170,59 @@ from sqlalchemy.orm import Session, sessionmaker
 from apps.api.routes.seller_reconciliation import PREVIEW_ROUTE, build_preview_response
 
 
-class ScenarioCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
+class ScenarioCreate(StrictRequest):
     scenario_type: Literal["LOST_CAPTURE_RESPONSE"] = Field(alias="scenarioType")
 
 
-class APIKeyCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class APIKeyCreate(StrictRequest):
     name: str = Field(min_length=1, max_length=128)
-    scopes: list[str] = Field(min_length=1, max_length=32)
+    scopes: list[APIKeyScope] = Field(min_length=1, max_length=32)
 
 
-class OrganisationCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class OrganisationCreate(StrictRequest):
     name: str = Field(min_length=1, max_length=128)
 
 
-class MembershipUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class MembershipUpdate(StrictRequest):
     email: str = Field(min_length=3, max_length=320)
     role: Literal["ORGANISATION_ADMIN", "DEVELOPER", "VIEWER", "OPERATIONS_ANALYST", "APPROVER"]
     status: Literal["ACTIVE", "DISABLED"] = "ACTIVE"
 
 
-class APIKeyScopesUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    scopes: list[str] = Field(min_length=1, max_length=32)
+class APIKeyScopesUpdate(StrictRequest):
+    scopes: list[APIKeyScope] = Field(min_length=1, max_length=32)
 
 
-class MismatchNote(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class MismatchNote(StrictRequest):
     note: str = Field(min_length=1, max_length=1000)
 
 
-class MismatchResolution(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class MismatchResolution(StrictRequest):
     note: str = Field(min_length=1, max_length=1000)
     compensating_journal_id: str | None = Field(
         default=None, alias="compensatingJournalId", min_length=1, max_length=64
     )
 
 
-class MerchantAccountCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class MerchantAccountCreate(StrictRequest):
     reference: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=128)
 
 
-class BeneficiaryCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class BeneficiaryCreate(StrictRequest):
     reference: str = Field(min_length=1, max_length=128)
     display_name: str = Field(alias="displayName", min_length=1, max_length=128)
     bank_account_reference: str = Field(alias="bankAccountReference", min_length=1, max_length=128)
 
 
-class PayoutCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class PayoutCreate(StrictRequest):
     merchant_account_id: str = Field(alias="merchantAccountId", min_length=1, max_length=64)
     beneficiary_id: str = Field(alias="beneficiaryId", min_length=1, max_length=64)
     amount: int = Field(strict=True, gt=0)
     currency: Literal["INR"]
 
 
-class ConnectorVersionCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ConnectorVersionCreate(StrictRequest):
     reference: str = Field(min_length=1, max_length=128)
     kind: Literal["PAYMENT", "BANK", "COMMERCE"]
     base_url: str = Field(alias="baseUrl", min_length=1, max_length=512)
@@ -234,25 +233,21 @@ class ConnectorVersionCreate(BaseModel):
     )
 
 
-class ConnectorVerify(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["PAYMENT", "BANK"]
+class ConnectorVerify(StrictRequest):
+    kind: Literal["PAYMENT", "BANK", "COMMERCE"]
 
 
-class ApprovalDecisionCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ApprovalDecisionCreate(StrictRequest):
     decision: Literal["APPROVED", "REJECTED"]
     note: str | None = Field(default=None, max_length=1000)
 
 
-class SubscriptionConsent(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class SubscriptionConsent(StrictRequest):
     channels: list[Literal["EMAIL", "WHATSAPP", "IN_APP"]] = Field(max_length=3)
     display_name: str = Field(alias="displayName", min_length=1, max_length=128)
 
 
-class SubscriptionCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class SubscriptionCreate(StrictRequest):
     customer_id: str = Field(alias="customerId", pattern=r"^cus_[0-9a-f]{32}$")
     external_id: str = Field(alias="externalId", min_length=1, max_length=128)
     plan_reference: str = Field(alias="planReference", min_length=1, max_length=128)
@@ -260,14 +255,13 @@ class SubscriptionCreate(BaseModel):
     consent: SubscriptionConsent
 
 
-class SubscriptionInvoiceCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class SubscriptionInvoiceCreate(StrictRequest):
     external_id: str = Field(alias="externalId", min_length=1, max_length=128)
-    due_at: AwareDatetime = Field(alias="dueAt")
+    # Strict mode refuses JSON strings here, which would refuse every request.
+    due_at: AwareDatetime = Field(alias="dueAt", strict=False)
 
 
-class RecurringFailureCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class RecurringFailureCreate(StrictRequest):
     subscription_id: str = Field(alias="subscriptionId", pattern=r"^sub_[0-9a-f]{32}$")
     provider_attempt_id: str = Field(alias="providerAttemptId", min_length=1, max_length=128)
     provider_code: str = Field(alias="providerCode", min_length=1, max_length=64)
@@ -275,14 +269,12 @@ class RecurringFailureCreate(BaseModel):
     evidence: dict[str, object]
 
 
-class RecoveryOptOutCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class RecoveryOptOutCreate(StrictRequest):
     source_event_id: str = Field(alias="sourceEventId", pattern=r"^bev_[0-9a-f]{32}$")
     channel: Literal["ALL", "EMAIL", "WHATSAPP", "IN_APP"] = "ALL"
 
 
-class SettlementPolicyCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class SettlementPolicyCreate(StrictRequest):
     merchant_account_id: str = Field(alias="merchantAccountId", min_length=1, max_length=64)
     timezone: str = Field(min_length=1, max_length=64)
     cutoff_hour: int = Field(alias="cutoffHour", ge=0, le=23)
@@ -291,16 +283,14 @@ class SettlementPolicyCreate(BaseModel):
     weekend_handling: Literal["INCLUDE", "SKIP"] = Field(alias="weekendHandling")
 
 
-class SettlementQuestionCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class SettlementQuestionCreate(StrictRequest):
     question: str = Field(min_length=1, max_length=2000)
     merchant_account_id: str | None = Field(
         default=None, alias="merchantAccountId", min_length=1, max_length=64
     )
 
 
-class RiskSnapshotCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class RiskSnapshotCreate(StrictRequest):
     site_ref: Literal[
         "COMPLETE_CLEAN",
         "MISSING_POLICIES",
@@ -311,8 +301,7 @@ class RiskSnapshotCreate(BaseModel):
     ] = Field(alias="siteRef")
 
 
-class RiskReviewCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class RiskReviewCreate(StrictRequest):
     site_ref: Literal[
         "COMPLETE_CLEAN",
         "MISSING_POLICIES",
@@ -323,15 +312,43 @@ class RiskReviewCreate(BaseModel):
     ] = Field(alias="siteRef")
 
 
-class RiskAnnotationCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class RiskAnnotationCreate(StrictRequest):
     note: str = Field(min_length=1, max_length=2000)
 
 
-class RiskDispositionCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class RiskDispositionCreate(StrictRequest):
     disposition: Literal["REJECT_ONBOARDING", "REQUEST_DOCUMENTS", "CLOSE_NO_ACTION"]
     note: str = Field(min_length=1, max_length=2000)
+
+
+class StreamedStatementImport(BaseModel):
+    """What the streamed statement import answers, on creation and on replay."""
+
+    id: str
+    run_id: str = Field(alias="runId")
+    run_status: str = Field(alias="runStatus")
+    algorithm_version: int = Field(alias="algorithmVersion")
+    sha256: str
+
+
+# A streamed statement is hashed and spooled to disk in pieces of at least this size.
+SPOOL_CHUNK_BYTES = 1024 * 1024
+
+
+def _mismatch_view(
+    item: ReconciliationMismatch, journals: dict[uuid.UUID, str]
+) -> dict[str, object]:
+    linked = item.compensating_journal_id
+    return {
+        "id": item.public_id,
+        "type": item.mismatch_type,
+        "status": item.workflow_status,
+        "createdAt": item.created_at.isoformat(),
+        "acknowledgementNote": item.acknowledgement_note,
+        "resolutionNote": item.resolution_note,
+        "resolvedAt": item.resolved_at.isoformat() if item.resolved_at else None,
+        "compensatingJournalId": journals.get(linked) if linked else None,
+    }
 
 
 def build_admin_router(
@@ -786,7 +803,7 @@ def build_admin_router(
                 principal=principal,
                 environment_public_id=environment_id,
                 name=payload.name,
-                scopes=payload.scopes,
+                scopes=list(payload.scopes),
                 pepper=settings.API_KEY_PEPPER.get_secret_value(),
             )
             return {
@@ -805,7 +822,10 @@ def build_admin_router(
         await run_in_threadpool(require_csrf, principal, csrf_token)
         return await build_preview_response(request)
 
-    @router.post("/admin/v1/environments/{environment_id}/statement-imports")
+    @router.post(
+        "/admin/v1/environments/{environment_id}/statement-imports",
+        responses={201: {"description": "Statement imported; 200 means it already was"}},
+    )
     async def post_statement_import(
         environment_id: str,
         principal: PrincipalDep,
@@ -819,29 +839,54 @@ def build_admin_router(
         statement: Annotated[UploadFile, File()],
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> JSONResponse:
-        require_csrf(principal, csrf_token)
+        await run_in_threadpool(require_csrf, principal, csrf_token)
         raw_bytes = await statement.read(MAX_STATEMENT_BYTES + 1)
-        with session_factory() as session, session.begin():
-            result = import_statement(
-                session,
-                principal=principal,
-                environment_public_id=environment_id,
-                provider=provider,
-                source_reference=source_reference,
-                source_format=source_format,
-                period_start=period_start,
-                period_end=period_end,
-                raw_bytes=raw_bytes,
-            )
-            body = {
-                "id": result.statement_import.public_id,
-                "runId": result.reconciliation_run.public_id,
-                "runStatus": result.reconciliation_run.status,
-                "sha256": result.statement_import.raw_sha256.hex(),
-            }
-        return JSONResponse(status_code=201 if result.created else 200, content=body)
 
-    @router.post("/admin/v1/environments/{environment_id}/statement-imports/stream")
+        def load() -> tuple[dict[str, str], bool]:
+            with session_factory() as session, session.begin():
+                result = import_statement(
+                    session,
+                    principal=principal,
+                    environment_public_id=environment_id,
+                    provider=provider,
+                    source_reference=source_reference,
+                    source_format=source_format,
+                    period_start=period_start,
+                    period_end=period_end,
+                    raw_bytes=raw_bytes,
+                )
+                return (
+                    {
+                        "id": result.statement_import.public_id,
+                        "runId": result.reconciliation_run.public_id,
+                        "runStatus": result.reconciliation_run.status,
+                        "sha256": result.statement_import.raw_sha256.hex(),
+                    },
+                    result.created,
+                )
+
+        # The import can wait on an advisory lock, so it must not run on the event loop.
+        body, created = await run_in_threadpool(load)
+        return JSONResponse(status_code=201 if created else 200, content=body)
+
+    @router.post(
+        "/admin/v1/environments/{environment_id}/statement-imports/stream",
+        status_code=201,
+        responses={
+            200: {
+                "model": StreamedStatementImport,
+                "description": "The same source reference and bytes were already imported",
+            },
+            201: {"model": StreamedStatementImport, "description": "Statement imported"},
+        },
+        # The handler reads the raw stream itself, so FastAPI cannot infer the body.
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}},
+            }
+        },
+    )
     async def post_streamed_statement_import(
         request: Request,
         environment_id: str,
@@ -854,17 +899,34 @@ def build_admin_router(
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> JSONResponse:
         """Import a CSV statement of any size: the body is streamed, never held in memory."""
-        require_csrf(principal, csrf_token)
-        # Refuse non-admins before reading the body: the stream can be up to 512 MiB, so a role
-        # without import authority must not be able to make the API spool it to disk first.
-        require_organisation_admin(principal)
+
+        def authorize() -> None:
+            require_csrf(principal, csrf_token)
+            with session_factory() as session, session.begin():
+                manual_import_environment(
+                    session,
+                    principal=principal,
+                    environment_public_id=environment_id,
+                    source_reference=source_reference,
+                )
+
+        # Refuse everything the import would refuse anyway before reading the body: the stream can
+        # be up to 512 MiB, so a caller without import authority over this environment must not be
+        # able to make the API spool it to disk first. The import repeats these checks.
+        await run_in_threadpool(authorize)
         with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as spool:
             sink = StreamedStatementHasher(spool)
+            pending = bytearray()
             async for block in request.stream():
-                sink.write(block)
-            digest = sink.finish()
+                pending += block
+                if len(pending) >= SPOOL_CHUNK_BYTES:
+                    # Hashing and disk writes block, so they run off the event loop.
+                    await run_in_threadpool(sink.write, bytes(pending))
+                    pending.clear()
 
             def load() -> tuple[dict[str, object], bool]:
+                sink.write(bytes(pending))
+                digest = sink.finish()
                 with session_factory() as session, session.begin():
                     result = import_streamed_statement(
                         session,
@@ -898,26 +960,38 @@ def build_admin_router(
         status: Literal["OPEN", "ACKNOWLEDGED", "RESOLVED"] | None = None,
     ) -> list[dict[str, object]]:
         with session_factory() as session, session.begin():
-            return [
-                {
-                    "id": mismatch.public_id,
-                    "type": mismatch.mismatch_type,
-                    "status": mismatch.workflow_status,
-                    "acknowledgementNote": mismatch.acknowledgement_note,
-                    "resolutionNote": mismatch.resolution_note,
-                    "compensatingJournalId": (
-                        str(mismatch.compensating_journal_id)
-                        if mismatch.compensating_journal_id
-                        else None
-                    ),
-                }
-                for mismatch in list_mismatches(
-                    session,
-                    principal=principal,
-                    environment_public_id=environment_id,
-                    workflow_status=status,
-                )
-            ]
+            items = list_mismatches(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                workflow_status=status,
+            )
+            journals = journal_public_ids(session, items)
+            return [_mismatch_view(item, journals) for item in items]
+
+    @router.get("/admin/v1/environments/{environment_id}/reconciliation-mismatches/{mismatch_id}")
+    def get_reconciliation_mismatch(
+        environment_id: str, mismatch_id: str, principal: PrincipalDep
+    ) -> dict[str, object]:
+        with session_factory() as session, session.begin():
+            item, versions = read_mismatch(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                mismatch_public_id=mismatch_id,
+            )
+            return {
+                **_mismatch_view(item, journal_public_ids(session, [item])),
+                "evidenceVersions": [
+                    {
+                        "version": version.version,
+                        "sha256": version.evidence_sha256.hex(),
+                        "createdAt": version.created_at.isoformat(),
+                        "evidence": version.evidence,
+                    }
+                    for version in versions
+                ],
+            }
 
     @router.post(
         "/admin/v1/environments/{environment_id}/reconciliation-mismatches/"
@@ -1066,7 +1140,7 @@ def build_admin_router(
                 principal=principal,
                 environment_public_id=environment_id,
                 key_public_id=key_id,
-                scopes=payload.scopes,
+                scopes=list(payload.scopes),
             )
             return {"id": key.public_id, "scopes": key.scopes}
 
@@ -1164,19 +1238,39 @@ def build_admin_router(
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> None:
         require_csrf(principal, csrf_token)
-        adapter = (
-            PaymentConnectorAdapter(
+        with session_factory() as session, session.begin():
+            kind = connector_kind_of_version(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                version_public_id=version_id,
+            )
+        if payload.kind != kind:
+            # Otherwise the health of one service would vouch for a connector to another.
+            raise RelayPayError(
+                code="CONNECTOR_KIND_MISMATCH",
+                message="The connector is of a different kind",
+                http_status=409,
+            )
+        adapter: ConnectorAdapter
+        if payload.kind == "PAYMENT":
+            adapter = PaymentConnectorAdapter(
                 base_url=settings.PROVIDER_BASE_URL,
                 signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
                 timeout_seconds=2,
             )
-            if payload.kind == "PAYMENT"
-            else BankConnectorAdapter(
+        elif payload.kind == "BANK":
+            adapter = BankConnectorAdapter(
                 base_url=settings.BANK_BASE_URL,
                 signing_secret=settings.BANK_SIGNING_SECRET.get_secret_value(),
                 timeout_seconds=2,
             )
-        )
+        else:
+            adapter = CommerceConnectorAdapter(
+                base_url=settings.COMMERCE_BASE_URL,
+                signing_secret=settings.COMMERCE_CONTROL_SECRET.get_secret_value(),
+                timeout_seconds=2,
+            )
         verify_connector_version(
             session_factory,
             principal=principal,
@@ -1300,6 +1394,12 @@ def build_admin_router(
     ) -> dict[str, str]:
         require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
+            lock_case_for_approval(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                request_public_id=request_id,
+            )
             item = decide_approval(
                 session,
                 principal=principal,
@@ -1407,6 +1507,11 @@ def build_admin_router(
                             approvals[package.workflow_artifact_id].status
                             if package.workflow_artifact_id in approvals
                             else None
+                        ),
+                        "makerIsCurrentUser": (
+                            package.workflow_artifact_id in approvals
+                            and approvals[package.workflow_artifact_id].maker_user_id
+                            == principal.user_id
                         ),
                     }
                     for package in packages
@@ -1523,19 +1628,21 @@ def build_admin_router(
                 signing_secret=settings.DISPUTE_PACKAGE_SIGNING_SECRET.get_secret_value().encode(),
                 maker_user_id=principal.user_id,
             )
-            append_audit(
-                session,
-                principal=principal,
-                environment_id=case.environment_id,
-                action="DISPUTE_PACKAGE_FROZEN",
-                target_type="DISPUTE_PACKAGE",
-                target_id=package.public_id,
-                details={"sha256": package.package_sha256.hex()},
-            )
+            if package in session.new:  # a repeated freeze returns the stored package
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=case.environment_id,
+                    action="DISPUTE_PACKAGE_FROZEN",
+                    target_type="DISPUTE_PACKAGE",
+                    target_id=package.public_id,
+                    details={"sha256": package.package_sha256.hex()},
+                )
             return {
                 "id": package.public_id,
                 "sha256": package.package_sha256.hex(),
                 "approvalRequestId": approval.public_id,
+                "makerIsCurrentUser": approval.maker_user_id == principal.user_id,
             }
 
     @router.get("/admin/v1/environments/{environment_id}/dispute-packages/{package_id}/download")

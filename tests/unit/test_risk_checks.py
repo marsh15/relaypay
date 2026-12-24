@@ -174,6 +174,13 @@ def test_absent_category_escalates_instead_of_completing() -> None:
         ("Acme", "Acmeco Ltd", False),
         ("Synthetic Bazaar Demo Org", None, False),
         ("", "Acme", False),
+        ("आकाश भंडार", "आकाश भंडार प्राइवेट लिमिटेड", True),
+        ("आकाश भंडार", "विकास भंडार", False),
+        ("\uff21\uff43\uff4d\uff45", "acme ltd", True),  # full-width letters are the same letters
+        ("Cafe\u0301 Noir", "Caf\u00e9 Noir", True),  # combining and precomposed accents
+        ("क्\u200dष ट्रेडर्स", "क्ष ट्रेडर्स", True),  # an invisible joiner inside a word
+        ("---", "---", False),
+        ("\u0301", "\u0301", False),  # a mark alone is not a word
     ],
 )
 def test_identity_names_must_match_from_the_first_word(

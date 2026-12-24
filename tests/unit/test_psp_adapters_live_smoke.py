@@ -7,8 +7,6 @@ import pytest
 
 from scripts.live_psp_smoke import smoke
 
-pytestmark = pytest.mark.live_psp
-
 
 def test_absent_keys_skip_without_http() -> None:
     requests: list[httpx.Request] = []
@@ -69,6 +67,7 @@ def test_razorpay_live_key_is_rejected_without_http() -> None:
         )
 
 
+@pytest.mark.live_psp
 def test_sandbox_with_explicit_environment_keys() -> None:
     if os.environ.get("CI"):
         pytest.skip("live PSP checks are never run in CI")

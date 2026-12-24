@@ -21,7 +21,8 @@ uv run relaypay-reconcile \
   --out-dir reconcile-out
 ```
 
-Or, without `uv`: `python -m relaypay_reconcile --settlement ... --orders ...`.
+Or, without `uv` and without installing the package:
+`PYTHONPATH=packages/relaypay_reconcile python -m relaypay_reconcile --settlement ... --orders ...`.
 
 | Option | Meaning |
 |---|---|
@@ -123,7 +124,7 @@ Each finding has an exception name, a kind (`payment` or `refund`), the referenc
 | `MISSING_IN_ORDERS` | A settlement row has no order with the same reference. |
 | `AMOUNT_MISMATCH` | Both sides have one row, and the amounts differ by more than the tolerance. |
 | `DUPLICATE` | A reference appears more than once on one side. The pair checks (amount, fee, tax, timing, refund and failed-debit) are skipped for that reference. A missing-side finding can still apply. |
-| `FEE_DIFFERENCE` | Both sides carry a fee, the order is not failed, and the fees differ by more than the tolerance. |
+| `FEE_DIFFERENCE` | A payment (not a refund) where both sides carry a fee, the order is not failed, and the fees differ by more than the tolerance. |
 | `GST_DIFFERENCE` | As above, for tax. |
 | `TIMING` | A payment settles outside the window. The window is measured in calendar days between the two dates as written, so 23:59 on day 1 and 00:01 on day 3 are two days apart. |
 | `REFUND_NOT_LANDED` | A refund in the orders has no landed refund row in the settlement. |

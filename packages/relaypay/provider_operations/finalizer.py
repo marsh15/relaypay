@@ -299,6 +299,7 @@ def finalize_verified_attempt(
                 evidence_attempt_id=attempt.id,
                 actor_type=actor_type,
                 correlation_id=correlation_id,
+                created_at=func.clock_timestamp(),
             )
         )
     maybe_crash("finalizer.after_commit")
@@ -363,6 +364,7 @@ def mark_operation_for_review(
                 evidence_attempt_id=evidence_attempt_id,
                 actor_type=actor_type,
                 correlation_id=correlation_id,
+                created_at=func.clock_timestamp(),
             )
         )
 
@@ -398,6 +400,7 @@ def record_apply_failure(
                     evidence_attempt_id=evidence_attempt_id,
                     actor_type="FINALIZER",
                     correlation_id=correlation_id,
+                    created_at=func.clock_timestamp(),
                 )
             )
         return count

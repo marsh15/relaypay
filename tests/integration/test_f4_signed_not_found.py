@@ -319,3 +319,21 @@ def test_payout_never_sent_fails_and_releases_reservation_after_grace(
             .where(BankEffect.payout_reference == payout_id)
         )
     assert effects == 0
+
+
+def test_one_unanswered_lookup_after_grace_not_founds_does_not_force_review(
+    factory: sessionmaker[Session],
+) -> None:
+    """Not-founds within the grace period do not spend the review budget (ADR-011)."""
+    world = build_world(factory, label="f4-within-grace-then-blip")
+    payment = create_payment(factory, world)
+    operation = authorize(factory, world, payment)
+    _crash_before_send(factory, world, operation)
+    provider = FakeProvider()
+    for _ in range(8):
+        _lookup(factory, world, operation, provider, grace=GRACE)
+
+    unverifiable = FakeProvider(signing_secret="not-the-provider-secret")
+    for expected in ("PROCESSING", "PROCESSING", "PROCESSING", "PROCESSING", "REQUIRES_REVIEW"):
+        _lookup(factory, world, operation, unverifiable, grace=GRACE)
+        assert operation_status(factory, world, operation) == expected

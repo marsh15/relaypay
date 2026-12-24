@@ -9,10 +9,12 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from relaypay.errors import RelayPayError
 from relaypay.ids import new_public_id
+from relaypay.subscriptions import execution
 from relaypay.subscriptions.execution import (
     CLOSED_CASE_NOT_FOUND_GRACE,
     execute_message_action,
@@ -289,3 +291,64 @@ def test_no_second_charge_is_sent_while_the_first_is_unresolved(
     assert recovery.action(second.public_id).status == "CANCELLED"
     assert second.stable_key not in payments.charged
     assert recovery.outcome() == ("RECOVERED", "PAYMENT_SUCCEEDED", "PAID", "RECOVERED")
+
+
+def test_a_decline_with_an_unknown_code_is_recorded_and_stops_the_case(
+    factory: sessionmaker[Session],
+) -> None:
+    """The unmapped code used to roll back every lookup, so the action was retried forever."""
+    recovery = Recovery(factory, "Unknown decline code")
+    payments = DeterministicRecurringPaymentNetwork(outcome="FAILED", failure_code="CARD_BLOCKED")
+
+    result = execute_payment_action(
+        factory, action_public_id=recovery.payment, network=payments, now=recovery.payment_due
+    )
+
+    assert result.status == "EXECUTED"
+    assert recovery.outcome()[:3] == ("TERMINATED", "UNCLASSIFIED_FAILURE", "FAILED")
+    with factory() as session, session.begin():
+        attempt = session.scalar(
+            select(RecurringPaymentAttempt).where(
+                RecurringPaymentAttempt.provider_attempt_id == result.stable_key
+            )
+        )
+        assert attempt is not None
+        assert (attempt.outcome, attempt.provider_code, attempt.failure_classification) == (
+            "VERIFIED_FAILED",
+            "CARD_BLOCKED",
+            None,
+        )
+
+
+def test_a_failing_lookup_moves_to_the_back_of_the_queue(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recovery = Recovery(factory, "Failing lookup")
+    payments = LosesOneResponse()
+    execute_payment_action(
+        factory, action_public_id=recovery.payment, network=payments, now=recovery.payment_due
+    )
+    before = recovery.action(recovery.payment).updated_at
+    real = execution.execute_payment_action
+    seen: list[str] = []
+
+    def failing(*args: Any, **kwargs: Any) -> ScheduledRecoveryAction:
+        seen.append(kwargs["action_public_id"])
+        if kwargs["action_public_id"] == recovery.payment:
+            raise ValueError("unexpected network answer")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(execution, "execute_payment_action", failing)
+    for _ in range(200):
+        if recovery.payment in seen:
+            break
+        run_recovery_action_batch(
+            factory,
+            communication_network=DeterministicCommunicationNetwork(),
+            payment_network=payments,
+            now=recovery.payment_due,
+        )
+
+    after = recovery.action(recovery.payment)
+    assert after.status == "AMBIGUOUS"
+    assert after.updated_at > before

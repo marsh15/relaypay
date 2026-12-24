@@ -11,13 +11,13 @@ from __future__ import annotations
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, type_coerce
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from relaypay.agent_runtime.models import (
     ModelInvocation,
     WorkflowRun,
-    WorkflowStep,
 )
 from relaypay.disputes.models import DisputeCase, DisputeDraftVersion, DisputePackageVersion
 from relaypay.risk_review.models import RiskEscalation, RiskReview
@@ -124,9 +124,21 @@ def dispute_completion(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> 
 def evidence_precision(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Ratio:
     """Selected evidence fields over required fields across dispute drafts."""
     organisation_id, environment_id = scope
+    # Each citation names one or more fields; missing evidence is already listed per field.
+    citation = func.jsonb_array_elements(DisputeDraftVersion.selected_evidence).table_valued(
+        "value", name="citation"
+    )
+    selected_fields = (
+        select(
+            func.sum(func.jsonb_array_length(type_coerce(citation.c.value, JSONB)["fieldPaths"]))
+        )
+        .select_from(citation)
+        .correlate(DisputeDraftVersion)
+        .scalar_subquery()
+    )
     rows = session.execute(
         select(
-            func.jsonb_array_length(DisputeDraftVersion.selected_evidence),
+            selected_fields,
             func.jsonb_array_length(DisputeDraftVersion.missing_evidence),
         )
         .join(DisputeCase, DisputeCase.id == DisputeDraftVersion.dispute_case_id)
@@ -393,34 +405,6 @@ def completion_rate(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Rat
         or 0
     )
     return Ratio(int(succeeded), int(total))
-
-
-def step_counts(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> tuple[int, int]:
-    organisation_id, environment_id = scope
-    dead = (
-        session.scalar(
-            select(func.count())
-            .select_from(WorkflowStep)
-            .where(
-                WorkflowStep.organisation_id == organisation_id,
-                WorkflowStep.environment_id == environment_id,
-                WorkflowStep.status == "DEAD_LETTER",
-            )
-        )
-        or 0
-    )
-    total = (
-        session.scalar(
-            select(func.count())
-            .select_from(WorkflowStep)
-            .where(
-                WorkflowStep.organisation_id == organisation_id,
-                WorkflowStep.environment_id == environment_id,
-            )
-        )
-        or 0
-    )
-    return int(dead), int(total)
 
 
 def portfolio_analytics(

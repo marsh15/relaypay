@@ -4,12 +4,12 @@ import hashlib
 import io
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
 from relaypay.errors import RelayPayError
-from relaypay.identity.models import AuditRecord
+from relaypay.identity.models import AuditRecord, Environment
 from relaypay.operations.service import list_operations_resource
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.reconciliation import schedule
@@ -21,9 +21,10 @@ from relaypay.reconciliation.models import (
 )
 from relaypay.reconciliation.scale import import_streamed_statement_as_system
 from relaypay.reconciliation.schedule import (
+    CATCH_UP_DAYS,
+    StatementFetcher,
     json_statement_to_csv,
     previous_utc_day,
-    run_daily_statement_import,
 )
 from relaypay.reconciliation.service import (
     acknowledge_mismatch,
@@ -48,11 +49,22 @@ def factory() -> Iterator[sessionmaker[Session]]:
         yield session_factory
 
 
+def _created_at(factory: sessionmaker[Session], world: World, when: datetime) -> None:
+    with factory() as session, session.begin():
+        session.execute(
+            update(Environment)
+            .where(Environment.id == world.environment_id)
+            .values(created_at=when)
+        )
+
+
 def _world_with_yesterdays_payment(
     factory: sessionmaker[Session], label: str, yesterday: datetime
 ) -> World:
     world = build_world(factory, label=label)
     provider = FakeProvider()
+    # No environment is younger than its operations.
+    _created_at(factory, world, yesterday - timedelta(hours=1))
     payment_id = create_payment(factory, world)
     for command in (authorize, capture):
         operation_id = command(factory, world, payment_id)
@@ -65,6 +77,21 @@ def _world_with_yesterdays_payment(
             )
         dispatch(factory, world, operation_id, provider)
     return world
+
+
+def _older_days(now: datetime, *, but: tuple[date, ...] = ()) -> set[date]:
+    yesterday, _, _ = previous_utc_day(now)
+    days = {yesterday - timedelta(days=age) for age in range(1, CATCH_UP_DAYS)}
+    return days - set(but)
+
+
+def run_daily_statement_import(
+    factory: sessionmaker[Session], *, fetch: StatementFetcher, now: datetime
+) -> int:
+    """Import yesterday: the older days have had their turn, whatever other tests left there."""
+    return schedule.run_daily_statement_import(
+        factory, fetch=fetch, now=now, tried=_older_days(now)
+    )
 
 
 def _statement_for(factory: sessionmaker[Session], world: World, when: datetime) -> bytes:
@@ -128,6 +155,8 @@ def test_daily_import_runs_once_per_day_and_audits_as_system(
     day, start, _ = previous_utc_day(now)
     yesterday = start + timedelta(hours=12)
     world = _world_with_yesterdays_payment(factory, "schedule-once", yesterday)
+    # A quiet environment that existed yesterday never gets an import, so the day stays open.
+    _created_at(factory, build_world(factory, label="schedule-once-quiet"), start)
     statement = _statement_for(factory, world, yesterday)
     calls: list[str] = []
 
@@ -363,3 +392,100 @@ def test_a_failing_environment_does_not_stop_the_others(
             )
         )
     assert imported == {healthy.organisation_id}
+
+
+def _imported_days(factory: sessionmaker[Session], world: World) -> list[str]:
+    with factory() as session, session.begin():
+        return list(
+            session.scalars(
+                select(StatementImport.source_reference)
+                .where(StatementImport.environment_id == world.environment_id)
+                .order_by(StatementImport.source_reference)
+            )
+        )
+
+
+def test_a_missed_day_is_caught_up_oldest_first_one_export_per_run(
+    factory: sessionmaker[Session],
+) -> None:
+    now = datetime.now(UTC)
+    yesterday, start, _ = previous_utc_day(now)
+    missed = [yesterday - timedelta(days=3), yesterday - timedelta(days=2)]
+    noons = [start + timedelta(hours=12) - timedelta(days=age) for age in (3, 2)]
+    worlds = [
+        _world_with_yesterdays_payment(factory, f"schedule-missed-{index}", noon)
+        for index, noon in enumerate(noons)
+    ]
+    items = [
+        (noon, item)
+        for world, noon in zip(worlds, noons, strict=True)
+        for item in json.loads(_statement_for(factory, world, noon))["items"]
+    ]
+    fetched: list[str] = []
+
+    def fetch(reference: str, first: datetime, last: datetime) -> Iterator[dict[str, object]]:
+        fetched.append(reference)
+        assert last - first == timedelta(days=1)
+        return (item for noon, item in items if first <= noon < last)
+
+    tried = _older_days(now, but=(missed[0], missed[1]))
+    counts = [
+        schedule.run_daily_statement_import(factory, fetch=fetch, now=now, tried=tried)
+        for _ in range(3)
+    ]
+
+    assert fetched == [f"auto:{day.isoformat()}" for day in (*missed, yesterday)]
+    assert counts[0] >= 1 and counts[1] >= 1
+    for world, day in zip(worlds, missed, strict=True):
+        assert _imported_days(factory, world) == [f"auto-scoped:{day.isoformat()}"]
+
+
+def test_a_day_that_keeps_failing_does_not_block_the_next_one(
+    factory: sessionmaker[Session],
+) -> None:
+    now = datetime.now(UTC)
+    yesterday, start, _ = previous_utc_day(now)
+    broken = yesterday - timedelta(days=4)
+    _world_with_yesterdays_payment(factory, "schedule-poison", start - timedelta(days=4, hours=-9))
+    fetched: list[str] = []
+
+    def fetch(reference: str, *_: datetime) -> Iterator[dict[str, object]]:
+        fetched.append(reference)
+        if reference == f"auto:{broken.isoformat()}":
+            raise RuntimeError("the provider cannot export this day")
+        return iter(())
+
+    tried = _older_days(now, but=(broken,))
+    with pytest.raises(RuntimeError):
+        schedule.run_daily_statement_import(factory, fetch=fetch, now=now, tried=tried)
+    schedule.run_daily_statement_import(factory, fetch=fetch, now=now, tried=tried)
+
+    assert fetched == [f"auto:{broken.isoformat()}", f"auto:{yesterday.isoformat()}"]
+
+
+def test_catch_up_ignores_days_out_of_reach_and_days_before_the_environment(
+    factory: sessionmaker[Session],
+) -> None:
+    now = datetime.now(UTC)
+    yesterday, start, end = previous_utc_day(now)
+    # Too old: if the window reached this day it would be the oldest missing one.
+    _world_with_yesterdays_payment(
+        factory, "schedule-too-old", start - timedelta(days=CATCH_UP_DAYS, hours=-6)
+    )
+    young = _world_with_yesterdays_payment(factory, "schedule-young", start + timedelta(hours=6))
+    _created_at(factory, young, end + timedelta(minutes=1))
+    with factory() as session, session.begin():
+        pending, _ = schedule._pending_scopes(session, yesterday, start, end)
+    assert (young.organisation_id, young.environment_id) not in pending
+    fetched: list[str] = []
+
+    def fetch(reference: str, *_: datetime) -> Iterator[dict[str, object]]:
+        fetched.append(reference)
+        return iter(())
+
+    # An environment that existed yesterday keeps yesterday itself worth asking about.
+    _world_with_yesterdays_payment(factory, "schedule-in-reach", start + timedelta(hours=6))
+    run_daily_statement_import(factory, fetch=fetch, now=now)
+
+    assert fetched == [f"auto:{yesterday.isoformat()}"]
+    assert _imported_days(factory, young) == []

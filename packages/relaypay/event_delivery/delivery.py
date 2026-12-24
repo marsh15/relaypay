@@ -17,6 +17,7 @@ from relaypay.event_delivery.models import (
     MerchantEvent,
     WebhookDelivery,
     WebhookDeliveryAttempt,
+    WebhookEndpoint,
     WebhookEndpointVersion,
 )
 from relaypay.ids import new_uuid
@@ -59,6 +60,7 @@ class DeliveryRequest:
     event_bytes: bytes
     event_sha256: bytes
     secret: str | None
+    endpoint_active: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,13 +135,15 @@ def _load_request(
 ) -> DeliveryRequest | None:
     with factory() as session, session.begin():
         row = session.execute(
-            select(WebhookDelivery, MerchantEvent, WebhookEndpointVersion)
+            select(MerchantEvent, WebhookEndpointVersion, WebhookEndpoint.status)
+            .select_from(WebhookDelivery)
             .join(EventRecipient, EventRecipient.id == WebhookDelivery.event_recipient_id)
             .join(MerchantEvent, MerchantEvent.id == EventRecipient.merchant_event_id)
             .join(
                 WebhookEndpointVersion,
                 WebhookEndpointVersion.id == EventRecipient.endpoint_version_id,
             )
+            .join(WebhookEndpoint, WebhookEndpoint.id == WebhookEndpointVersion.webhook_endpoint_id)
             .where(
                 WebhookDelivery.id == claim.delivery_id,
                 WebhookDelivery.status == "DELIVERING",
@@ -148,7 +152,7 @@ def _load_request(
         ).one_or_none()
         if row is None:
             return None
-        _, event, version = row
+        event, version, endpoint_status = row
         try:
             secret = decrypt_webhook_secret(version.encrypted_secret, encryption_key)
         except ValueError:
@@ -159,6 +163,7 @@ def _load_request(
             event.event_bytes,
             event.event_sha256,
             secret,
+            endpoint_status == "ACTIVE",
         )
 
 
@@ -245,7 +250,7 @@ def deliver_claim(
     request = _load_request(factory, claim, encryption_key=encryption_key)
     if request is None:
         return False
-    if request.secret is None:
+    if request.secret is None or not request.endpoint_active:
         return _record_attempt(
             factory,
             claim,
@@ -254,7 +259,11 @@ def deliver_claim(
             status_code=None,
             result="TRANSPORT_ERROR",
             started_at=datetime.now(UTC),
-            safe_error_code="WEBHOOK_SECRET_UNREADABLE",
+            safe_error_code=(
+                "WEBHOOK_SECRET_UNREADABLE"
+                if request.endpoint_active
+                else "WEBHOOK_ENDPOINT_DISABLED"
+            ),
             force_dead_letter=True,
         )
     timestamp = int(datetime.now(UTC).timestamp())

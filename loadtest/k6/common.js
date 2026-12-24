@@ -82,7 +82,7 @@ export function handleSummary(data) {
     workload: {
       runId, script: __ENV.LOAD_SCRIPT || 'mixed',
       limiterLabel: __ENV.LOAD_LIMITER || 'off',
-      limiterImplemented: false,
+      limiterImplemented: true,
       vus: options.vus, duration: options.duration, thinkTimeSeconds: 0.1,
       paymentAmountPaise: 10000,
       prerequisitesIncludedInHttpMetrics: true,

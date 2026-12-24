@@ -318,10 +318,14 @@ def record_lookup_observation(
             + 1
         )
         # This lookup plus the earlier ones; webhook evidence must not count toward the
-        # indeterminate-review limit. While the customer is being waited for, lookups that
-        # verifiably said "still pending" are the provider answering, not failing to answer.
+        # indeterminate-review limit, and neither do signed not-founds within the grace period
+        # (ADR-011). While the customer is being waited for, lookups that verifiably said
+        # "still pending" are the provider answering, not failing to answer.
         waiting_for_customer = operation.pending_deadline_at is not None
-        counted = ProviderAttempt.attempt_kind == "LOOKUP"
+        counted = and_(
+            ProviderAttempt.attempt_kind == "LOOKUP",
+            ProviderAttempt.classification.is_distinct_from("VERIFIED_NOT_FOUND_WITHIN_GRACE"),
+        )
         if waiting_for_customer:
             counted = and_(
                 counted, ProviderAttempt.classification.is_distinct_from("VERIFIED_PENDING")

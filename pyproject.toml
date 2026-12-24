@@ -54,9 +54,8 @@ addopts = "-ra --strict-config --strict-markers"
 testpaths = ["tests"]
 pythonpath = [".", "packages"]
 markers = [
-  "integration: requires the Compose PostgreSQL and Redis services",
+  "integration: requires the Compose PostgreSQL and, for some tests, Redpanda",
   "concurrency: exercises database locking and race recovery",
-  "e2e: exercises the complete deployed process graph",
   "core_spec: specifications for the core decision modules (make core-spec)",
   "proof: Hypothesis, stateful or high-contention proof tests (make proof)",
   "chaos: chaos-harness runs (make chaos)",

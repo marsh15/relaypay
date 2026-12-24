@@ -11,6 +11,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -59,6 +60,12 @@ class ConnectorVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         CheckConstraint("version > 0"),
         CheckConstraint("status IN ('PENDING', 'ACTIVE', 'REVOKED')"),
         CheckConstraint("timeout_ms BETWEEN 100 AND 30000"),
+        Index(
+            "uq_connector_versions_active",
+            "connector_id",
+            unique=True,
+            postgresql_where=text("status = 'ACTIVE'"),
+        ),
     )
 
     public_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)

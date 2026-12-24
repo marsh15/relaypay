@@ -217,7 +217,14 @@ def record_payment_attempt(
                 http_status=409,
             )
         return existing
-    classification = classify_provider_code(provider_code)
+    try:
+        classification = classify_provider_code(provider_code)
+    except ValueError as error:
+        raise RelayPayError(
+            code="UNSUPPORTED_PROVIDER_CODE",
+            message="The provider code is not a supported recurring payment failure",
+            http_status=422,
+        ) from error
     if outcome not in {"VERIFIED_FAILED", "VERIFIED_SUCCEEDED", "TRANSPORT_UNKNOWN"}:
         raise ValueError("unsupported recurring payment outcome")
     previous = session.scalar(

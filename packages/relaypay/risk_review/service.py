@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from relaypay.agent_runtime.contracts import ModelRequest, StructuredModelProvider
@@ -109,6 +110,35 @@ def prepare_review(
 ) -> PreparedReview:
     """Fetch the snapshot (network I/O) and open the idempotent review shell."""
     fetched = source.fetch(site_ref)
+
+    def open_shell() -> PreparedReview:
+        return _open_review(
+            session_factory,
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            organisation_public_id=organisation_public_id,
+            environment_public_id=environment_public_id,
+            fetched=fetched,
+            source_url=source_url,
+        )
+
+    try:
+        return open_shell()
+    except IntegrityError:
+        # A concurrent first review of this site committed first; read its rows instead.
+        return open_shell()
+
+
+def _open_review(
+    session_factory: sessionmaker[Session],
+    *,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    organisation_public_id: str,
+    environment_public_id: str,
+    fetched: object,
+    source_url: str,
+) -> PreparedReview:
     with session_factory() as session, session.begin():
         snapshot_row = store_snapshot(
             session,

@@ -7,28 +7,16 @@ reproducible byte-for-byte; models never assign scores.
 
 from __future__ import annotations
 
-import re
 import statistics
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-SCORE_VERSION = 1
 MINIMUM_DOMAIN_AGE_YEARS = 1
 PRICING_OUTLIER_FACTOR = 20
 HARD_STOP_CLASSIFICATIONS = frozenset(
     {"PROHIBITED_CATEGORY", "IMPERSONATION", "COUNTERFEIT", "GUARANTEED_RETURN"}
 )
-MODEL_FINDING_TYPES = frozenset(
-    {
-        "SUSPICIOUS_LANGUAGE",
-        "UNREALISTIC_CLAIM",
-        "GUARANTEED_RETURN",
-        "PROHIBITED_CATEGORY",
-        "IMPERSONATION",
-        "COUNTERFEIT",
-    }
-)
-MAX_SCORE = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,15 +51,6 @@ def severity_for_total(total: int) -> str:
     if total >= 30:
         return "MEDIUM"
     return "LOW"
-
-
-def confidence_for(sources: int, *, model_only: bool = False) -> str:
-    """HIGH for deterministic evidence or two-source corroboration; LOW model-only."""
-    if sources >= 2:
-        return "HIGH"
-    if model_only:
-        return "LOW"
-    return "MEDIUM"
 
 
 def _site_present(snapshot: dict[str, object]) -> bool:
@@ -210,7 +189,17 @@ def check_domain(snapshot: dict[str, object], *, now: datetime) -> list[CheckRes
 
 
 def _name_tokens(value: str) -> tuple[str, ...]:
-    return tuple(re.findall(r"[0-9a-z]+", value.casefold()))
+    """Words of a name in any script: runs of letters, digits and the marks that belong to them."""
+    normalized = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", value).casefold())
+    kept: list[str] = []
+    for character in normalized:
+        category = unicodedata.category(character)
+        if category == "Cf":
+            continue  # invisible joiners inside a word, common in Indic scripts
+        kept.append(character if category[0] in "LM" or category == "Nd" else " ")
+    return tuple(
+        word for word in "".join(kept).split() if any(character.isalnum() for character in word)
+    )
 
 
 def names_consistent(merchant: object, organization: object) -> bool:
@@ -404,7 +393,3 @@ def escalation_reason(classification: str, severity: str) -> str | None:
     if severity == "HIGH":
         return "HIGH_SEVERITY"
     return None
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)

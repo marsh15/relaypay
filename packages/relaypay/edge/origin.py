@@ -73,7 +73,9 @@ def verify_origin_request(request: Request, body: bytes, settings: Settings) -> 
         or not constant_time_equal(actual_digest, supplied_digest)
     ):
         raise _rejected()
-    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    # The Worker signs the path as sent, so verify those bytes rather than the decoded path.
+    raw_path: bytes = request.scope.get("raw_path") or request.url.path.encode()
+    target = raw_path.decode("latin-1") + (f"?{request.url.query}" if request.url.query else "")
     expected = sign_origin_request(
         secret=settings.EDGE_ORIGIN_SIGNING_SECRET.get_secret_value(),
         method=request.method,
@@ -101,7 +103,7 @@ def install_edge_origin_boundary(app: FastAPI, settings: Settings) -> None:
     async def edge_origin_boundary(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        guarded = request.url.path.startswith(("/api/v1", "/api/inbound/v1"))
+        guarded = request.url.path.startswith(("/api/v1", "/api/v2", "/api/inbound/v1"))
         traceparent = request.headers.get("traceparent")
         if settings.EDGE_ORIGIN_SIGNATURE_REQUIRED and guarded:
             try:

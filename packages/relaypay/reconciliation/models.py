@@ -357,12 +357,3 @@ class MismatchWorkflowHistory(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     note: Mapped[str | None] = mapped_column(String(1000))
-
-
-IMMUTABLE_RECONCILIATION_TABLES = (
-    StatementImport,
-    StatementItem,
-    ReconciliationMatch,
-    MismatchEvidenceVersion,
-    MismatchWorkflowHistory,
-)

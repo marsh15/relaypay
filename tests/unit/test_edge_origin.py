@@ -36,6 +36,11 @@ def _app() -> FastAPI:
 
         return JSONResponse({"code": error.code}, status_code=error.http_status)
 
+    @app.post("/api/v1/items/{item}")
+    async def items(item: str) -> dict[str, str]:
+        return {"item": item}
+
+    @app.post("/api/v2/proof")
     @app.post("/api/v1/proof")
     async def proof(request: Request):  # type: ignore[no-untyped-def]
         return {"body": (await request.body()).decode()}
@@ -74,3 +79,36 @@ def test_edge_bypass_and_tampering_are_rejected_but_signed_bytes_and_trace_pass(
     assert response.headers["x-relaypay-traceparent"] == traceparent
     headers["x-relaypay-edge-signature"] = "0" * 64
     assert client.post("/api/v1/proof", content=body, headers=headers).status_code == 401
+
+
+def _signed(target: str) -> dict[str, str]:
+    values = {
+        "timestamp": str(int(time.time())),
+        "nonce": "1" * 32,
+        "body_sha256": hashlib.sha256(b"{}").hexdigest(),
+        "traceparent": "00-" + "2" * 32 + "-" + "3" * 16 + "-01",
+    }
+    return {
+        "x-relaypay-edge-key-id": "v1",
+        "x-relaypay-edge-timestamp": values["timestamp"],
+        "x-relaypay-edge-nonce": values["nonce"],
+        "x-relaypay-edge-body-sha256": values["body_sha256"],
+        "x-relaypay-edge-signature": sign_origin_request(
+            secret="edge-test-secret", method="POST", target=target, **values
+        ),
+        "traceparent": values["traceparent"],
+    }
+
+
+def test_v2_commands_need_an_edge_signature_too() -> None:
+    client = TestClient(_app())
+    assert client.post("/api/v2/proof", content=b"{}").status_code == 401
+    signed = client.post("/api/v2/proof", content=b"{}", headers=_signed("/api/v2/proof"))
+    assert signed.status_code == 200
+
+
+def test_the_signature_covers_the_path_as_sent() -> None:
+    target = "/api/v1/items/pay%2Da"
+    response = TestClient(_app()).post(target, content=b"{}", headers=_signed(target))
+    assert response.status_code == 200
+    assert response.json() == {"item": "pay-a"}

@@ -113,6 +113,24 @@ def list_memberships(
     )
 
 
+def _has_other_admin(session: Session, organisation_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    return (
+        session.scalar(
+            select(OrganisationMembership.user_id)
+            .join(User, User.id == OrganisationMembership.user_id)
+            .where(
+                OrganisationMembership.organisation_id == organisation_id,
+                OrganisationMembership.user_id != user_id,
+                OrganisationMembership.role == "ORGANISATION_ADMIN",
+                OrganisationMembership.status == "ACTIVE",
+                User.status == "ACTIVE",
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def set_membership(
     session: Session,
     *,
@@ -122,6 +140,13 @@ def set_membership(
     status: Literal["ACTIVE", "DISABLED"],
 ) -> OrganisationMembership:
     require_organisation_admin(principal)
+    # One membership change per organisation at a time, so two administrators removing each
+    # other cannot both pass the last-administrator check.
+    session.scalar(
+        select(Organisation.id)
+        .where(Organisation.id == principal.organisation_id)
+        .with_for_update(key_share=True)
+    )
     user = session.scalar(select(User).where(User.email_normalized == email.strip().casefold()))
     if user is None:
         raise not_found("User")
@@ -155,6 +180,14 @@ def set_membership(
         session.add(membership)
         action = "MEMBERSHIP_CREATED"
     else:
+        if (role, status) != ("ORGANISATION_ADMIN", "ACTIVE") and not _has_other_admin(
+            session, principal.organisation_id, user.id
+        ):
+            raise RelayPayError(
+                code="LAST_ORGANISATION_ADMIN",
+                message="An organisation must keep at least one active administrator",
+                http_status=409,
+            )
         membership.role = role
         membership.status = status
     append_audit(

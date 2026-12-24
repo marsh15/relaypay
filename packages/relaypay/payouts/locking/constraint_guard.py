@@ -2,7 +2,9 @@
 
 No application-level lock and no application balance check. The reservation is inserted and the
 deferred coverage trigger (migration 0020) enforces ``sum(reserved) <= available`` at commit,
-raising SQLSTATE 23514 (check_violation), which is reported as INSUFFICIENT. A repeated
+raising SQLSTATE 23514 (check_violation), which is reported as INSUFFICIENT. The trigger does not
+know about a merchant receivable, so unlike the other strategies this one can reserve funds the
+merchant still owes. It is a benchmark alternative that no service path uses. A repeated
 idempotency key returns REPLAYED. See PROVENANCE.md.
 """
 

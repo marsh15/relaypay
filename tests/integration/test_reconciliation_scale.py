@@ -4,6 +4,7 @@ Algorithm 2 must classify exactly like algorithm 1 for the types they share, whi
 differential test asserts on the same logical statement imported both ways.
 """
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -11,8 +12,10 @@ import json
 import tempfile
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import psycopg
 import pytest
@@ -43,6 +46,7 @@ from relaypay.reconciliation.models import (
     StatementItem,
 )
 from relaypay.reconciliation.scale import (
+    StreamedStatementHasher,
     complete_chunked_reconciliation,
     import_streamed_statement,
 )
@@ -50,6 +54,7 @@ from relaypay.reconciliation.schedule import json_statement_to_csv
 from relaypay.reconciliation.service import (
     claim_reconciliation_run,
     import_statement,
+    list_mismatches,
     process_reconciliation_claim,
     run_reconciliation_batch,
 )
@@ -58,6 +63,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
+from apps.api.routes import admin
 from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import World, build_world, paid_payment
@@ -869,3 +875,193 @@ def test_a_transient_error_resumes_the_run_and_a_permanent_one_fails_it(
         done = session.get(ReconciliationRun, run.id)
         assert done is not None
         assert (done.status, done.progress_ordinal) == ("COMPLETED", len(items))
+
+
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def test_quoted_empty_identifiers_are_rejected(factory: sessionmaker[Session]) -> None:
+    world = build_world(factory, label="recon-empty-identifiers")
+    when = datetime.now(UTC)
+    good = _item(None, when=when)
+    for field in ("providerItemId", "stableKey"):
+        # COPY reads an unquoted empty field as NULL and a quoted one as an empty string.
+        raw = _csv_bytes([{**good, field: "MARK"}]).replace(b"MARK", b'""')
+        with pytest.raises(RelayPayError) as refused:
+            _import_v2(factory, world, raw, when=when)
+        assert refused.value.code == "INVALID_STATEMENT"
+        assert f"row 1 has an invalid {field}" in refused.value.message
+    _assert_nothing_stored(factory, world)
+
+
+@pytest.mark.parametrize("prefix", ["auto:", "auto-scoped:"])
+def test_a_manual_import_cannot_use_the_schedulers_references(
+    factory: sessionmaker[Session], prefix: str
+) -> None:
+    world = build_world(factory, label="recon-reserved-reference")
+    when = datetime.now(UTC)
+    items = [_item(None, when=when)]
+    reference = f"{prefix}{when.date().isoformat()}"
+    with pytest.raises(RelayPayError) as streamed:
+        _import_v2(factory, world, _csv_bytes(items), when=when, reference=reference)
+    with pytest.raises(RelayPayError) as inline, factory() as session, session.begin():
+        import_statement(
+            session,
+            principal=world.admin_principal,
+            environment_public_id=world.environment_public_id,
+            provider="PAYMENT_PROVIDER",
+            source_reference=reference,
+            source_format="JSON",
+            period_start=when - timedelta(hours=1),
+            period_end=when + timedelta(hours=1),
+            raw_bytes=_json_bytes(items),
+        )
+    for refused in (streamed, inline):
+        assert (refused.value.code, refused.value.http_status) == ("INVALID_STATEMENT", 422)
+        assert "reserved" in refused.value.message
+    _assert_nothing_stored(factory, world)
+
+
+def test_the_capped_mismatch_list_shows_the_newest_first(factory: sessionmaker[Session]) -> None:
+    world = build_world(factory, label="recon-newest-first")
+    when = datetime.now(UTC)
+    runs = []
+    for _ in range(2):
+        items = [_item(None, when=when) for _ in range(3)]
+        _, run, _ = _import_v2(factory, world, _csv_bytes(items), when=when)
+        _run(factory, run)
+        runs.append(run.id)
+    with factory() as session, session.begin():
+        scope = {
+            "principal": world.admin_principal,
+            "environment_public_id": world.environment_public_id,
+        }
+        everything = list_mismatches(session, **scope)
+        assert [row.reconciliation_run_id for row in everything] == [runs[1]] * 3 + [runs[0]] * 3
+        # One run's rows share a creation time, so the id has to settle their order.
+        keys = [(row.created_at, row.id) for row in everything]
+        assert keys == sorted(keys, reverse=True)
+        assert list_mismatches(session, **scope, limit=2) == everything[:2]
+
+
+@contextmanager
+def _signed_in(
+    factory: sessionmaker[Session], world: World
+) -> Iterator[tuple[TestClient, dict[str, str]]]:
+    with factory() as session, session.begin():
+        user = session.get(User, world.admin_principal.user_id)
+        assert user is not None
+        email = user.email_normalized
+    with TestClient(create_app(_http_settings())) as client:
+        login = client.post(
+            "/api/session/login",
+            json={"email": email, "password": "Synthetic-World-Admin-Password!"},
+        )
+        assert login.status_code == 200, login.text
+        yield client, {"X-CSRF-Token": login.json()["csrfToken"]}
+
+
+def _stream_params(when: datetime, reference: str | None = None) -> dict[str, str]:
+    return {
+        "sourceReference": reference or f"http-{uuid.uuid4().hex}",
+        "periodStart": (when - timedelta(hours=1)).isoformat(),
+        "periodEnd": (when + timedelta(hours=1)).isoformat(),
+    }
+
+
+def test_http_streamed_import_checks_scope_and_reference_before_reading_the_body(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = build_world(factory, label="recon-http-scope")
+    foreign = build_world(factory, label="recon-http-foreign")
+    when = datetime.now(UTC)
+    raw = _csv_bytes([_item(None, when=when)])
+
+    def spooling_is_forbidden(*_: object, **__: object) -> None:
+        raise AssertionError("the body was spooled before the scope check")
+
+    path = "/api/admin/v1/environments/{}/statement-imports/stream"
+    with _signed_in(factory, world) as (client, headers):
+        monkeypatch.setattr(tempfile, "SpooledTemporaryFile", spooling_is_forbidden)
+        other_tenant = client.post(
+            path.format(foreign.environment_public_id),
+            params=_stream_params(when),
+            headers=headers,
+            content=raw,
+        )
+        reserved = client.post(
+            path.format(world.environment_public_id),
+            params=_stream_params(when, "auto-scoped:2026-12-22"),
+            headers=headers,
+            content=raw,
+        )
+
+    assert other_tenant.status_code == 404, other_tenant.text
+    assert other_tenant.json()["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert reserved.status_code == 422, reserved.text
+    assert reserved.json()["error"]["code"] == "INVALID_STATEMENT"
+
+
+def test_http_imports_keep_blocking_work_off_the_event_loop(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = build_world(factory, label="recon-http-threads")
+    when = datetime.now(UTC)
+    items = [_item(None, when=when) for _ in range(200)]
+    raw = _csv_bytes(items)
+    blocks = [raw[start : start + 1000] for start in range(0, len(raw), 1000)]
+    writes: list[int] = []
+    on_loop: list[bool] = []
+
+    class RecordingHasher(StreamedStatementHasher):
+        def write(self, block: bytes) -> None:
+            on_loop.append(_on_event_loop())
+            writes.append(len(block))
+            super().write(block)
+
+    def recording_import(*args: Any, **kwargs: Any) -> Any:
+        on_loop.append(_on_event_loop())
+        return import_statement(*args, **kwargs)
+
+    monkeypatch.setattr(admin, "StreamedStatementHasher", RecordingHasher)
+    monkeypatch.setattr(admin, "SPOOL_CHUNK_BYTES", 8_000)
+    monkeypatch.setattr(admin, "import_statement", recording_import)
+    path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports"
+    with _signed_in(factory, world) as (client, headers):
+        streamed = client.post(
+            f"{path}/stream", params=_stream_params(when), headers=headers, content=iter(blocks)
+        )
+        form = {"provider": "PAYMENT_PROVIDER", "sourceFormat": "JSON", **_stream_params(when)}
+        inline = client.post(
+            path,
+            headers=headers,
+            data=form,
+            files={"statement": ("statement.json", _json_bytes(items), "application/json")},
+        )
+
+    assert streamed.status_code == 201, streamed.text
+    assert streamed.json()["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert inline.status_code == 201, inline.text
+    assert sum(writes) == len(raw)
+    assert len(writes) > 1 and all(size >= 8_000 for size in writes[:-1])
+    assert on_loop == [False] * (len(writes) + 1)
+
+
+def test_the_streamed_import_declares_its_body_and_answers() -> None:
+    document = create_app(_http_settings()).openapi()
+    operation = document["paths"][
+        "/api/admin/v1/environments/{environment_id}/statement-imports/stream"
+    ]["post"]
+    assert operation["requestBody"] == {
+        "required": True,
+        "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}},
+    }
+    for status in ("200", "201"):
+        schema = operation["responses"][status]["content"]["application/json"]["schema"]
+        fields = document["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
+        assert set(fields["required"]) == {"id", "runId", "runStatus", "algorithmVersion", "sha256"}

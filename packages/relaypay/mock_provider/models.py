@@ -24,8 +24,10 @@ class ProviderAccount(ProviderBase):
     __tablename__ = "provider_accounts"
     __table_args__ = (
         CheckConstraint(
+            # A CHECK passes when it is NULL, so the second branch must rule NULLs out itself.
             "(fee_mdr_bps IS NULL AND fee_fixed_paise IS NULL AND fee_gst_bps IS NULL) OR "
-            "(fee_mdr_bps BETWEEN 0 AND 10000 AND fee_fixed_paise >= 0 "
+            "(fee_mdr_bps IS NOT NULL AND fee_fixed_paise IS NOT NULL AND fee_gst_bps IS NOT NULL "
+            "AND fee_mdr_bps BETWEEN 0 AND 10000 AND fee_fixed_paise >= 0 "
             "AND fee_gst_bps BETWEEN 0 AND 10000)",
             name="provider_accounts_fee_terms_check",
         ),

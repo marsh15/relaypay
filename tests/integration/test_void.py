@@ -4,9 +4,11 @@ import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from relaypay.errors import RelayPayError
+from relaypay.evidence.service import payment_evidence
 from relaypay.ledger.models import Posting
 from relaypay.payments.expiry import expire_authorizations
 from relaypay.payments.models import Authorization, PaymentIntent, Void
@@ -24,7 +26,9 @@ from tests.support.world import (
     create_payment,
     dispatch,
     operation_status,
+    paid_payment,
     recover,
+    refund,
     void,
 )
 
@@ -217,3 +221,40 @@ def test_void_racing_capture_initiates_exactly_one(
     assert len(accepted) == 1, outcomes
     loser = "capture" if accepted == ["void"] else "void"
     assert outcomes[loser] in {"VOID_IN_PROGRESS", "PAYMENT_NOT_VOIDABLE"}, outcomes
+
+
+def test_evidence_reports_the_payment_status_and_the_void(factory: sessionmaker[Session]) -> None:
+    world, payment, provider = _authorized(factory, "void-evidence")
+
+    def evidence() -> dict[str, Any]:
+        with factory() as session, session.begin():
+            result = payment_evidence(
+                session, organisation_id=world.organisation_id, payment_public_id=payment
+            )
+        assert result is not None
+        return result
+
+    assert evidence()["paymentIntent"]["status"] == "AUTHORIZED"
+    void(factory, world, payment, provider)
+    after = evidence()
+    assert after["paymentIntent"]["status"] == "CANCELLED"
+    assert [item["type"] for item in after["resources"]] == ["AUTHORIZATION", "VOID"]
+
+
+def test_evidence_postings_name_their_journal_and_partial_refunds_show(
+    factory: sessionmaker[Session],
+) -> None:
+    world = build_world(factory, label="refund-evidence")
+    provider = FakeProvider()
+    flow = paid_payment(factory, world, provider)
+    refund(factory, world, flow.payment_id, 40_000, provider)
+
+    with factory() as session, session.begin():
+        result = payment_evidence(
+            session, organisation_id=world.organisation_id, payment_public_id=flow.payment_id
+        )
+    assert result is not None
+    assert result["paymentIntent"]["status"] == "PARTIALLY_REFUNDED"
+    journals = {item["id"] for item in result["ledger"]["journals"]}
+    assert len(journals) == 2
+    assert {item["journalId"] for item in result["ledger"]["postings"]} == journals

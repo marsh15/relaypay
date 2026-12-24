@@ -16,6 +16,7 @@ from relaypay.ledger.models import LedgerAccount
 from relaypay.ledger.service import post_capture_journal
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.payments.service import (
+    HTTPResult,
     create_payment_intent,
     initiate_authorization,
     initiate_capture,
@@ -461,3 +462,38 @@ def test_concurrent_refunds_cannot_over_reserve(
             )
         )
         assert reserved == 70_000
+
+
+def test_a_payment_stored_before_the_amount_limit_still_replays(
+    factory: sessionmaker[Session],
+    merchant: tuple[uuid.UUID, Customer],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organisation_id, customer = merchant
+
+    def create(amount: int) -> HTTPResult:
+        payload = PaymentIntentCreate(
+            customer_id=customer.public_id, merchant_reference="large", amount=amount
+        )
+        return create_payment_intent(
+            factory,
+            organisation_id=organisation_id,
+            payload=payload,
+            idempotency_key="limit-replay",
+            fingerprint=build_fingerprint(
+                api_version="v1",
+                method="POST",
+                route_template="/payment_intents",
+                path_params={},
+                body=payload,
+            ),
+            key_pepper=KEY_PEPPER,
+        )
+
+    first = create(5_000)
+    monkeypatch.setattr("relaypay.payments.service.MAX_PAYMENT_AMOUNT", 1_000)
+    again = create(5_000)
+    assert (again.status_code, again.body, again.replayed) == (201, first.body, True)
+    with pytest.raises(RelayPayError) as reused:
+        create(6_000)
+    assert reused.value.code == "IDEMPOTENCY_KEY_REUSED"

@@ -6,8 +6,8 @@ For each leased ``psp_events`` row:
    kind, reference, amount, currency). The envelope signature was verified at ingest; a
    mismatch is evidence of a broken provider, so the event goes to REVIEW and the operation is
    marked for review, exactly as a mismatched lookup is.
-2. Ask the maintainer's ``decide`` what the event means for the operation's current state.
-   Until it is implemented, the event is DEFERRED: polling stays the guarantee (ADR-002).
+2. Ask ``decide`` (``psp/ordering.py``) what the event means for the operation's current state.
+   Polling stays the guarantee (ADR-002).
 3. ``Apply``: record a WEBHOOK ``ProviderAttempt`` and finalize through the one finalizer. This
    is the only path that moves money. ``Ignore`` / ``Review`` change only the event.
 

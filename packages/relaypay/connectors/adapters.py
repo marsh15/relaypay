@@ -110,3 +110,19 @@ class BankConnectorAdapter(SignedHTTPConnectorAdapter):
             signing_secret=signing_secret,
             timeout_seconds=timeout_seconds,
         )
+
+
+class CommerceConnectorAdapter(SignedHTTPConnectorAdapter):
+    """Used for its health check. Order events reach the store through its own service."""
+
+    capability = "commerce.orders"
+
+    def __init__(self, *, base_url: str, signing_secret: str, timeout_seconds: float) -> None:
+        super().__init__(
+            base_url=base_url,
+            mutation_path="/v1/orders",
+            lookup_path="/v1/orders/{stable_key}",
+            health_path="/health/connector",
+            signing_secret=signing_secret,
+            timeout_seconds=timeout_seconds,
+        )

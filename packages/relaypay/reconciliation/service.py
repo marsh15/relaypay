@@ -6,7 +6,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -49,7 +49,14 @@ _FIELDS = {
     "status",
     "occurredAt",
 }
-
+# What the provider charged for the item, when its statement says: both fields or neither.
+_FEE_FIELDS = {"feeAmount", "taxAmount"}
+# The scheduler names its own imports with these prefixes (``auto:`` before rows were attributed
+# to tenants). A manual import under one would make the daily import treat that day as done.
+AUTO_SOURCE_PREFIX = "auto:"
+SCOPED_AUTO_SOURCE_PREFIX = "auto-scoped:"
+_MAX_BIGINT = 2**63 - 1
+MAX_EVIDENCE_VERSIONS_READ = 20
 
 # A worker tick matches streamed runs in chunks of this many rows and hands a run back once this
 # much time has passed, so other periodic tasks keep running. A 50,000-row API chunk can take tens
@@ -67,6 +74,8 @@ class ParsedStatementItem:
     currency: str
     provider_status: str
     occurred_at: datetime
+    fee_amount: int | None = None
+    tax_amount: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,15 +98,26 @@ class InternalEffect:
     status: str
     journal_id: uuid.UUID | None
     resource_public_id: str
+    fee_amount: int | None = None
+    gst_amount: int | None = None
 
 
 def _invalid_statement(message: str) -> RelayPayError:
     return RelayPayError(code="INVALID_STATEMENT", message=message, http_status=422)
 
 
+# JSON escapes can spell characters that PostgreSQL text cannot store.
+_UNSTORABLE_TEXT = re.compile(r"[\x00\ud800-\udfff]")
+
+
 def _required_text(row: dict[str, object], field: str, *, max_length: int = 128) -> str:
     value = row.get(field)
-    if not isinstance(value, str) or not value or len(value) > max_length:
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > max_length
+        or _UNSTORABLE_TEXT.search(value)
+    ):
         raise _invalid_statement(f"Statement field {field} is invalid")
     return value
 
@@ -115,10 +135,22 @@ def _parse_time(value: object) -> datetime:
 
 
 _AMOUNT_TEXT = re.compile(r"[1-9][0-9]{0,17}|0")
+_CHARGE_TEXT = re.compile(r"[0-9]{1,18}")
+
+
+def _optional_charge(row: dict[str, object], field: str) -> int | None:
+    value = row.get(field)
+    if value is None:
+        return None
+    if isinstance(value, str) and _CHARGE_TEXT.fullmatch(value) is not None:
+        return int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= _MAX_BIGINT:
+        return value
+    raise _invalid_statement(f"Statement field {field} is invalid")
 
 
 def _parse_row(row: dict[str, object]) -> ParsedStatementItem:
-    if set(row) != _FIELDS:
+    if set(row) not in (_FIELDS, _FIELDS | _FEE_FIELDS):
         raise _invalid_statement("Statement item fields do not match the supported schema")
     amount_value = row.get("amount")
     if isinstance(amount_value, str):
@@ -133,11 +165,13 @@ def _parse_row(row: dict[str, object]) -> ParsedStatementItem:
         raise _invalid_statement("Statement field amount is invalid")
     if amount <= 0:
         raise _invalid_statement("Statement field amount must be positive")
+    if amount > _MAX_BIGINT:
+        raise _invalid_statement("Statement field amount is invalid")
     operation_kind = _required_text(row, "operationKind", max_length=16)
     if operation_kind not in {"AUTHORIZE", "CAPTURE", "REFUND", "VOID"}:
         raise _invalid_statement("Statement operation kind is unsupported")
     currency = _required_text(row, "currency", max_length=3)
-    if len(currency) != 3 or not currency.isalpha() or not currency.isupper():
+    if re.fullmatch(r"[A-Z]{3}", currency) is None:
         raise _invalid_statement("Statement currency must be an uppercase three-letter code")
     provider_status = _required_text(row, "status", max_length=16)
     if provider_status not in {"PENDING", "SUCCEEDED", "DECLINED"}:
@@ -150,6 +184,8 @@ def _parse_row(row: dict[str, object]) -> ParsedStatementItem:
         currency=currency,
         provider_status=provider_status,
         occurred_at=_parse_time(row.get("occurredAt")),
+        fee_amount=_optional_charge(row, "feeAmount"),
+        tax_amount=_optional_charge(row, "taxAmount"),
     )
 
 
@@ -166,9 +202,10 @@ def parse_statement(raw_bytes: bytes, source_format: str) -> list[ParsedStatemen
     if source_format == "JSON":
         try:
             document = json.loads(text)
-        except (json.JSONDecodeError, RecursionError) as error:
+        except (ValueError, RecursionError) as error:
             # A body nested a few hundred thousand levels deep exhausts the parser's recursion
-            # limit; it is malformed input, not a server error.
+            # limit, and an integer of thousands of digits is a plain ValueError; both are
+            # malformed input, not a server error.
             raise _invalid_statement("Statement JSON is malformed") from error
         if not isinstance(document, dict) or set(document) != {"items"}:
             raise _invalid_statement("Statement JSON must contain only an items array")
@@ -200,6 +237,35 @@ def parse_statement(raw_bytes: bytes, source_format: str) -> list[ParsedStatemen
     return parsed
 
 
+def manual_import_environment(
+    session: Session,
+    *,
+    principal: Principal,
+    environment_public_id: str,
+    source_reference: str,
+) -> Environment:
+    """Check everything about a manual import that does not need its body."""
+    require_organisation_admin(principal)
+    if (
+        not source_reference
+        or len(source_reference) > 128
+        or _UNSTORABLE_TEXT.search(source_reference)
+    ):
+        raise _invalid_statement("Statement source reference is invalid")
+    if source_reference.startswith((AUTO_SOURCE_PREFIX, SCOPED_AUTO_SOURCE_PREFIX)):
+        raise _invalid_statement("Statement source reference prefix is reserved")
+    environment = session.scalar(
+        select(Environment).where(
+            Environment.organisation_id == principal.organisation_id,
+            Environment.public_id == environment_public_id,
+            Environment.status == "ACTIVE",
+        )
+    )
+    if environment is None:
+        raise not_found("Environment")
+    return environment
+
+
 def import_statement(
     session: Session,
     *,
@@ -212,24 +278,18 @@ def import_statement(
     period_end: datetime,
     raw_bytes: bytes,
 ) -> StatementImportResult:
-    require_organisation_admin(principal)
+    environment = manual_import_environment(
+        session,
+        principal=principal,
+        environment_public_id=environment_public_id,
+        source_reference=source_reference,
+    )
     if provider != "PAYMENT_PROVIDER":
         raise _invalid_statement("Statement provider is unsupported")
-    if not source_reference or len(source_reference) > 128:
-        raise _invalid_statement("Statement source reference is invalid")
     if period_start.tzinfo is None or period_end.tzinfo is None or period_end <= period_start:
         raise _invalid_statement("Statement period is invalid")
     normalized_format = source_format.upper()
     digest = hashlib.sha256(raw_bytes).digest()
-    environment = session.scalar(
-        select(Environment).where(
-            Environment.organisation_id == principal.organisation_id,
-            Environment.public_id == environment_public_id,
-            Environment.status == "ACTIVE",
-        )
-    )
-    if environment is None:
-        raise not_found("Environment")
     source_lock_material = (
         f"{principal.organisation_id}:{environment.id}:{provider}:{source_reference}".encode()
     )
@@ -269,6 +329,13 @@ def import_statement(
     parsed = parse_statement(raw_bytes, normalized_format)
     if any(item.occurred_at < period_start or item.occurred_at >= period_end for item in parsed):
         raise _invalid_statement("Statement item occurrence is outside the declared period")
+    algorithm_version = RECONCILIATION_ALGORITHM_VERSION
+    if any(item.fee_amount is not None or item.tax_amount is not None for item in parsed):
+        # Only algorithm 2 compares fees and tax. scale.py imports this module, hence the
+        # local import.
+        from relaypay.reconciliation.scale import STREAM_ALGORITHM_VERSION
+
+        algorithm_version = STREAM_ALGORITHM_VERSION
     statement_import = StatementImport(
         public_id=new_public_id("stmt"),
         organisation_id=principal.organisation_id,
@@ -297,6 +364,8 @@ def import_statement(
                 currency=item.currency,
                 provider_status=item.provider_status,
                 occurred_at=item.occurred_at,
+                fee_amount=item.fee_amount,
+                tax_amount=item.tax_amount,
             )
             for ordinal, item in enumerate(parsed, 1)
         ]
@@ -306,7 +375,7 @@ def import_statement(
         organisation_id=principal.organisation_id,
         environment_id=environment.id,
         statement_import_id=statement_import.id,
-        algorithm_version=RECONCILIATION_ALGORITHM_VERSION,
+        algorithm_version=algorithm_version,
         status="PENDING",
         attempt_count=0,
     )
@@ -319,7 +388,7 @@ def import_statement(
         target_type="STATEMENT_IMPORT",
         target_id=statement_import.public_id,
         details={
-            "algorithmVersion": RECONCILIATION_ALGORITHM_VERSION,
+            "algorithmVersion": algorithm_version,
             "format": normalized_format,
             "itemCount": len(parsed),
             "provider": provider,
@@ -403,6 +472,8 @@ def _internal_effects(
             capture.status,
             capture.journal_id,
             capture.public_id,
+            capture.fee_amount,
+            capture.gst_amount,
         )
     for void in session.scalars(select(Void).where(Void.provider_operation_id.in_(operation_ids))):
         effects[void.provider_operation_id] = InternalEffect(
@@ -428,6 +499,16 @@ def _evidence(
     internal: InternalEffect | None,
     reason: str,
 ) -> dict[str, object]:
+    # The same optional fields algorithm 2 records (``scale._evidence_document``): what RelayPay
+    # charged is evidence only when the statement made a fee claim to compare.
+    claimed: dict[str, object] = {}
+    if statement_item is not None and statement_item.fee_amount is not None:
+        claimed["feeAmount"] = statement_item.fee_amount
+    if statement_item is not None and statement_item.tax_amount is not None:
+        claimed["taxAmount"] = statement_item.tax_amount
+    charged: dict[str, object] = {}
+    if claimed and internal is not None and internal.fee_amount is not None:
+        charged = {"feeAmount": internal.fee_amount, "gstAmount": internal.gst_amount}
     return {
         "internal": (
             {
@@ -436,6 +517,7 @@ def _evidence(
                 "journalId": str(internal.journal_id) if internal.journal_id else None,
                 "resourceId": internal.resource_public_id,
                 "status": internal.status,
+                **charged,
             }
             if internal is not None
             else None
@@ -459,6 +541,7 @@ def _evidence(
                 "kind": statement_item.operation_kind,
                 "stableKey": statement_item.stable_key,
                 "status": statement_item.provider_status,
+                **claimed,
             }
             if statement_item is not None
             else None
@@ -912,6 +995,40 @@ def resolve_mismatch(
     return mismatch
 
 
+def read_mismatch(
+    session: Session,
+    *,
+    principal: Principal,
+    environment_public_id: str,
+    mismatch_public_id: str,
+) -> tuple[ReconciliationMismatch, list[MismatchEvidenceVersion]]:
+    """One mismatch and its evidence versions, newest first."""
+    mismatch = _scoped_mismatch(
+        session,
+        principal=principal,
+        environment_public_id=environment_public_id,
+        mismatch_public_id=mismatch_public_id,
+    )
+    versions = session.scalars(
+        select(MismatchEvidenceVersion)
+        .where(MismatchEvidenceVersion.reconciliation_mismatch_id == mismatch.id)
+        .order_by(MismatchEvidenceVersion.version.desc())
+        .limit(MAX_EVIDENCE_VERSIONS_READ)
+    )
+    return mismatch, list(versions)
+
+
+def journal_public_ids(
+    session: Session, mismatches: Sequence[ReconciliationMismatch]
+) -> dict[uuid.UUID, str]:
+    """Public ids of the compensating journals linked to these mismatches."""
+    linked = [item.compensating_journal_id for item in mismatches if item.compensating_journal_id]
+    if not linked:
+        return {}
+    rows = session.execute(select(Journal.id, Journal.public_id).where(Journal.id.in_(linked)))
+    return dict(rows.tuples().all())
+
+
 def refresh_mismatch_evidence(
     session: Session,
     *,
@@ -994,7 +1111,8 @@ def list_mismatches(
             Environment.public_id == environment_public_id,
             text(VISIBLE_MISMATCH_SQL),
         )
-        .order_by(ReconciliationMismatch.created_at, ReconciliationMismatch.id)
+        # Newest first: the list is capped, so oldest first would hide every later mismatch.
+        .order_by(ReconciliationMismatch.created_at.desc(), ReconciliationMismatch.id.desc())
         .limit(limit)
     )
     if workflow_status is not None:

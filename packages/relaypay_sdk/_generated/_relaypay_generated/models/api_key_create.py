@@ -8,6 +8,7 @@ from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
+from ..models.api_key_create_scopes_item import APIKeyCreateScopesItem
 from typing import cast
 
 
@@ -24,11 +25,11 @@ class APIKeyCreate:
     """ 
         Attributes:
             name (str):
-            scopes (list[str]):
+            scopes (list[APIKeyCreateScopesItem]):
      """
 
     name: str
-    scopes: list[str]
+    scopes: list[APIKeyCreateScopesItem]
 
 
 
@@ -37,7 +38,10 @@ class APIKeyCreate:
     def to_dict(self) -> dict[str, Any]:
         name = self.name
 
-        scopes = self.scopes
+        scopes = []
+        for scopes_item_data in self.scopes:
+            scopes_item = scopes_item_data.value
+            scopes.append(scopes_item)
 
 
 
@@ -58,7 +62,14 @@ class APIKeyCreate:
         d = dict(src_dict)
         name = d.pop("name")
 
-        scopes = cast(list[str], d.pop("scopes"))
+        scopes = []
+        _scopes = d.pop("scopes")
+        for scopes_item_data in (_scopes):
+            scopes_item = APIKeyCreateScopesItem(scopes_item_data)
+
+
+
+            scopes.append(scopes_item)
 
 
         api_key_create = cls(

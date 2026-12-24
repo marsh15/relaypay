@@ -133,10 +133,6 @@ _RESOURCES: dict[str, ResourceQuery] = {
 }
 
 
-def resource_names() -> tuple[str, ...]:
-    return tuple(_RESOURCES)
-
-
 def _json_value(value: Any) -> object:
     if isinstance(value, datetime):
         return value.isoformat()

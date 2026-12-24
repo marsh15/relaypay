@@ -38,7 +38,7 @@ from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.models import AuditRecord, Environment
 from relaypay.identity.security import Principal
-from relaypay.identity.service import append_audit, require_organisation_admin
+from relaypay.identity.service import append_audit
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.reconciliation.models import (
     MismatchEvidenceVersion,
@@ -48,7 +48,7 @@ from relaypay.reconciliation.models import (
     StatementImport,
     StatementItem,
 )
-from relaypay.reconciliation.service import StatementImportResult
+from relaypay.reconciliation.service import StatementImportResult, manual_import_environment
 
 STREAM_ALGORITHM_VERSION = 2
 CHUNK_ORDINALS = 50_000
@@ -133,8 +133,9 @@ _VALIDATE = text(
     """
     SELECT ordinal, reason FROM (
       SELECT ordinal, CASE
-        WHEN provider_item_id IS NULL OR length(provider_item_id) > 128 THEN 'providerItemId'
-        WHEN stable_key IS NULL OR length(stable_key) > 128 THEN 'stableKey'
+        WHEN provider_item_id IS NULL OR length(provider_item_id) NOT BETWEEN 1 AND 128
+             THEN 'providerItemId'
+        WHEN stable_key IS NULL OR length(stable_key) NOT BETWEEN 1 AND 128 THEN 'stableKey'
         WHEN operation_kind IS NULL
              OR operation_kind NOT IN ('AUTHORIZE', 'CAPTURE', 'REFUND', 'VOID')
              THEN 'operationKind'
@@ -171,16 +172,12 @@ def import_streamed_statement(
     run, or nothing does. Repeating the same ``source_reference`` with the same bytes returns the
     original import; different bytes under a known reference are refused.
     """
-    require_organisation_admin(principal)
-    environment = session.scalar(
-        select(Environment).where(
-            Environment.organisation_id == principal.organisation_id,
-            Environment.public_id == environment_public_id,
-            Environment.status == "ACTIVE",
-        )
+    environment = manual_import_environment(
+        session,
+        principal=principal,
+        environment_public_id=environment_public_id,
+        source_reference=source_reference,
     )
-    if environment is None:
-        raise not_found("Environment")
     return _import_streamed(
         session,
         environment=environment,

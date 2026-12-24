@@ -11,6 +11,7 @@ from relaypay.event_delivery.models import (
     MerchantEvent,
     WebhookDelivery,
     WebhookDeliveryAttempt,
+    WebhookEndpoint,
     WebhookEndpointVersion,
 )
 from relaypay.identity.security import Principal
@@ -108,6 +109,21 @@ def replay_delivery(
             raise RelayPayError(
                 code="DELIVERY_NOT_TERMINAL",
                 message="Only a terminal webhook delivery can be replayed",
+                http_status=409,
+            )
+        endpoint_status = session.scalar(
+            select(WebhookEndpoint.status)
+            .join(
+                WebhookEndpointVersion,
+                WebhookEndpointVersion.webhook_endpoint_id == WebhookEndpoint.id,
+            )
+            .join(EventRecipient, EventRecipient.endpoint_version_id == WebhookEndpointVersion.id)
+            .where(EventRecipient.id == original.event_recipient_id)
+        )
+        if endpoint_status != "ACTIVE":
+            raise RelayPayError(
+                code="WEBHOOK_ENDPOINT_DISABLED",
+                message="The delivery's webhook endpoint is disabled",
                 http_status=409,
             )
         replay = WebhookDelivery(

@@ -1,1 +1,1 @@
-"""Celery worker process for status-only provider recovery."""
+"""PostgreSQL-backed poller for the background batches."""

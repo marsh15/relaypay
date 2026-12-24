@@ -162,7 +162,15 @@ def create_beneficiary(
         currency="INR",
         status="ACTIVE",
     )
-    session.add(beneficiary)
+    try:
+        with session.begin_nested():
+            session.add(beneficiary)
+    except IntegrityError as error:
+        raise RelayPayError(
+            code="BENEFICIARY_REFERENCE_CONFLICT",
+            message="The beneficiary reference already exists",
+            http_status=409,
+        ) from error
     append_audit(
         session,
         principal=principal,
@@ -467,6 +475,34 @@ def create_retry(
 ) -> CommandResult:
     require_organisation_admin(principal)
     key_digest = digest_secret(idempotency_key, key_pepper)
+
+    def attempt() -> CommandResult:
+        return _create_retry_transaction(
+            factory,
+            principal=principal,
+            environment_public_id=environment_public_id,
+            payout_public_id=payout_public_id,
+            key_digest=key_digest,
+            fingerprint=fingerprint,
+        )
+
+    try:
+        return attempt()
+    except IntegrityError:
+        # The payout lock does not serialise one key used on two payouts; the loser now
+        # finds the winner's attempt and gets the usual key-reuse answer.
+        return attempt()
+
+
+def _create_retry_transaction(
+    factory: sessionmaker[Session],
+    *,
+    principal: Principal,
+    environment_public_id: str,
+    payout_public_id: str,
+    key_digest: bytes,
+    fingerprint: Fingerprint,
+) -> CommandResult:
     with factory() as session, session.begin():
         environment = _environment(session, principal, environment_public_id)
         replay = _retry_replay(session, principal, environment.id, key_digest, fingerprint)

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
 
 import httpx
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy import case as sql_case
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
@@ -22,7 +22,7 @@ from relaypay.subscriptions.models import (
     SubscriptionInvoice,
 )
 from relaypay.subscriptions.network import RecoveryNetworkObservation
-from relaypay.subscriptions.policy import classify_provider_code
+from relaypay.subscriptions.policy import PROVIDER_CODE_CLASSIFICATION
 from relaypay.subscriptions.service import TERMINAL_CASE_STATES, terminate_case
 
 logger = logging.getLogger(__name__)
@@ -383,9 +383,9 @@ def execute_payment_action(
         action.status = "EXECUTED"
         action.executed_at = timestamp
         case.payment_retry_count += 1
-        classification = (
-            None if observation.status == "SUCCEEDED" else classify_provider_code(observation.code)
-        )
+        declined = observation.status != "SUCCEEDED"
+        # A code this version does not know is still a decline, so record it unclassified.
+        classification = PROVIDER_CODE_CLASSIFICATION.get(observation.code) if declined else None
         previous_number = session.scalar(
             select(RecurringPaymentAttempt.attempt_number)
             .where(RecurringPaymentAttempt.invoice_id == invoice.id)
@@ -429,9 +429,29 @@ def execute_payment_action(
             )
         elif classification == "NON_RETRYABLE_HARD_DECLINE":
             terminate_case(session, case=case, reason="NON_RETRYABLE_FAILURE", now=timestamp)
+        elif classification is None:
+            # Nothing says the customer may be charged again, so stop.
+            terminate_case(session, case=case, reason="UNCLASSIFIED_FAILURE", now=timestamp)
         elif case.payment_retry_count >= 3:
             terminate_case(session, case=case, reason="PAYMENT_RETRIES_EXHAUSTED", now=timestamp)
         return action
+
+
+def _rotate_failed_lookup(factory: sessionmaker[Session], action_id: uuid.UUID) -> None:
+    """Move an in-flight action that failed to the back of the queue.
+
+    Its own transaction rolled back, so without this the oldest failing actions would hold the
+    front of every batch.
+    """
+    with factory() as session, session.begin():
+        session.execute(
+            update(ScheduledRecoveryAction)
+            .where(
+                ScheduledRecoveryAction.id == action_id,
+                ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
+            )
+            .values(updated_at=datetime.now(UTC))
+        )
 
 
 def run_recovery_action_batch(
@@ -531,6 +551,7 @@ def run_recovery_action_batch(
             logger.exception(
                 "subscription_recovery_action_failed", extra={"action_public_id": public_id}
             )
+            _rotate_failed_lookup(factory, action.id)
             processed += 1
             continue
         processed += 1

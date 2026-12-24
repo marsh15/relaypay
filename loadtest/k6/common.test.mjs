@@ -81,5 +81,5 @@ test('threshold failures are retained in the saved summary', async () => {
   const output = run.exports.handleSummary(data);
   const summary = JSON.parse(output['/results/summary.json']);
   assert.equal(summary.results.metrics.journey_success.thresholds.ok, false);
-  assert.equal(summary.workload.limiterImplemented, false);
+  assert.equal(summary.workload.limiterImplemented, true);
 });

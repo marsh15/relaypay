@@ -21,7 +21,6 @@ SECRET_FIELDS = (
     "CONNECTOR_CREDENTIAL_ENCRYPTION_KEY",
     "DISPUTE_PACKAGE_SIGNING_SECRET",
     "RECEIVER_WEBHOOK_SECRET",
-    "EDGE_ORIGIN_SIGNING_SECRET",
 )
 
 
@@ -53,12 +52,18 @@ def test_production_accepts_generated_secrets() -> None:
         ("SESSION_SECRET", "GENERATE_AT_LEAST_32_RANDOM_CHARACTERS"),
         ("WEBHOOK_SECRET_ENCRYPTION_KEY", "GENERATE_A_LONG_RANDOM_VALUE"),
         ("CONNECTOR_CREDENTIAL_ENCRYPTION_KEY", "k"),
-        ("EDGE_ORIGIN_SIGNING_SECRET", "dev-edge-origin-signing-secret-change-me"),
     ],
 )
 def test_production_refuses_unreplaced_secrets(field: str, value: str) -> None:
     with pytest.raises(ValidationError, match=field):
         _production(**{field: value})
+
+
+def test_the_edge_secret_matters_only_when_edge_signatures_are_enforced() -> None:
+    assert not _production().EDGE_ORIGIN_SIGNATURE_REQUIRED
+    for weak in ("dev-edge-origin-signing-secret-change-me", "short"):
+        with pytest.raises(ValidationError, match="EDGE_ORIGIN_SIGNING_SECRET"):
+            _production(EDGE_ORIGIN_SIGNATURE_REQUIRED="true", EDGE_ORIGIN_SIGNING_SECRET=weak)
 
 
 def test_development_keeps_its_example_secrets() -> None:

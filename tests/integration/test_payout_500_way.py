@@ -117,14 +117,14 @@ def _percentile(sorted_values: list[float], fraction: float) -> float:
 def test_n_way_payout_race_never_overdraws(
     strategy: type[PayoutReserver], setup_factory: sessionmaker[Session]
 ) -> None:
-    if strategy is OptimisticReserver and not run_in_transaction(
-        setup_factory, _has_balance_version
-    ):
-        pytest.skip("merchant_accounts.balance_version does not exist yet (M19 migration 0026)")
-    if strategy is ConstraintGuardReserver and not run_in_transaction(
-        setup_factory, _has_reservation_guard_trigger
-    ):
-        pytest.skip("deferred reservation trigger does not exist yet (M16 migration 0022)")
+    if strategy is OptimisticReserver:
+        assert run_in_transaction(setup_factory, _has_balance_version), (
+            "merchant_accounts.balance_version is missing (migration 0029)"
+        )
+    if strategy is ConstraintGuardReserver:
+        assert run_in_transaction(setup_factory, _has_reservation_guard_trigger), (
+            "the deferred reservation trigger is missing (migration 0020)"
+        )
 
     race_n, max_connections = _race_size(setup_factory)
     capacity = race_n // 2

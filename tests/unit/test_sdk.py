@@ -16,6 +16,7 @@ from relaypay_sdk import (
 def test_api_key_exposes_environment_without_exposing_secret_parts() -> None:
     assert APIKey("rpk_test_abcdefgh.secret").environment == "TEST"
     assert APIKey("rpk_live_like_abcdefgh.secret").environment == "LIVE_LIKE"
+    assert "secret" not in repr(APIKey("rpk_test_abcdefgh.secret"))
     with pytest.raises(ValueError):
         APIKey("not-a-relaypay-key")
     assert IdempotencyKey.new().value.startswith("rpi_")
@@ -148,3 +149,19 @@ def test_v2_commands_use_v2_paths_idempotency_keys_and_optional_bodies() -> None
         ("POST", f"{base}/void", "k4", b"{}"),
         ("GET", base, None, b""),
     ]
+
+
+def test_a_payment_id_cannot_change_the_request_path() -> None:
+    paths: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.raw_path)
+        return httpx.Response(200, json={}, request=request)
+
+    with RelayPayClient(
+        base_url="https://relaypay.test",
+        api_key="rpk_test_abcdefgh.secret",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        client.get_payment_intent_v2("../v1/customers?x=1")
+    assert paths == [b"/api/v2/payment_intents/..%2Fv1%2Fcustomers%3Fx%3D1"]

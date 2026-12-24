@@ -12,6 +12,11 @@
           },
           "scopes": {
             "items": {
+              "enum": [
+                "customers:write",
+                "payments:read",
+                "payments:write"
+              ],
               "type": "string"
             },
             "maxItems": 32,
@@ -32,6 +37,11 @@
         "properties": {
           "scopes": {
             "items": {
+              "enum": [
+                "customers:write",
+                "payments:read",
+                "payments:write"
+              ],
               "type": "string"
             },
             "maxItems": 32,
@@ -241,7 +251,8 @@
           "kind": {
             "enum": [
               "PAYMENT",
-              "BANK"
+              "BANK",
+              "COMMERCE"
             ],
             "title": "Kind",
             "type": "string"
@@ -991,6 +1002,40 @@
           "question"
         ],
         "title": "SettlementQuestionCreate",
+        "type": "object"
+      },
+      "StreamedStatementImport": {
+        "description": "What the streamed statement import answers, on creation and on replay.",
+        "properties": {
+          "algorithmVersion": {
+            "title": "Algorithmversion",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "runId": {
+            "title": "Runid",
+            "type": "string"
+          },
+          "runStatus": {
+            "title": "Runstatus",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "runId",
+          "runStatus",
+          "algorithmVersion",
+          "sha256"
+        ],
+        "title": "StreamedStatementImport",
         "type": "object"
       },
       "StructuredDisputeDraft": {
@@ -4309,6 +4354,91 @@
         ]
       }
     },
+    "/api/admin/v1/environments/{environment_id}/reconciliation-mismatches/{mismatch_id}": {
+      "get": {
+        "operationId": "get_reconciliation_mismatch_api_admin_v1_environments__environment_id__reconciliation_mismatches__mismatch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "title": "Environment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mismatch_id",
+            "required": true,
+            "schema": {
+              "title": "Mismatch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "relaypay_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Relaypay Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Reconciliation Mismatch Api Admin V1 Environments  Environment Id  Reconciliation Mismatches  Mismatch Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Reconciliation Mismatch",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/v1/environments/{environment_id}/reconciliation-mismatches/{mismatch_id}/acknowledge": {
       "post": {
         "operationId": "post_mismatch_acknowledgement_api_admin_v1_environments__environment_id__reconciliation_mismatches__mismatch_id__acknowledge_post",
@@ -6279,6 +6409,9 @@
             },
             "description": "Successful Response"
           },
+          "201": {
+            "description": "Statement imported; 200 means it already was"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6390,14 +6523,37 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StreamedStatementImport"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "The same source reference and bytes were already imported"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamedStatementImport"
+                }
+              }
+            },
+            "description": "Statement imported"
           },
           "422": {
             "content": {
