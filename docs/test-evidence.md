@@ -35,6 +35,30 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 24, 2026 image build and production start
+
+Commit `5061f82`, the merge of the December 23 pass, on macOS arm64. GitHub Actions run 51487481649
+passed on that commit: release-gate, proof-gate and core-spec-gate. The checks below are local. They
+close two gaps the December 23 section lists as not verified.
+
+Both Compose runs used the freshly built images under a separate project name, with PostgreSQL and
+Redpanda storage in memory and the PostgreSQL host port unpublished. Neither touched an existing
+development database, so they show a fresh install and not an upgrade.
+
+| Check | Result |
+| --- | --- |
+| `docker compose build`, ten Python services and the console | 11 images built |
+| Development graph with `.env.example`, `up --wait` | Started; every health check passed |
+| `lost-response.spec.ts` against those containers, with axe | 4 passed; the poller logged no failures |
+| Production overlay with generated secrets, `up --wait` | Started; every health check passed |
+| Production API readiness and console login page, from inside the network | 200 for both |
+| Production API, poller and console logs | No failures |
+| Production host ports and demo accounts | None published; the seed reported demo logins disabled |
+
+Only one browser spec ran against the images; the full set of journeys ran in CI. Not verified: Caddy
+with a real domain and certificate, and any real payment provider. The Caddyfile was validated with a
+local `caddy:2` image, not the pinned `caddy:2.10.2-alpine`.
+
 ## December 23, 2026 completion pass
 
 Commit `09ac1d9` plus the changes of this pass, before they were committed, on macOS arm64. These are
@@ -70,6 +94,7 @@ organisation created through the API could not open a recovery case.
 A two-person dispute (draft, freeze, reject, revise, approve, submit) was also run by hand in a
 browser as an analyst and an approver. Not verified: a production-mode Compose start (its settings are
 tested against the rendered configuration), the Compose images, and any real payment provider.
+The first two were checked on December 24, in the section above.
 
 ## December 21, 2026 payment and accounting verification
 
