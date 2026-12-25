@@ -66,14 +66,14 @@ def assert_pii_free_evidence(value: object, *, depth: int = 0) -> None:
     if depth > 6:
         raise RelayPayError(
             code="EVENT_EVIDENCE_TOO_DEEP",
-            message="Recurring payment evidence exceeds nesting limit",
+            message="Evidence is nested too deeply",
             http_status=422,
         )
     if isinstance(value, str):
         if tokenize_pii(value).values:
             raise RelayPayError(
                 code="EVENT_CONTAINS_PII",
-                message="Recurring payment event evidence must be tokenized",
+                message="Evidence must not contain personal data",
                 http_status=422,
             )
         return
@@ -87,7 +87,7 @@ def assert_pii_free_evidence(value: object, *, depth: int = 0) -> None:
             if any(token in key.casefold().replace("_", "") for token in blocked):
                 raise RelayPayError(
                     code="EVENT_CONTAINS_PII",
-                    message="Recurring payment event evidence contains a forbidden field",
+                    message="Evidence must not have a field for personal data",
                     http_status=422,
                 )
             assert_pii_free_evidence(item, depth=depth + 1)

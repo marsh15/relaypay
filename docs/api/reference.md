@@ -2,19 +2,21 @@
 
 The API is a FastAPI application (`apps/api`, port 8000). The current OpenAPI document is
 [`contracts/openapi/v2.0.0.json`](../../contracts/openapi/v2.0.0.json) (`info.version` `2.0.0`).
-It describes 96 operations on 87 paths and is checked against the code by `make api-contract`.
+It describes 99 operations on 89 paths and is checked against the code by `make api-contract`.
 `/api/v1` is frozen in [`api-v1-frozen.json`](../../contracts/openapi/api-v1-frozen.json), which no
 script regenerates. The same command fails when a v1 route disappears, when what a client must send
 changes (including inside a shared schema), or when a documented success answer changes. New routes,
 fields in undocumented answers and error descriptions may still be added.
 [`v0.9.0.json`](../../contracts/openapi/v0.9.0.json) is the v1.0.x document, kept for history.
 `/metrics` is deliberately excluded from the contract. This page summarizes the surface; the OpenAPI
-document is the contract for request and response shapes.
+document is the contract for request and response shapes. A running API serves it at `/openapi.json`.
+The interactive `/docs` and `/redoc` pages are off, because they load scripts from a CDN that the API's
+own security headers refuse.
 
 All amounts are integer paise in `INR`. Every response includes `X-Request-ID` (the inbound value is
 echoed, otherwise generated). Every error uses `{"error": {"code", "message", "details"}}`, including
-unknown routes, unreadable bodies and unexpected failures; see the [error catalog](error-catalog.md). Request bodies are capped per service (2 MiB on the API); see
-[request size](error-catalog.md#request-size).
+unknown routes, unreadable bodies and unexpected failures; see the [error catalog](error-catalog.md).
+Request bodies are capped per service (2 MiB on the API); see [request size](error-catalog.md#request-size).
 
 ## Authentication
 
@@ -37,7 +39,7 @@ verified with Argon2id; an unknown email costs the same verification time. A use
 organisations must pass `organisationId` (otherwise `409 ORGANISATION_CONTEXT_REQUIRED`). The
 cookie is HttpOnly, `SameSite=Lax`, path `/`, eight hours, and `Secure` when
 `APP_ENV=production`. The login response and `GET /api/session/me` return a `csrfToken`, an HMAC of
-the session id, to send as `X-CSRF-Token`. Login is limited to 10 requests per 60 seconds per
+the session id, to send as `X-CSRF-Token`. [Working from a script](#working-from-a-script) shows the calls. Login is limited to 10 requests per 60 seconds per
 client address, per API process. The address is `request.client.host`; Uvicorn takes it from
 `X-Forwarded-For` only when the request comes from a trusted proxy (`FORWARDED_ALLOW_IPS`).
 
@@ -49,6 +51,14 @@ client address, per API process. The address is `request.client.host`; Uvicorn t
 | `DEVELOPER`, `VIEWER` | `technical:read`, `financial:read` |
 | `OPERATIONS_ANALYST` | `technical:read`, `financial:read`, `workflows:write` |
 | `APPROVER` | `technical:read`, `financial:read`, `approvals:write` |
+
+`admin` includes every other scope. Some commands ask for the role itself:
+
+- **An administrator or an operations analyst** asks the provider again about an operation in review
+  (`retry_lookup`), works on reconciliation mismatches, retries a failed reconciliation run, and resolves a
+  contradicted result.
+- **Only an administrator** changes API keys, members, connectors, merchant accounts, fees and beneficiaries,
+  imports statements, settles, pays out, replays webhooks and runs the demo scenario.
 
 `PLATFORM_ADMIN` (a user attribute, not a membership role) is required only to create
 organisations. Cross-tenant and cross-environment identifiers return `404 RESOURCE_NOT_FOUND`. The
@@ -120,10 +130,10 @@ Operation status is one of `PROCESSING`, `SUCCEEDED`, `FAILED`, `REQUIRES_REVIEW
 | Method and path | Auth | Purpose |
 | --- | --- | --- |
 | `POST /api/session/login` | none (rate limited) | Create a session |
-| `GET /api/session/me` | session | The session's user, organisation, organisation role and `csrfToken` (read-only) |
+| `GET /api/session/me` | session | The session's user, organisation (`organisationId`, `organisationName`), organisation role and `csrfToken` (read-only) |
 | `POST /api/session/logout` | session + CSRF | Revoke the session |
 | `GET /api/v1/payment_intents/{id}/evidence` | session | Redacted evidence bundle: the payment's environment and status, its resources (including a void), idempotency records, provider operations and attempts, operation history, ledger, events, recipients, deliveries and delivery attempts. Each step carries its time. Capped at 100 rows per collection, except that a listed journal's postings are always complete |
-| `POST /api/v1/operations/{id}/retry_lookup` | session + CSRF + org admin | One more status lookup for an operation in `REQUIRES_REVIEW`; never resends the mutation |
+| `POST /api/v1/operations/{id}/retry_lookup` | session + CSRF + org admin or analyst | One more status lookup for an operation in `REQUIRES_REVIEW`; never resends the mutation |
 | `GET /api/v1/webhook_deliveries/{id}` | session | Delivery with its event, endpoint version, and up to 100 attempts |
 | `POST /api/v1/webhook_deliveries/{id}/replay` | session + CSRF + org admin | New delivery from a `DELIVERED` or `DEAD_LETTER` one |
 | `POST /api/demo/scenarios`, `GET /api/demo/scenarios/{id}` | session (+ CSRF, org admin for POST) | Run and read the lost-response scenario; `201` on create |
@@ -134,25 +144,55 @@ Session authentication; writes require CSRF. `{E}` is
 `/api/admin/v1/environments/{environment_id}`. Roles are checked in the handlers and the service
 layer (see `apps/api/routes/admin/`, one module per area); the table lists the permission where the handler states it.
 
+### Working from a script
+
+Sign in, keep the cookie, and send the token with every write. This prints an account's balances and pays
+out 100 rupees from it, on the development stack (it needs `jq`):
+
+```bash
+API=http://localhost:8000 JAR=$(mktemp)
+CSRF=$(curl --fail-with-body -sS -c "$JAR" $API/api/session/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@northstar.test","password":"RelayPay-Northstar-2026!"}' | jq -r .csrfToken)
+E=$API/api/admin/v1/environments/$(curl -sS -b "$JAR" $API/api/admin/v1/environments |
+  jq -r '.[] | select(.type == "TEST").id')
+
+ACCOUNT=$(curl -sS -b "$JAR" "$E/merchant-accounts" | jq -r '.[0].id')
+curl -sS -b "$JAR" "$E/merchant-accounts/$ACCOUNT/balances"
+
+BENEFICIARY=$(curl --fail-with-body -sS -b "$JAR" "$E/beneficiaries" \
+  -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+  -d '{"reference":"rent","displayName":"Rent","bankAccountReference":"synthetic-4821"}' | jq -r .id)
+curl --fail-with-body -sS -b "$JAR" "$E/payouts" \
+  -H "X-CSRF-Token: $CSRF" -H 'Idempotency-Key: rent-january' -H 'Content-Type: application/json' \
+  -d "{\"merchantAccountId\":\"$ACCOUNT\",\"beneficiaryId\":\"$BENEFICIARY\",\"amount\":10000,\"currency\":\"INR\"}"
+```
+
+The payout answers `202` while the bank's answer is awaited. Send the same key again to read how it went.
+`409 INSUFFICIENT_PAYOUT_BALANCE` means that nothing is settled yet:
+`POST {E}/merchant-accounts/{id}/settlements` moves captured money to the available balance.
+
+### Routes
+
 | Area | Routes under `{E}` unless noted | Notes |
 | --- | --- | --- |
 | Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN`; it can attach only a user with no organisation yet (a user who belongs to another organisation answers 404 like an unknown email; a platform admin can attach them). `409 LAST_ORGANISATION_ADMIN` when no active administrator would remain |
 | API keys | `POST /api-keys`, `POST /api-keys/{id}/rotate`, `/versions/{n}/activate`, `/revoke`, `PATCH /api-keys/{id}/scopes` | `ORGANISATION_ADMIN`; audited. Scopes are `customers:write`, `payments:read` and `payments:write`; anything else is `422` |
-| Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources. `audit-logs` includes the organisation's own events (sign-ins, memberships), marked `scope: "ORGANISATION"`. `api-keys` lists each key's versions with their public prefix, status and last use, which traces a leaked prefix to its key |
+| Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources. [What each list says](#operator-lists) |
+| Find a payment | `GET /records/{id}` | `{id, paymentIntentId}`: the payment that an operation (`op_`), authorization (`auth_`), capture (`cap_`), void (`vod_`), refund (`ref_`), event (`evt_`) or webhook delivery (`del_`) belongs to. Anything else, or an id of another environment, is `404` |
 | Review queue | `GET /operations/provider-operations?status=REQUIRES_REVIEW` | Provider operations with their kind, amount, payment, attempts and review reason. `retry_lookup` asks the provider about one now |
-| Contradicted results | `GET /operations/contradictions` | Finished results that later evidence contradicted, newest first: `action`, `targetType`, `targetId`, `details`. Each needs a person ([runbook](../operations/runbook.md#contradicted-results)) |
-| Payment investigation | `GET /operations/payments?status=captured` | Optional persisted status filter; cursor binds to the filter; links to payment evidence in the console |
-| Ledger investigation | `GET /operations/journals`, `GET /journals/{id}` | Journal list and read-only postings detail with `debitTotal`, `creditTotal`, and `balanced` |
+| Contradicted results | `GET /operations/contradictions?status=OPEN`, `POST /contradictions/{id}/resolve` | Finished results that later evidence contradicted, newest first: `action`, `targetType`, `targetId`, `details`, `status` (`OPEN` or `RESOLVED`) and, once resolved, `resolutionNote`, `resolvedBy` and `resolvedAt`. Each needs a person ([runbook](../operations/runbook.md#contradicted-results)), who resolves it with `{note}` (1 to 1000 characters; `204`). Both the entry and the note are audit entries, so neither changes; a second resolution is `409 CONTRADICTION_ALREADY_RESOLVED` |
+| Payment investigation | `GET /operations/payments?status=captured`, `?merchantReference=` | Optional filters; the cursor binds to them. Each payment shows its amount, `capturedAmount`, and `unverified`: the kind of a request whose result is not known yet (`CAPTURE`, for example), which the status alone does not show |
+| Ledger investigation | `GET /operations/journals`, `GET /journals/{id}` | Journals with their amount and the payment or payout they book, and the postings of one with `debitTotal`, `creditTotal`, and `balanced` |
 | Fee schedules | `GET /operations/fee-schedules`, `POST /merchant-accounts/{id}/fee-schedules` | `POST` needs `ORGANISATION_ADMIN` and an `Idempotency-Key`, is audited, and appends the account's next version: `{mdrBps, fixedPaise?, gstBps?, minFeePaise?, maxFeePaise?, effectiveFrom?}` (GST defaults to 1800, 18 %; it starts now unless `effectiveFrom` is later). Versions are never edited. Captures pay the highest version whose `effectiveFrom` has passed when they are requested, which the list marks `IN_EFFECT`; `SCHEDULED` starts later, and `REPLACED` no longer applies, or never will because a higher version starts first |
 | Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key` and moves every succeeded, unsettled capture. Accounts are listed with the default one first, then newest first; balance transactions newest first; both at most 500 |
-| Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts`, `GET /operations/payouts?status=` | Create and retry take an `Idempotency-Key`. Repeating the create request answers with the payout as it is now, including a retry in progress. The plain lists are newest first, at most 500 |
-| Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-runs[/{id}]`, `POST /reconciliation-runs/{id}/retry`, `GET /reconciliation-mismatches[/{id}]`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | [Runs](#reconciliation-runs) show what each import led to. The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
+| Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts`, `GET /operations/payouts?status=` | Create and retry take an `Idempotency-Key`. Repeating the create request answers with the payout as it is now, including a retry in progress. The plain lists are newest first, at most 500. `/operations/payouts` adds the beneficiary's name and the number of the current attempt |
+| Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-runs[/{id}]`, `POST /reconciliation-runs/{id}/retry`, `GET /reconciliation-mismatches[/{id}]` (`?status=`, `?runId=`), `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | [Runs](#reconciliation-runs) show what each import led to. A mismatch names its run and statement (`runId`, `sourceReference`), its payment (`paymentIntentId`, `merchantReference`), and the two amounts, `statementAmount` and `recordedAmount`, in paise; each is `null` when that side has no such record. The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
 | Connectors | `POST /connector-versions`, `.../{id}/verify`, `.../{id}/activate` | Verify and activate return `204`. Verify names the connector's own `kind` and checks the health of the platform's configured service of that kind. It never calls the version's own `baseUrl`, so it says nothing about that address. An unreachable service is recorded as a failed check and answers `409` |
-| Disputes | `GET /disputes`, `GET /disputes/{id}`, `POST .../agent-drafts`, `.../drafts`, `.../packages`, `GET /dispute-packages/{id}/download`, `POST .../submit` | Submit needs `workflows:write` and a session user. Package data carries `makerIsCurrentUser`. Freezing an unchanged draft again returns the pending package |
-| Subscription recovery | `GET`/`POST /subscriptions`, `POST /subscriptions/{id}/invoices`, `POST /subscription-invoices/{id}/failures`, `GET /recovery-cases[/{id}]`, `POST /recovery-actions/{id}/execute`, `POST /recovery-cases/{id}/opt-outs` | Reads need `financial:read`; writes `workflows:write`. [Reporting an attempt](#recurring-payment-attempts) explains unknown outcomes |
+| Disputes | `GET`/`POST /disputes`, `GET /disputes/{id}`, `POST .../agent-drafts`, `.../drafts`, `.../packages`, `GET /dispute-packages/{id}/download`, `POST .../submit` | [Recording and answering a dispute](#disputes). Submit needs `workflows:write` and a session user. Freezing an unchanged draft again returns the pending package |
+| Subscription recovery | `GET`/`POST /subscriptions`, `POST /subscriptions/{id}/invoices`, `POST /subscription-invoices/{id}/failures`, `GET /recovery-cases[/{id}]`, `POST /recovery-actions/{id}/execute`, `POST /recovery-cases/{id}/opt-outs` | Reads need `financial:read`; writes `workflows:write`. A case names its customer, plan and amount; one case also has the `failedAttempt` that opened it, the customer's `consentChannels`, and its actions. [Reporting an attempt](#recurring-payment-attempts) explains unknown outcomes |
 | Settlement intelligence | `GET`/`POST /settlement-policies`, `POST /merchant-accounts/{id}/settlement-forecasts`, `GET /settlement-forecasts[/{id}]`, `GET`/`POST /settlement-questions`, `GET /settlement-questions/{id}` | Questions take an `Idempotency-Key`. [Settlement answers](#why-is-todays-settlement-lower) lists the numbers |
-| Risk review | `GET`/`POST /risk-reviews`, `GET /risk-reviews/{id}`, `POST .../annotations`, `POST .../escalation/disposition` | Disposition needs `approvals:write` |
-| Workflows and approvals | `GET /workflow-runs[/{id}]`, `POST /approval-requests/{id}/decisions` | Decisions need `approvals:write` and a different user than the maker |
+| Risk review | `GET`/`POST /risk-reviews`, `GET /risk-reviews/{id}`, `POST .../annotations`, `POST .../escalation/disposition` | Disposition needs `approvals:write`, a note, and one of `REJECT_ONBOARDING`, `REQUEST_DOCUMENTS` and `CLOSE_NO_ACTION`. A review carries its annotations, and its escalation says who decided and why |
+| Workflows and approvals | `GET /workflow-runs[/{id}]`, `POST /approval-requests/{id}/decisions` | Decisions need `approvals:write` and a different user than the maker. A run names what it worked for in `source` (`type`, `id`); a step that was not needed is `SKIPPED` |
 | Analytics | `GET /analytics/portfolio` | `technical:read` |
 | Reconciliation preview | `POST /api/admin/v1/reconcile/preview` | Session and CSRF. Multipart `settlement` and `orders` CSVs, optional `mapping` or `format`; 5 MiB of files, 50,000 rows per CSV. Nothing is stored; not in the OpenAPI document |
 
@@ -196,6 +236,7 @@ and `GET {E}/reconciliation-runs/{id}` reads one:
   "sourceReference": "auto-scoped:2026-12-24", "sourceFormat": "CSV",
   "periodStart": "2026-12-24T00:00:00+00:00", "periodEnd": "2026-12-25T00:00:00+00:00",
   "itemsProcessed": 120, "itemsTotal": 120, "matchedCount": 118, "mismatchCount": 3,
+  "mismatchTypes": {"AMOUNT_MISMATCH": 2, "TIMING": 1},
   "errorCode": null,
   "createdAt": "...", "startedAt": "...", "completedAt": "..."
 }
@@ -207,9 +248,41 @@ are `null` for algorithm-1 runs completed before those counts were stored. One s
 have several mismatches, and an operation missing from the statement adds one without an item, so the
 two counts need not add up to `itemsTotal`.
 
-`POST {E}/reconciliation-runs/{id}/retry` (`ORGANISATION_ADMIN`, CSRF, audited) queues a `FAILED` run
+`POST {E}/reconciliation-runs/{id}/retry` (administrator or analyst, CSRF, audited) queues a `FAILED` run
 again and answers `202` with the run. A streamed run resumes after its last committed chunk. Any
 other status is `409 RECONCILIATION_RUN_NOT_FAILED`.
+
+### Disputes
+
+`POST {E}/disputes` (administrator or analyst) records a dispute that the card network opened against a
+captured payment:
+
+```json
+{
+  "paymentIntentId": "pay_...", "networkDisputeId": "network-8841", "reasonCode": "PRODUCT_NOT_RECEIVED",
+  "amount": 40000, "dueAt": "2027-01-08T18:30:00Z",
+  "evidence": {"deliveryStatus": "DELIVERED", "deliveryProof": "pod-778"}
+}
+```
+
+It answers `201 {id, status}`, or `200` when the same dispute is already recorded. `amount` may not exceed
+what was captured, and `dueAt` needs a time zone. `evidence` is what the merchant knows, by the fields the
+reason asks for. It becomes the snapshot that every draft cites, so it cannot be changed afterwards.
+The same `networkDisputeId` with another payment, reason or amount is `409 DISPUTE_REFERENCE_REUSED`.
+
+| `reasonCode` | Fields of `evidence` |
+| --- | --- |
+| `FRAUD` | `authenticationResult`, `customerCommunication` |
+| `PRODUCT_NOT_RECEIVED` | `deliveryStatus`, `deliveryProof` |
+| `NOT_AS_DESCRIBED` | `invoice`, `productDescription` |
+| `DUPLICATE` | `relatedPaymentId` |
+| `CREDIT_NOT_PROCESSED` | `refundStatus` |
+| `OTHER` | `customerCommunication` |
+
+`GET {E}/disputes/{id}` shows the payment, the evidence, the drafts, and for each package when it was frozen,
+by whom, how it was decided and how its submission went. `makerIsCurrentUser` says that you froze it, so
+somebody else has to decide. The package is a ZIP of `response.html`, the answer with the facts it cites and
+what the provider signed about the payment, and `payment-evidence.json`.
 
 ### Recurring payment attempts
 
@@ -250,14 +323,27 @@ receivableOffsetDelta + unexplainedDelta`. Without a forecast the baseline is ze
 `settlementDelta` equals `actualSettlement`, and of this table only `actualReceivableOffsetTotal` is
 given.
 
-### List filters
+### Operator lists
+
+`GET {E}/operations/{resource}` serves `payments`, `provider-operations`, `payouts`, `settlements`,
+`beneficiaries`, `merchant-accounts`, `fee-schedules`, `journals`, `reconciliation`, `contradictions`,
+`outbound-webhooks`, `dead-letters`, `inbound-webhooks`, `connectors`, `api-keys`, `audit-logs`, `usage` and
+`operational-metrics`. Some rows say more than their names suggest:
+
+- `outbound-webhooks` and `dead-letters` name the event, its payment or payout, the last failure
+  (`lastErrorCode`) and how the newest replay went (`replayStatus`).
+- `audit-logs` includes the organisation's own events (sign-ins, memberships), marked
+  `scope: "ORGANISATION"`, and `actorName` is the person or API key that acted.
+- `api-keys` lists each key's versions with their public prefix, status and last use, which traces a leaked
+  prefix to its key.
 
 The payment status filter accepts `created`, `requires_action`, `authorised`, `captured`,
 `partially_refunded`, `refunded`, `failed`, `expired`, and `cancelled`. `provider-operations` and
 `payouts` accept `PROCESSING`, `REQUIRES_REVIEW`, `SUCCEEDED` and `FAILED`; `fee-schedules` accepts
-`IN_EFFECT`, `SCHEDULED` and `REPLACED`. `payments`, `payouts`, `settlements` and `fee-schedules`
-also accept `merchantAccountId`. An unknown status, or a filter the resource does not have, returns
-`422 VALIDATION_ERROR`. A missing or foreign environment, merchant account or journal returns
+`IN_EFFECT`, `SCHEDULED` and `REPLACED`; `contradictions` accepts `OPEN` and `RESOLVED`. `payments`,
+`payouts`, `settlements` and `fee-schedules` also accept `merchantAccountId`, and `payments` accepts an
+exact `merchantReference`. An unknown status, a filter the resource does not have, or any other query
+parameter returns `422 VALIDATION_ERROR`, so a misspelt filter never answers with every record. A missing or foreign environment, merchant account or journal returns
 `404 RESOURCE_NOT_FOUND`. Payment and journal investigation
 reads use the same session and tenant/environment scope as the existing generic lists.
 

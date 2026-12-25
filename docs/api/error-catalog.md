@@ -1,9 +1,11 @@
 # RelayPay API error catalog
 
 Every error from `apps/api` uses `{"error": {"code", "message", "details"}}` (`details` is `null` when
-empty), whether a route, the framework or an unexpected failure caused it. Treat `code` as stable and `message` as human-readable. The `X-Request-ID` response header
-is safe to record for support. The Python SDK raises `RelayPayAPIError` with that request id and
-reports code `UNEXPECTED_RESPONSE` for a body that does not match the envelope.
+empty), whether a route, the framework or an unexpected failure caused it. Treat `code` as stable and
+`message` as human-readable. The `X-Request-ID` response header is safe to record for support. The Python
+SDK raises `RelayPayAPIError` with that request id, and reports code `UNEXPECTED_RESPONSE` for a body that
+does not match the envelope. When no response arrives at all it raises
+[`RelayPayConnectionError`](python-sdk.md#when-no-response-arrives).
 
 The simulator services are internal and use other shapes: the provider and bank omit `details`,
 the receiver uses `INVALID_WEBHOOK` (401) and `EVENT_CONTRADICTION` (409), and the dispute,
@@ -107,7 +109,8 @@ On admin routes that take an `Idempotency-Key`, a missing key is `VALIDATION_ERR
 | `INVALID_WEBHOOK_EVENT_ID` | 400 | Inbound event id header is missing or longer than 128 characters |
 | `INVALID_PROVIDER_ATTEMPT_ID` | 422 | A reported recurring payment attempt id starts with `recovery:`, which is reserved for the recovery executor's own retries |
 | `WEBHOOK_EVENT_CONFLICT` | 409 | Same provider event id with different bytes |
-| `EVENT_CONTAINS_PII`, `EVENT_DIGEST_MISMATCH`, `EVENT_EVIDENCE_TOO_DEEP`, `UNSUPPORTED_EVENT` | 422 | Business-event intake (dispute and recurring-payment failure) rejected the evidence |
+| `EVENT_CONTAINS_PII` | 422 | The evidence sent with a dispute or a recurring payment attempt has a field whose name or value looks like personal data |
+| `EVENT_DIGEST_MISMATCH`, `EVENT_EVIDENCE_TOO_DEEP`, `UNSUPPORTED_EVENT` | 422 | Business-event intake (dispute and recurring-payment failure) rejected the evidence |
 | `EVENT_REPLAY_CONFLICT` | 409 | Event ID is already bound to a different organisation, environment, or payload digest. A replay whose event has no matching dispute case or recurring attempt in the caller's scope also returns this |
 | `EVENT_TOO_LARGE` | 413 | Evidence over the size bound |
 | `INVALID_KEY_VERSION` | 409 | Pending API key version not found at activation |
@@ -130,7 +133,8 @@ Admin workflows return these. All are `409` unless noted.
 | Reconciliation | `STATEMENT_SOURCE_CONFLICT` (a known source reference with other bytes or another period), `INVALID_MISMATCH_TRANSITION`, `RECONCILIATION_RUN_NOT_FAILED`; 422: `INVALID_RECONCILIATION_INPUT` (preview upload), `INVALID_STATEMENT`, `INVALID_STATEMENT_PERIOD`, `INVALID_WORKFLOW_NOTE`, `INVALID_WORKFLOW_STATUS` |
 | Connectors | `CONNECTOR_REFERENCE_CONFLICT`, `CONNECTOR_KIND_MISMATCH`, `CONNECTOR_VERIFICATION_FAILED`, `CONNECTOR_VERSION_NOT_PENDING`, `CONNECTOR_VERSION_NOT_VERIFIED`; 422: `CONNECTOR_CAPABILITIES_TOO_LONG` |
 | Approvals | 403: `MAKER_CHECKER_REQUIRED`, `SESSION_USER_REQUIRED` |
-| Disputes | `DISPUTE_ALREADY_SUBMITTED`, `DISPUTE_PACKAGE_ALREADY_DECIDED`, `PACKAGE_NOT_APPROVED`, `PACKAGE_INVALIDATED_BEFORE_SUBMISSION`; 422: `INVALID_CITATION` |
+| Disputes | `DISPUTE_ALREADY_SUBMITTED`, `DISPUTE_PACKAGE_ALREADY_DECIDED`, `PACKAGE_NOT_APPROVED`, `PACKAGE_INVALIDATED_BEFORE_SUBMISSION`, `DISPUTE_REFERENCE_REUSED` (the network's id is already recorded for another payment, reason or amount); 422: `INVALID_CITATION`, `DISPUTE_AMOUNT_EXCEEDS_CAPTURED` (`details.capturedAmount`), `DISPUTE_EVIDENCE_NOT_ASKED` (`details.accepted` lists the fields the reason asks for) |
+| Contradicted results | `CONTRADICTION_ALREADY_RESOLVED` |
 | Subscription recovery | `AMBIGUOUS_RECURRING_PAYMENT`, `COMMUNICATION_EVIDENCE_MISSING`, `INVOICE_SOURCE_CONFLICT`, `RECOVERY_ACTION_NOT_DUE`, `RECOVERY_ACTION_TYPE_MISMATCH`, `RECOVERY_CASE_TERMINAL`, `RECOVERY_NOT_REQUIRED`, `RECOVERY_PAYMENT_UNRESOLVED` (an earlier charge of the invoice has no known outcome), `RECOVERY_POLICY_EXPIRED`, `RECURRING_ATTEMPT_CONFLICT`, `SUBSCRIPTION_SOURCE_CONFLICT` |
 | Settlement questions | `SETTLEMENT_QUESTION_CONCURRENT`, `SETTLEMENT_QUESTION_KEY_REUSED`; 422: `SETTLEMENT_POLICY_INVALID`, `SETTLEMENT_QUESTION_INVALID`, `MODEL_BUDGET_EXHAUSTED` (the answer needed more model tokens than one question may use), and the `SETTLEMENT_NARRATIVE_*` validation codes (`CITATION_UNKNOWN`, `CROSS_RECORD_REFERENCE`, `MISSING_CITATION`, `NUMBER_MISMATCH`, `UNSUPPORTED_CLAIM`); 502: `SETTLEMENT_CLASSIFICATION_INVALID`, `SETTLEMENT_NARRATIVE_INVALID`; 500: `SETTLEMENT_NARRATIVE_MISSING` |
 | Risk review | `RISK_ESCALATION_CLOSED`; 422: `RISK_ANNOTATION_INVALID`; 502: `RISK_FINDINGS_INVALID`; 503: `SITE_SNAPSHOT_UNAVAILABLE`; 404: `SITE_SNAPSHOT_UNKNOWN` |

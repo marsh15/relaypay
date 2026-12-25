@@ -42,19 +42,24 @@ docker compose up -d --build --wait
 Compose starts PostgreSQL and Redpanda, applies all five Alembic trees, seeds two local demo
 organisations, and starts the API, console, poller, receiver, and simulators.
 
-1. Open the [local console](http://localhost:3000/login). Use either of the public development
-   accounts below.
+1. Open the [local console](http://localhost:3000/login) and sign in as `admin@northstar.test`, or as one
+   of the other public development accounts below.
 2. Select **Run lost-response scenario**, then **Inspect payment evidence**. The proof shows one
    provider effect, capture, balanced journal, merchant event, and acknowledged webhook. Both
    capture keys replay identical terminal response bytes.
-3. Open **Reconcile** to compare the [sample seller CSVs](examples/reconcile/) with the sample
+3. Copy any ID from that page, or a merchant reference, into **Find a record**. It opens the page that
+   holds it.
+4. Open **Reconcile** to compare the [sample seller CSVs](examples/reconcile/) with the sample
    mapping. The preview accepts up to 5 MiB of files and 50,000 rows per CSV. It reports complete
    counts and shows up to 100 findings.
 
-| Local administrator | Development password |
-| --- | --- |
-| `admin@northstar.test` | `RelayPay-Northstar-2026!` |
-| `admin@juniper.test` | `RelayPay-Juniper-2026!` |
+| Local account | Role | Development password |
+| --- | --- | --- |
+| `admin@northstar.test` | Administrator | `RelayPay-Northstar-2026!` |
+| `analyst@northstar.test` | Operations analyst: works the queues, but does not move money or change settings | the same |
+| `approver@northstar.test` | Approver: decides what somebody else prepared, such as a dispute package | the same |
+| `viewer@northstar.test` | Viewer: reads everything, changes nothing | the same |
+| `admin@juniper.test` | Administrator of a second organisation, which sees none of Northstar's records | `RelayPay-Juniper-2026!` |
 
 Compose publishes PostgreSQL on host port 55432 and the console on 3000. Development ports bind
 to `127.0.0.1` only, so other machines on your network cannot reach them. If `up` reports
@@ -65,23 +70,27 @@ to `127.0.0.1` only, so other machines on your network cannot reach them. If `up
 
 Fetch one of the TEST API keys from `docker compose logs migrate`. The seed command emits each
 plaintext key when it first creates the corresponding demo account. On an existing database,
-create a new TEST key through the [admin API](docs/api/reference.md) if you need one.
+create a new TEST key through the [admin API](docs/api/reference.md#working-from-a-script). The example
+needs `jq`.
 
 ```bash
 KEY=rpk_test_... # replace with one of your TEST keys
+call() { curl --fail-with-body -sS "http://localhost:8000$1" -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' "${@:2}"; }
 
-curl --fail-with-body -sS http://localhost:8000/api/v1/customers \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  -d '{"merchant_customer_reference":"cust-001","display_name":"Asha"}'
+CUSTOMER=$(call /api/v1/customers \
+  -d '{"merchant_customer_reference":"cust-001","display_name":"Asha"}' | jq -r .id)
+PAYMENT=$(call /api/v1/payment_intents -H 'Idempotency-Key: pi-001' \
+  -d '{"customer_id":"'$CUSTOMER'","merchant_reference":"order-001","amount":50000}' | jq -r .id)
 
-curl --fail-with-body -sS http://localhost:8000/api/v1/payment_intents \
-  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: pi-001' \
-  -d '{"customer_id":"cus_<id from above>","merchant_reference":"order-001","amount":50000}'
+call /api/v1/payment_intents/$PAYMENT/authorize -H 'Idempotency-Key: authorize-001' -d '{}'
+call /api/v1/payment_intents/$PAYMENT/capture -H 'Idempotency-Key: capture-001' -d '{}'
+call /api/v2/payment_intents/$PAYMENT
 ```
 
-Amounts are integer paise. Authorize, capture, and refund use their own idempotency keys. An
-operation returns HTTP 200 once finalized and HTTP 202 while pending. See the
+Amounts are integer paise. Repeat the capture with the same key and it returns the first answer; nothing
+is charged twice. An operation returns HTTP 200 once finalized and HTTP 202 while pending. To see the
+payment as an operator does, type `order-001` into **Find a record** in the console. See the
 [HTTP API reference](docs/api/reference.md) and [Python SDK guide](docs/api/python-sdk.md).
 
 ### Run offline seller reconciliation
@@ -132,7 +141,7 @@ delivers the webhook separately. Expiring leases let restarted workers reclaim d
 | Ledger and payouts | Balanced, immutable journals, trigger-maintained balances, versioned fees with GST for each merchant account, settlement, reserved payouts, and status-only bank recovery. |
 | Events and reconciliation | Signed PSP inbox, signed merchant webhooks with retry and replay, immutable statement imports, resumable matching runs an operator can follow and retry, and an offline seller CSV tool. |
 | Connectors and identity | Versioned connector credentials, signed inbound events, commerce sync, TEST and LIVE_LIKE environments, scoped API keys, session and CSRF protection. |
-| Operator workflows | Scenario Lab, a review queue for results RelayPay could not verify or later found contradicted, dispute maker-checker approval, consent-aware subscription recovery, settlement questions with evidence citations, and deterministic merchant risk review. |
+| Operator workflows | Scenario Lab, a record search by ID or merchant reference, a review queue for results RelayPay could not verify or later found contradicted, dispute intake with maker-checker approval and a package that carries the signed evidence, consent-aware subscription recovery, settlement questions with evidence citations, and deterministic merchant risk review. |
 
 ## Development and testing
 

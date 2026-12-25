@@ -8,10 +8,10 @@ web
 
 ## Users
 
-Primary: payment operators working a synthetic RelayPay tenant. They investigate payment intents,
-follow a capture through provider evidence, ledger journals and merchant webhooks, clear the review
-queue, settle merchant balances and set fees, work recovery cases, reconciliation mismatches, disputes
-and merchant risk reviews, and ask settlement questions.
+Primary: payment operators working a synthetic RelayPay tenant. They find a payment from whatever ID or
+reference they were given, follow a capture through provider evidence, ledger journals and merchant
+webhooks, clear the review queue, settle merchant balances and set fees, work recovery cases,
+reconciliation mismatches, disputes and merchant risk reviews, and ask settlement questions.
 They work at a desk for long sessions and need density, trustworthy numbers and fast traversal
 between linked records.
 
@@ -38,13 +38,15 @@ never presents an annotation as financial truth.
 ## Operating Context
 
 Routes: Scenario Lab (lost-response proof), Payments and payment evidence, Ledger journals,
-Operations workspace (merchant accounts, fee schedules, settlements, beneficiaries, payouts, provider
-operations, contradicted results, connectors, webhooks, dead letters, reconciliation, API keys, audit
-logs, metrics), Balances (each account's balance, settlement, fee versions and entries), Settlement
+Operations workspace (merchant accounts, fee schedules, settlements, beneficiaries, payouts with retry,
+provider operations, contradicted results, connectors, webhooks, dead letters, reconciliation, API keys
+with revocation, audit logs, metrics), Balances (each account's balance, settlement, fee versions and entries), Settlement
 questions and forecasts, Reconcile (offline seller CSV), Mismatches (reconciliation runs, then
 acknowledge, resolve and re-record evidence), Review queue (operations and payouts without a verified
-result, and contradicted results), Recovery cases, Disputes (maker-checker), Merchant risk reviews,
-Agent runs. Records are scoped by organisation and environment
+result, and contradicted results, which a person resolves with a note), Recovery cases, Disputes (recorded
+by an operator, then maker-checker), Merchant risk reviews, Agent runs. Every page has *Find a record*.
+Roles: an administrator does everything, an analyst works the queues and cases, an approver decides what
+somebody else prepared, and developers and viewers read. Records are scoped by organisation and environment
 (TEST and LIVE_LIKE). Session login with CSRF; a Next.js backend proxy to the FastAPI API.
 
 ## Capabilities and Constraints
@@ -72,7 +74,8 @@ exist and none may be invented.
 1. Facts before narrative: show the evidence, then the interpretation.
 2. Every number is traceable to the record that produced it.
 3. Ambiguity is a first-class state, never hidden behind success or failure.
-4. Operators move between linked records without losing context.
+4. Operators move between linked records without losing context, and any ID or merchant reference they
+   are given leads to its page.
 
 ## Accessibility & Inclusion
 

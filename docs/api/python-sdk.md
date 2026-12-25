@@ -27,7 +27,9 @@ The API listens on port 8000 in the development stack, which is also the `PUBLIC
 | `APIKey` | Validates the `rpk_test_` or `rpk_live_like_` prefix and exposes `.environment` |
 | `IdempotencyKey` | Bounded value (1 to 255 characters); `IdempotencyKey.new()` generates `rpi_` plus a random token |
 | `PaymentIntent`, `PaymentIntentPage` | Typed results |
-| `RelayPayAPIError` | Raised for non-success responses; carries `status_code`, `code`, `message`, `details`, `request_id` (from `X-Request-ID`), and `retry_after`. A body that does not match the error envelope yields code `UNEXPECTED_RESPONSE` |
+| `RelayPayAPIError` | Raised when RelayPay answers with an error; carries `status_code`, `code`, `message`, `details`, `request_id` (from `X-Request-ID`), and `retry_after`. A body that does not match the error envelope yields code `UNEXPECTED_RESPONSE` |
+| `RelayPayConnectionError` | Raised when no response arrives (a refused connection, a timeout, a connection that breaks). The request [may have taken effect](#when-no-response-arrives) |
+| `RelayPayError` | The base of both, for code that treats them alike |
 | `retry_guidance`, `RetryGuidance` | Treats 429, 502, 503, 504 and a lost response (`status_code=None`) as transient, and only for `GET`/`HEAD`/`OPTIONS` or a mutation that carries an idempotency key. The client itself does not retry |
 | `verify_webhook` | `verify_webhook(body=, timestamp=, signature=, secret=)` checks a `v1=` signature over `"<timestamp>." + body` with a constant-time comparison; call it before parsing the JSON |
 
@@ -84,9 +86,32 @@ client.get_payment_intent_v2(payment["id"])  # status, hold, fee split, void
 list(client.iter_refunds(payment["id"]))  # with your own references
 ```
 
-Keep each `IdempotencyKey` with the order it belongs to. When a response is lost, repeat the call with
-the same key: it returns the original result and never charges twice. `create_customer` takes no key;
-if its reference is already in use, `error.details["customerId"]` names the customer that has it.
+`create_customer` takes no key; if its reference is already in use, `error.details["customerId"]` names the
+customer that has it.
+
+## When no response arrives
+
+A request without a response may still have taken effect. Keep each `IdempotencyKey` with the order it
+belongs to and repeat the call with the same key: it returns the original result and never charges twice.
+The client does not retry by itself, because only the caller knows how long the customer can wait.
+
+```python
+def capture(client: RelayPayClient, payment_id: str, key: IdempotencyKey) -> dict[str, Any]:
+    for attempt in range(5):
+        try:
+            return client.capture(payment_id, idempotency_key=key)
+        except RelayPayError as error:
+            guidance = retry_guidance(
+                method="POST",
+                status_code=getattr(error, "status_code", None),  # None: no response arrived
+                idempotency_key=key.value,
+                retry_after=getattr(error, "retry_after", None),
+            )
+            if not guidance.retryable:
+                raise
+        time.sleep(max(guidance.minimum_delay_seconds or 0, random.uniform(0, 2**attempt)))
+    raise TimeoutError(f"No answer about {payment_id} yet; ask again later with the same key")
+```
 
 ## The generated client
 

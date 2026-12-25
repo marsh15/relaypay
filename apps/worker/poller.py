@@ -60,6 +60,8 @@ SCHEDULE_SECONDS: dict[str, float] = {
     "prune_rate_limit_state": 600.0,
     "import_daily_statements": 3600.0,
 }
+# Runs at the end of every round, after the scheduled tasks.
+PUBLISH_TASK = "publish_business_events"
 OUTBOX_DRAIN_CAP = 100
 # How long one row lock may hold up the whole schedule. The work is retried on a later round.
 LOCK_TIMEOUT_SECONDS = 5
@@ -193,12 +195,13 @@ def poll_once(
                 if due is not None:
                     due[task] = time.monotonic() + SCHEDULE_SECONDS[task]
             maybe_crash("poller.between_tasks")
-        event_publisher = RedpandaPublisher(settings.REDPANDA_BROKERS)
-        published = 0
-        while published < OUTBOX_DRAIN_CAP and int(
-            publish_one(factory, event_publisher, now=datetime.now(UTC))
-        ):
-            published += 1
+        with operations_metrics().worker_timer(PUBLISH_TASK):
+            event_publisher = RedpandaPublisher(settings.REDPANDA_BROKERS)
+            published = 0
+            while published < OUTBOX_DRAIN_CAP and int(
+                publish_one(factory, event_publisher, now=datetime.now(UTC))
+            ):
+                published += 1
         results["published"] = published
         return results
     finally:
@@ -296,7 +299,7 @@ def main() -> None:
     settings = get_settings()
     configure_logging(settings)
     configure_tracing(settings, service_name="relaypay-poller")
-    for task in SCHEDULE_SECONDS:
+    for task in (*SCHEDULE_SECONDS, PUBLISH_TASK):
         operations_metrics().worker_failures.labels(task)
     start_worker_metrics_server(settings.PROMETHEUS_WORKER_PORT)
     engine = build_engine(

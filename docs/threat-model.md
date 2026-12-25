@@ -27,7 +27,12 @@ is synthetic, but the sandbox preserves production-style integrity properties.
 
 Login and sensitive routes are rate limited with `Retry-After`. Evidence collections are capped at
 100 rows. Provider control endpoints require a dedicated secret and are not routed by Caddy.
-Webhook replay and recovery retry require an administrator session plus CSRF confirmation.
+Replaying a webhook, like everything that moves money, issues credentials or changes settings, needs an
+administrator's session. An operations analyst's session is enough to ask the provider about an operation
+again, to work on mismatches and to record what was done about a contradicted result: none of these can
+send a request twice or change a financial outcome. Every write also needs the session's CSRF token. The
+evidence recorded with a dispute goes to the card network, so fields and values that look like personal
+data are refused.
 
 ## Residual risks
 

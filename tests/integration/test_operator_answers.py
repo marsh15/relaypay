@@ -17,6 +17,7 @@ from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
 from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id
+from relaypay.operations.service import resolve_contradiction
 from relaypay.payments.models import PaymentIntent
 from relaypay.provider_operations.models import ProviderAttempt
 from sqlalchemy import select
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome
 from tests.support.operator_http import admin_client, console_user
+from tests.support.overlap import overlapping
 from tests.support.world import (
     World,
     authorize,
@@ -252,6 +254,40 @@ def test_a_person_records_what_was_done_about_a_contradicted_result(
     assert again.json()["error"]["code"] == "CONTRADICTION_ALREADY_RESOLVED"
     other = f"{_base(world)}/contradictions/aud_{'0' * 32}/resolve"
     assert analyst.post(other, json={"note": "Nothing"}).status_code == 404
+
+
+def test_two_people_cannot_both_resolve_one_contradicted_result(
+    factory: sessionmaker[Session], world: World, analyst: TestClient
+) -> None:
+    with factory() as session, session.begin():
+        append_system_audit(
+            session,
+            organisation_id=world.organisation_id,
+            environment_id=world.environment_id,
+            action="INVOICE_PAID_TWICE",
+            target_type="SUBSCRIPTION_INVOICE",
+            target_id="inv_x",
+            details={},
+        )
+    [entry] = _list(analyst, world, "contradictions", status="OPEN")
+
+    def first(session: Session) -> None:
+        resolve_contradiction(
+            session,
+            principal=world.admin_principal,
+            environment_public_id=world.environment_public_id,
+            contradiction_id=entry["id"],
+            note="Refunded at the provider",
+        )
+
+    resolve = f"{_base(world)}/contradictions/{entry['id']}/resolve"
+    second = overlapping(
+        factory, "relaypay-api", first, lambda: analyst.post(resolve, json={"note": "Nothing done"})
+    )
+
+    assert second.json()["error"]["code"] == "CONTRADICTION_ALREADY_RESOLVED"
+    [resolved] = _list(analyst, world, "contradictions", status="RESOLVED")
+    assert resolved["resolutionNote"] == "Refunded at the provider"
 
 
 # ----- disputes ------------------------------------------------------------------------------

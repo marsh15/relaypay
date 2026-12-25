@@ -56,8 +56,8 @@ Procedure:
 1. List the queue with `GET {E}/operations/provider-operations?status=REQUIRES_REVIEW`, or open the
    review queue in the console. Read an operation and its history with the evidence endpoint.
 2. The first two reasons need nothing while the provider is reachable. To get the answer now, or for
-   any other reason, run one provider lookup with `POST /api/v1/operations/{operation_id}/retry_lookup` (session,
-   CSRF, and organisation admin). The request needs the operation to be in review, and it needs a
+   any other reason, press *Retry status lookup*, or call
+   `POST /api/v1/operations/{operation_id}/retry_lookup` (session, CSRF, administrator or analyst). The request needs the operation to be in review, and it needs a
    recorded send. The lookup never resends the mutation. Otherwise the endpoint returns
    `409 OPERATION_NOT_IN_REVIEW` or `409 LOOKUP_NOT_AVAILABLE`.
 3. The operation changes state only through the finalizer, and only on a verified provider answer.
@@ -82,13 +82,16 @@ Subscription recovery writes `RECOVERY_ANSWER_CONTRADICTS_RESULT` when a charge 
 settled as never sent took effect after all, and `INVOICE_PAID_TWICE` when a second attempt for a paid
 invoice succeeds. Refund the second payment with the recurring-payment provider.
 
-1. Open the review queue in the console, or list them with `GET {E}/operations/contradictions`, and read
-   the evidence the entry points to.
+1. Open the review queue in the console, or list them with `GET {E}/operations/contradictions?status=OPEN`, and
+   read the evidence the entry points to.
 2. Confirm with the provider's or bank's own records. A statement import of that day shows a
    `STATUS_MISMATCH` for a provider operation.
-3. Settle the difference with the counterparty (a refund, or recovering a second payment) and record it
-   on the mismatch. RelayPay posts no correcting journal ([limitations](../limitations.md)).
-4. Find the cause. The usual ones are a counterparty that answered "not found" for something it had
+3. Settle the difference with the counterparty: a refund, or recovering a second payment. RelayPay posts no
+   correcting journal ([limitations](../limitations.md)).
+4. Write down what was done. *Resolve* in the review queue, or `POST {E}/contradictions/{id}/resolve` with a
+   note (administrator or analyst), closes the entry and keeps both; the note cannot be changed later. If a
+   statement also shows a mismatch, close that with its own note.
+5. Find the cause. The usual ones are a counterparty that answered "not found" for something it had
    accepted, or a grace period shorter than its consistency window
    ([ADR-011](../adr/011-signed-not-found-is-proof-of-absence.md)).
 
@@ -96,13 +99,29 @@ invoice succeeds. Refund the second payment with the recurring-payment provider.
 
 A payout waits there while the bank's answer is unknown. It keeps its reservation, and the poller looks
 it up again after as long as it has already waited, from one second to one minute. Nobody has to act on
-it. It ends `SUCCEEDED` or `FAILED` when the bank gives a signed answer; only a failed payout can be
-retried, with `POST {E}/payouts/{id}/attempts`.
+it. It ends `SUCCEEDED` or `FAILED` when the bank gives a signed answer. Only a failed payout can be
+retried, by an administrator: *Retry payout* on the payout in the console, or `POST {E}/payouts/{id}/attempts`.
+Read `failureCode` first. `BENEFICIARY_REJECTED` will be rejected again until the beneficiary's account is right.
+
+## A leaked API key
+
+1. Find the key. `GET {E}/operations/api-keys`, or *Operations → API keys* in the console, lists every key's
+   versions with their public prefix (the part before the dot) and last use. The prefix is safe to search for.
+2. If its merchant can switch at once, revoke it: *Revoke key* in the console, or
+   `POST {E}/api-keys/{id}/revoke`. Every version stops working with the next request.
+3. If payments must go on meanwhile, rotate it: `POST {E}/api-keys/{id}/rotate` returns the new secret once. Give
+   it to the merchant, then `POST {E}/api-keys/{id}/versions/{n}/activate`, which revokes the old version. The
+   leaked secret works until then.
+4. Find out what it did. RelayPay does not record which key sent a request, so read the environment's
+   payments and refunds since the leak and let the merchant compare them with their own orders. `lastUsedAt`
+   says when the key was last used.
 
 ## Merchant webhook dead letters
 
-Read a delivery and its attempts with `GET /api/v1/webhook_deliveries/{id}` (session). A delivery
-goes to `DEAD_LETTER` for one of these reasons:
+`GET {E}/operations/dead-letters`, or *Operations → Dead letters* in the console, lists them with the event, its
+payment or payout, the last failure (`lastErrorCode`) and how the newest replay went (`replayStatus`). Read one
+with all its attempts at `GET /api/v1/webhook_deliveries/{id}` (session). A delivery goes to `DEAD_LETTER` for
+one of these reasons:
 
 - a permanent status (any non-`2xx` that is not `408`, `429`, or `5xx`, including `3xx`);
 - eight attempts without a `2xx`;
@@ -131,8 +150,9 @@ Redpanda is a startup dependency of the poller, and the outbox publish step uses
 - Compose starts the `poller` service only after the Redpanda healthcheck passes (`depends_on`).
 - `apps/worker/poller.py` runs the scheduled batches first, then builds a Kafka producer for the
   publish step. The producer's constructor auto-detects the broker version using its library defaults.
-  With the broker down, construction fails, the tick logs `postgres_poller_iteration_failed`, and
-  the publish step is skipped. The rows stay unpublished and are sent once the broker is back.
+  With the broker down, construction fails, the tick logs `postgres_poller_iteration_failed`, counts one
+  `relaypay_worker_failures_total{task="publish_business_events"}`, and the publish step is skipped. The rows
+  stay unpublished and are sent once the broker is back.
 - The batches are not gated on the broker. An ordinary batch failure is logged as
   `postgres_poller_task_failed` and later tasks still run. Each attempted task advances only its
   own deadline, so skipped hourly forecasts and five-second expiry scans are not postponed by
@@ -162,7 +182,8 @@ A database outage does not fail a run: it stays `RUNNING` and resumes after its 
 other error marks it `FAILED` with `RECONCILIATION_FAILED`, and nothing tries it again.
 
 1. Find the cause in the poller log: `reconciliation run <uuid> failed`, with the traceback.
-2. Once it is fixed, `POST {E}/reconciliation-runs/{id}/retry` (session, CSRF, organisation admin).
+2. Once it is fixed, *Retry run* in the console, or `POST {E}/reconciliation-runs/{id}/retry` (session,
+   CSRF, administrator or analyst).
 3. Do not import the statement again. The rows are stored, and the same reference only returns the
    existing run. This also holds for a daily import (`auto-scoped:<date>`).
 

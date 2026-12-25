@@ -55,7 +55,8 @@
   notes and can link an existing compensating journal. Payment, provider, and ledger outcomes
   stay unchanged. There is no path that posts a `COMPENSATION` journal. A reconciliation run that
   failed is not matched again on its own, including one from the daily import, whose day then counts
-  as imported. An organisation admin retries it (`POST /reconciliation-runs/{id}/retry`).
+  as imported. An administrator or an analyst retries it in the console or with
+  `POST /reconciliation-runs/{id}/retry`.
 - A settlement question is answered once per merchant, calendar date in the policy timezone and
   normalized text. Asking the same text again on the same date replays the first answer, even when
   captures or refunds have landed since; the next date answers it afresh. Changing the wording, or
@@ -63,8 +64,12 @@
   question that failed, for example with `MODEL_BUDGET_EXHAUSTED`. An answer cites at
   most 100 records and sets `citationsTruncated` when it left some out; its totals still cover all of
   them.
-- Merchant settlement and payout administration are API-first. The synthetic bank is a
-  deterministic test boundary, not a real transfer rail.
+- The console settles an account, retries a failed payout, sets fees and revokes API keys. Creating a payout,
+  a beneficiary, a merchant account, an API key or a connector is done
+  [through the API](api/reference.md#working-from-a-script), and so are a key's rotation and scopes and the
+  organisation's memberships. No route creates a user or changes a password: `make seed` creates the demo
+  accounts, and `scripts.bootstrap_platform_admin` creates the administrator of a hosted sandbox.
+- The synthetic bank is a deterministic test boundary, not a real transfer rail.
 - A ledger settlement run has no cutoff or business calendar. An admin starts it per merchant,
   and it moves every succeeded, unsettled capture, net of fees, GST and refunds, out of pending.
   It first clears any merchant receivable and credits the rest to available. Timestamps are
@@ -75,8 +80,9 @@
   connector's kind, never the version's own base URL, credential or timeout, so a verified version
   proves nothing about its address. Payment and payout dispatch use their own simulator clients.
   Commerce covers orders and refunds and excludes inventory, fulfillment, and taxes.
-- The portfolio scenario creates synthetic dispute inputs. Operators draft, approve, and submit
-  the resulting packages in the console. Re-submitting a package looks up ambiguous submissions. If the
+- RelayPay receives no disputes from a card network. An operator records one, in the console or through the
+  API, with what the merchant knows; `make portfolio-demo` creates one too. Operators then draft, approve and
+  submit the package in the console. Re-submitting a package looks up ambiguous submissions. If the
   network still reports "never received" 15 minutes after the send, the attempt fails and the case
   goes to review. Nothing is resent automatically.
   The recovery demo creates recurring-payment failures through an admin route.
@@ -137,6 +143,9 @@
 - Local Compose seeds two demo organisations with public development passwords. The production
   overlay requires private operator provisioning and disables existing demo identities and their
   original organisations.
+- Nothing records which API key sent a request. A key shows when each of its versions was last used, and the
+  request log has the organisation and the environment. The audit log covers operators' commands; a
+  payment's own history covers the merchant's.
 - Login rate limits are per API process. At most three password checks run at once, because each
   one holds 64 MiB; a sign-in that waits more than two seconds gets `503 LOGIN_BUSY`. The production overlay trusts the forwarded client
   address only from its dedicated Caddy ingress address. Development console users share the

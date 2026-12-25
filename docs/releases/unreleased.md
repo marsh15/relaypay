@@ -26,15 +26,26 @@ in v2 and the operator API.
 - Customers and refunds can be read back, payment intents can be listed by status, and a refund returns its
   `merchant_refund_reference` ([API reference](../api/reference.md)).
 - Every error has the documented envelope and a request id, including unknown routes and unexpected failures.
-- The Python SDK covers customers, refunds and operations, retries a lost response only with its original key, and
-  raises errors that can be copied and pickled ([SDK guide](../api/python-sdk.md)).
+- The Python SDK covers customers, refunds and operations, and its errors can be copied and pickled. When no
+  response arrives it raises its own `RelayPayConnectionError`, and the
+  [SDK guide](../api/python-sdk.md#when-no-response-arrives) shows how to repeat the call safely.
 
 ## For operators
 
-- **Review queue:** operations without a verified result, payouts that wait for the bank, and contradicted results.
+- **Find a record:** any ID or merchant reference opens the page that holds it.
+- **Review queue:** operations without a verified result, payouts that wait for the bank, and contradicted results,
+  which a person closes with a note about what was done.
+- **Disputes** can be recorded, with what the merchant knows, in the console or through the API. The package for the
+  network now carries what the provider signed about the payment ([ADR-006](../adr/006-immutable-dispute-packages.md)).
+- **In the console:** retry a failed payout, revoke an API key, and see the amounts, people and payments that the
+  lists used to leave out: what was captured, both sides of a mismatch, who did what, why a webhook failed.
 - **Balances:** what each merchant account holds, its settlement, its fee versions and its balance entries.
 - **Reconciliation runs:** status, counts and retry, and an honest answer to what an empty mismatch list means.
 - Settlement questions name their merchant account, and a timing mismatch shows both times.
+- An operations analyst can ask the provider again, work on mismatches, retry a reconciliation run and resolve a
+  contradicted result. These used to need an administrator.
+- The audit log also records dispute, recovery, risk and approval commands, and names who acted.
+- Development stacks seed an analyst, an approver and a viewer beside the Northstar administrator.
 - Administrator commands that take an `Idempotency-Key` now honour it.
 - One large reconciliation run, a provider or bank that never answers, or a row lock that is never released
   no longer holds back everything else the poller does.
@@ -56,3 +67,7 @@ in v2 and the operator API.
 6. Alert on `relaypay_contradictions_total`, `relaypay_worker_failures_total` and the age of the poller's last
    round, as [observability](../operations/observability.md#what-to-watch) describes.
 7. `LOG_LEVEL` takes effect now. The default, `INFO`, writes a line for each API request.
+8. SDK code that catches `httpx` errors has to catch `RelayPayConnectionError` instead.
+9. `OPERATIONS_ANALYST` members can do more than before (see above). Check who has the role.
+10. The operator lists (`GET {E}/operations/{resource}`) refuse a query parameter they do not know. It used to be ignored.
+11. `/docs` and `/redoc` are gone; they never loaded under the API's own security headers. `/openapi.json` stays.

@@ -236,10 +236,11 @@ Evidence tables are protected by `BEFORE UPDATE OR DELETE` triggers that raise a
 
 ## Seeding and reset
 
-`scripts/seed.py` is idempotent per demo user. For each new organisation it creates a user, an
-`ORGANISATION_ADMIN` membership, a TEST API key (scopes `customers:write`, `payments:read`,
-`payments:write`; printed once), a bundled-receiver webhook endpoint, a subscription-recovery demo and
-settlement defaults, then provider, bank, and commerce accounts in their own databases. Only the
+`scripts/seed.py` is idempotent per demo user. For each new organisation it creates an administrator, a
+TEST API key (scopes `customers:write`, `payments:read`, `payments:write`; printed once), a
+bundled-receiver webhook endpoint, a subscription-recovery demo and settlement defaults, then provider,
+bank, and commerce accounts in their own databases. Northstar also gets an analyst, an approver and a
+viewer, on an existing database too, because nobody can approve their own work. Only the
 oldest active organisation gets the risk-review snapshots. Production seeding disables existing public demo
 users and their original organisations, and initializes the simulator accounts. The TEST and
 LIVE_LIKE environments and the default merchant account come from ORM `before_flush` hooks

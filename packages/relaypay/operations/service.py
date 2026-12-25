@@ -478,10 +478,11 @@ def resolve_contradiction(
         AuditRecord.organisation_id == principal.organisation_id,
         AuditRecord.environment_id == environment.id,
     )
+    # The lock makes a second person wait, so that they see the first one's note.
     if not session.scalar(
         entries.where(
             AuditRecord.public_id == contradiction_id, AuditRecord.action.in_(CONTRADICTIONS)
-        )
+        ).with_for_update()
     ):
         raise not_found("Contradicted result")
     if session.scalar(

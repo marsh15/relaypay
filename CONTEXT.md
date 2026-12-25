@@ -20,8 +20,8 @@ An immutable normalized provider fact parsed from a Statement Import.
 _Avoid_: Transaction, payment
 
 **Reconciliation Run**:
-One algorithm-versioned comparison of a Statement Import with RelayPay's internal evidence. A failed
-run can be retried by an organisation admin; its Statement Import is never imported twice.
+One algorithm-versioned comparison of a Statement Import with RelayPay's internal evidence. An
+administrator or an operations analyst can retry a failed run; its Statement Import is never imported twice.
 _Avoid_: Reconciliation, job
 
 **Match**:
@@ -47,6 +47,11 @@ _Avoid_: Approval
 An operator state closing a Mismatch with a note or link to an existing compensating journal; it
 does not create or alter a financial outcome.
 _Avoid_: Reconciliation fix
+
+**Contradicted Result**:
+A finished operation, payout or recovery action that later evidence says ended differently. Neither the
+result nor the evidence changes; a person settles the difference outside RelayPay and records it in a note.
+_Avoid_: Mismatch, correction
 
 ## Merchant balances and settlement
 
