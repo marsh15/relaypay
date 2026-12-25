@@ -11,9 +11,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from sqlalchemy import and_, func, or_, select, text, true
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Select, and_, func, or_, select, text, true
+from sqlalchemy.orm import Session, defer, sessionmaker
 
+from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.database import is_transient_database_error
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
@@ -33,7 +34,7 @@ from relaypay.reconciliation.models import (
     StatementImport,
     StatementItem,
 )
-from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
+from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL, VISIBLE_RUN_SQL
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,9 @@ AUTO_SOURCE_PREFIX = "auto:"
 SCOPED_AUTO_SOURCE_PREFIX = "auto-scoped:"
 _MAX_BIGINT = 2**63 - 1
 MAX_EVIDENCE_VERSIONS_READ = 20
+# The provider signed that it never received the operation (ADR-011), so its statement is right to
+# leave the operation out.
+NEVER_RECEIVED = "PROVIDER_EFFECT_NOT_FOUND"
 
 # A worker tick matches streamed runs in chunks of this many rows and hands a run back once this
 # much time has passed, so other periodic tasks keep running. A 50,000-row API chunk can take tens
@@ -100,6 +104,7 @@ class InternalEffect:
     resource_public_id: str
     fee_amount: int | None = None
     gst_amount: int | None = None
+    failure_code: str | None = None
 
 
 def _invalid_statement(message: str) -> RelayPayError:
@@ -266,6 +271,39 @@ def manual_import_environment(
     return environment
 
 
+def replay_import(
+    session: Session,
+    existing: StatementImport,
+    *,
+    sha256: bytes,
+    period_start: datetime,
+    period_end: datetime,
+) -> StatementImportResult:
+    """Answer a repeated source reference with its first import, or refuse another statement."""
+    if existing.raw_sha256 != sha256:
+        raise RelayPayError(
+            code="STATEMENT_SOURCE_CONFLICT",
+            message="Statement source reference is bound to different bytes",
+            http_status=409,
+        )
+    if (existing.period_start, existing.period_end) != (period_start, period_end):
+        raise RelayPayError(
+            code="STATEMENT_SOURCE_CONFLICT",
+            message="Statement source reference is bound to a different period",
+            http_status=409,
+        )
+    # The two import routes can run different algorithm versions; replay the newest run.
+    run = session.scalar(
+        select(ReconciliationRun)
+        .where(ReconciliationRun.statement_import_id == existing.id)
+        .order_by(ReconciliationRun.algorithm_version.desc())
+        .limit(1)
+    )
+    if run is None:
+        raise RuntimeError("statement import is missing its reconciliation run")
+    return StatementImportResult(existing, run, False)
+
+
 def import_statement(
     session: Session,
     *,
@@ -308,23 +346,9 @@ def import_statement(
         .with_for_update()
     )
     if existing is not None:
-        if existing.raw_sha256 != digest:
-            raise RelayPayError(
-                code="STATEMENT_SOURCE_CONFLICT",
-                message="Statement source reference is bound to different bytes",
-                http_status=409,
-            )
-        # The same bytes may first have arrived through the streamed route,
-        # which runs a later algorithm version; replay the newest run either way.
-        run = session.scalar(
-            select(ReconciliationRun)
-            .where(ReconciliationRun.statement_import_id == existing.id)
-            .order_by(ReconciliationRun.algorithm_version.desc())
-            .limit(1)
+        return replay_import(
+            session, existing, sha256=digest, period_start=period_start, period_end=period_end
         )
-        if run is None:
-            raise RuntimeError("statement import is missing its reconciliation run")
-        return StatementImportResult(existing, run, False)
 
     parsed = parse_statement(raw_bytes, normalized_format)
     if any(item.occurred_at < period_start or item.occurred_at >= period_end for item in parsed):
@@ -422,7 +446,8 @@ def claim_reconciliation_run(
                     ),
                 ),
             )
-            .order_by(ReconciliationRun.created_at, ReconciliationRun.id)
+            # Least recently advanced first, so a large run in progress takes turns with others.
+            .order_by(ReconciliationRun.updated_at, ReconciliationRun.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
@@ -462,6 +487,7 @@ def _internal_effects(
             authorization.status,
             None,
             authorization.public_id,
+            failure_code=authorization.failure_code,
         )
     for capture in session.scalars(
         select(Capture).where(Capture.provider_operation_id.in_(operation_ids))
@@ -474,10 +500,16 @@ def _internal_effects(
             capture.public_id,
             capture.fee_amount,
             capture.gst_amount,
+            capture.failure_code,
         )
     for void in session.scalars(select(Void).where(Void.provider_operation_id.in_(operation_ids))):
         effects[void.provider_operation_id] = InternalEffect(
-            void.amount, void.currency, void.status, None, void.public_id
+            void.amount,
+            void.currency,
+            void.status,
+            None,
+            void.public_id,
+            failure_code=void.failure_code,
         )
     for refund in session.scalars(
         select(Refund).where(Refund.provider_operation_id.in_(operation_ids))
@@ -488,6 +520,7 @@ def _internal_effects(
             refund.status,
             refund.journal_id,
             refund.public_id,
+            failure_code=refund.failure_code,
         )
     return effects
 
@@ -524,6 +557,7 @@ def _evidence(
         ),
         "providerOperation": (
             {
+                "createdAt": operation.created_at.astimezone(UTC).isoformat(),
                 "id": operation.public_id,
                 "kind": operation.kind,
                 "stableKey": operation.stable_provider_key,
@@ -539,6 +573,7 @@ def _evidence(
                 "currency": statement_item.currency,
                 "id": statement_item.provider_item_id,
                 "kind": statement_item.operation_kind,
+                "occurredAt": statement_item.occurred_at.astimezone(UTC).isoformat(),
                 "stableKey": statement_item.stable_key,
                 "status": statement_item.provider_status,
                 **claimed,
@@ -577,6 +612,7 @@ def _add_mismatch(
         provider_operation_id=operation.id if operation else None,
         workflow_status="OPEN",
     )
+    run.mismatch_count += 1
     session.add(mismatch)
     session.flush([mismatch])
     session.add_all(
@@ -706,6 +742,7 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
                 reason=reason,
             )
         if mismatch_count == 0:
+            run.matched_count += 1
             session.add(
                 ReconciliationMatch(
                     organisation_id=run.organisation_id,
@@ -737,6 +774,8 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
         ):
             continue
         internal = internal_by_operation.get(operation.id)
+        if internal is not None and internal.failure_code == NEVER_RECEIVED:
+            continue
         _add_mismatch(
             session,
             run=run,
@@ -748,6 +787,7 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
             reason="internal provider operation is absent from the statement period",
         )
 
+    run.progress_ordinal = len(items)
     run.status = "COMPLETED"
     run.lease_token = None
     run.lease_expires_at = None
@@ -829,7 +869,8 @@ def run_reconciliation_batch(
     payouts and deliveries for every tenant. Streamed runs are matched in ``chunk_ordinals``-row
     chunks; once ``time_budget_seconds`` have passed, the current run saves its progress and
     yields its lease, and no further run is claimed. No run is claimed twice in a batch. Each
-    claimed run advances at least one chunk, so every run makes progress. Later ticks resume.
+    claimed run advances at least one chunk and then goes to the back of the queue, so every run
+    makes progress however large the others are. Later ticks resume.
     """
     advanced = 0
     seen: set[uuid.UUID] = set()
@@ -846,6 +887,103 @@ def run_reconciliation_batch(
         ):
             advanced += 1
     return advanced
+
+
+type RunRow = tuple[ReconciliationRun, StatementImport, int]
+
+
+def _visible_runs(organisation_id: uuid.UUID, environment_id: uuid.UUID) -> Select[RunRow]:
+    """Runs an operator may see, each with its statement and how many items that has."""
+    total_items = (
+        select(func.coalesce(func.max(StatementItem.ordinal), 0))
+        .where(StatementItem.statement_import_id == ReconciliationRun.statement_import_id)
+        .correlate(ReconciliationRun)
+        .scalar_subquery()
+    )
+    return (
+        select(ReconciliationRun, StatementImport, total_items)
+        .join(StatementImport, StatementImport.id == ReconciliationRun.statement_import_id)
+        .options(defer(StatementImport.raw_bytes))  # up to 1 MiB a run
+        .where(
+            ReconciliationRun.organisation_id == organisation_id,
+            ReconciliationRun.environment_id == environment_id,
+            text(VISIBLE_RUN_SQL),
+        )
+    )
+
+
+def list_reconciliation_runs(
+    session: Session, *, principal: Principal, environment_public_id: str, limit: int = 50
+) -> list[RunRow]:
+    scope = resolve_admin_scope(
+        session,
+        principal=principal,
+        environment_public_id=environment_public_id,
+        permission="financial:read",
+    )
+    return list(
+        session.execute(
+            _visible_runs(*scope)
+            .order_by(ReconciliationRun.created_at.desc(), ReconciliationRun.id.desc())
+            .limit(limit)
+        ).tuples()
+    )
+
+
+def read_reconciliation_run(
+    session: Session,
+    *,
+    principal: Principal,
+    environment_public_id: str,
+    run_public_id: str,
+    lock: bool = False,
+) -> RunRow:
+    scope = resolve_admin_scope(
+        session,
+        principal=principal,
+        environment_public_id=environment_public_id,
+        permission="financial:read",
+    )
+    query = _visible_runs(*scope).where(ReconciliationRun.public_id == run_public_id)
+    if lock:
+        query = query.with_for_update(of=ReconciliationRun)
+    row = session.execute(query).tuples().one_or_none()
+    if row is None:
+        raise not_found("Reconciliation run")
+    return row
+
+
+def retry_reconciliation_run(
+    session: Session, *, principal: Principal, environment_public_id: str, run_public_id: str
+) -> RunRow:
+    """Queue a failed run again; a streamed run resumes at its last committed chunk."""
+    require_organisation_admin(principal)
+    run, statement, total_items = read_reconciliation_run(
+        session,
+        principal=principal,
+        environment_public_id=environment_public_id,
+        run_public_id=run_public_id,
+        lock=True,
+    )
+    if run.status != "FAILED":
+        raise RelayPayError(
+            code="RECONCILIATION_RUN_NOT_FAILED",
+            message="Only a failed reconciliation run can be retried",
+            http_status=409,
+        )
+    append_audit(
+        session,
+        principal=principal,
+        environment_id=run.environment_id,
+        action="RECONCILIATION_RUN_RETRIED",
+        target_type="RECONCILIATION_RUN",
+        target_id=run.public_id,
+        details={"errorCode": run.safe_error_code},
+    )
+    run.status = "PENDING"
+    run.completed_at = None
+    run.safe_error_code = None
+    return run, statement, total_items
 
 
 def _workflow_note(note: str) -> str:

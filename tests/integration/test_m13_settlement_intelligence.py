@@ -776,7 +776,7 @@ def test_cutoff_boundary_buckets_captures_by_business_date() -> None:
                     cutoff_hour=local.hour,
                     cutoff_minute=local.minute,
                     settlement_delay_days=1,
-                    weekend_handling="SKIP",
+                    weekend_handling="INCLUDE",
                 ),
             )
             session.expunge_all()

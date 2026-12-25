@@ -69,7 +69,6 @@ from relaypay.settlement_intelligence.windows import (
     business_date_of,
     cutoff_at,
     local_date_of,
-    next_business_date,
     validate_window,
 )
 
@@ -254,9 +253,6 @@ def record_pre_cutoff_forecast(
     window = policy_window(policy)
     business_date = business_date_of(window, now)
     cutoff = cutoff_at(window, business_date)
-    if now > cutoff:
-        business_date = next_business_date(window, business_date)
-        cutoff = cutoff_at(window, business_date)
     _lock_merchant_account(
         session,
         organisation_id=organisation_id,
@@ -413,10 +409,7 @@ def ensure_daily_forecast(
     )
     if policy is None:
         return None
-    window = policy_window(policy)
-    business_date = business_date_of(window, now)
-    if now > cutoff_at(window, business_date):
-        business_date = next_business_date(window, business_date)
+    business_date = business_date_of(policy_window(policy), now)
     recorded = select(SettlementForecast.id).where(
         SettlementForecast.organisation_id == organisation_id,
         SettlementForecast.environment_id == environment_id,
@@ -711,16 +704,17 @@ def _complete_step(
     cost_usd_micros: int,
     now: datetime,
 ) -> None:
-    step.status = "RUNNING"
-    step.attempt_count += 1
     if (
         run.tokens_used + tokens_used > run.token_budget
         or run.cost_used_usd_micros + cost_usd_micros > run.cost_budget_usd_micros
     ):
-        step.status = "REQUIRES_REVIEW"
-        step.safe_error_code = "MODEL_BUDGET_EXHAUSTED"
-        run.status = "REQUIRES_REVIEW"
-        return
+        raise RelayPayError(
+            code="MODEL_BUDGET_EXHAUSTED",
+            message="The answer needed more model tokens than one question may use; "
+            "ask a shorter question",
+            http_status=422,
+        )
+    step.attempt_count += 1
     run.tokens_used += tokens_used
     run.cost_used_usd_micros += cost_usd_micros
     step.status = "SUCCEEDED"
@@ -1011,24 +1005,24 @@ def answer_question(
         raise
     if classification is None or classification_result is None:
         raise RuntimeError("settlement classification completed without a result")
-    if classification.intent == "CLARIFICATION":
-        payload = _finalize(
-            session_factory,
-            prepared,
-            organisation_id=organisation_id,
-            environment_id=environment_id,
-            classification=classification,
-            classification_result=classification_result,
-            result=None,
-            narrative=None,
-            narrative_result=None,
-            now=moment,
-        )
-        return payload, False
     result: DeterministicResult | None = None
     narrative: SettlementNarrative | None = None
     narrative_result: ModelResult | None = None
     try:
+        if classification.intent == "CLARIFICATION":
+            payload = _finalize(
+                session_factory,
+                prepared,
+                organisation_id=organisation_id,
+                environment_id=environment_id,
+                classification=classification,
+                classification_result=classification_result,
+                result=None,
+                narrative=None,
+                narrative_result=None,
+                now=moment,
+            )
+            return payload, False
         with session_factory() as session, session.begin():
             policy = active_policy(
                 session,
@@ -1068,6 +1062,18 @@ def answer_question(
             )
         narrative = raw_narrative
         validate_narrative(narrative, result)
+        payload = _finalize(
+            session_factory,
+            prepared,
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            classification=classification,
+            classification_result=classification_result,
+            result=result,
+            narrative=narrative,
+            narrative_result=narrative_result,
+            now=moment,
+        )
     except RelayPayError as error:
         fail_question(
             session_factory,
@@ -1078,16 +1084,4 @@ def answer_question(
             now=moment,
         )
         raise
-    payload = _finalize(
-        session_factory,
-        prepared,
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        classification=classification,
-        classification_result=classification_result,
-        result=result,
-        narrative=narrative,
-        narrative_result=narrative_result,
-        now=moment,
-    )
     return payload, False

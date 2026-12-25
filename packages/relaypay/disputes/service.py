@@ -600,6 +600,11 @@ def submit_approved_package(
             case.status = "SUBMITTED"
             case.submitted_at = timestamp
             package.status = "SUBMITTED"
+            session.execute(
+                update(WorkflowRun)
+                .where(WorkflowRun.id == case.workflow_run_id)
+                .values(status="SUCCEEDED", completed_at=timestamp)
+            )
         elif observation.status == "FAILED" or (
             # The network never received it, and by now it never will: the process died
             # between committing the attempt and sending it. A person decides what is next;

@@ -48,7 +48,12 @@ from relaypay.reconciliation.models import (
     StatementImport,
     StatementItem,
 )
-from relaypay.reconciliation.service import StatementImportResult, manual_import_environment
+from relaypay.reconciliation.service import (
+    NEVER_RECEIVED,
+    StatementImportResult,
+    manual_import_environment,
+    replay_import,
+)
 
 STREAM_ALGORITHM_VERSION = 2
 CHUNK_ORDINALS = 50_000
@@ -264,21 +269,9 @@ def _import_streamed(
         .with_for_update()
     )
     if existing is not None:
-        if existing.raw_sha256 != sha256:
-            raise RelayPayError(
-                code="STATEMENT_SOURCE_CONFLICT",
-                message="Statement source reference is bound to different bytes",
-                http_status=409,
-            )
-        run = session.scalar(
-            select(ReconciliationRun)
-            .where(ReconciliationRun.statement_import_id == existing.id)
-            .order_by(ReconciliationRun.algorithm_version.desc())
-            .limit(1)
+        return replay_import(
+            session, existing, sha256=sha256, period_start=period_start, period_end=period_end
         )
-        if run is None:
-            raise RuntimeError("statement import is missing its reconciliation run")
-        return StatementImportResult(existing, run, False)
 
     header = _read_header(body)
     columns = _STAGE_COLUMNS[: len(header)]
@@ -432,17 +425,18 @@ _PROVIDER_STATUS = (
 _INTERNAL_EFFECT = """
     LEFT JOIN LATERAL (
       SELECT a.public_id AS resource_public_id, a.amount, a.currency, a.status,
-             NULL::uuid AS journal_id, NULL::bigint AS fee_amount, NULL::bigint AS gst_amount
+             NULL::uuid AS journal_id, NULL::bigint AS fee_amount, NULL::bigint AS gst_amount,
+             a.failure_code
         FROM authorizations a WHERE o.kind = 'AUTHORIZE' AND a.provider_operation_id = o.id
       UNION ALL
       SELECT cp.public_id, cp.amount, cp.currency, cp.status, cp.journal_id,
-             cp.fee_amount, cp.gst_amount
+             cp.fee_amount, cp.gst_amount, cp.failure_code
         FROM captures cp WHERE o.kind = 'CAPTURE' AND cp.provider_operation_id = o.id
       UNION ALL
-      SELECT v.public_id, v.amount, v.currency, v.status, NULL, NULL, NULL
+      SELECT v.public_id, v.amount, v.currency, v.status, NULL, NULL, NULL, v.failure_code
         FROM voids v WHERE o.kind = 'VOID' AND v.provider_operation_id = o.id
       UNION ALL
-      SELECT r.public_id, r.amount, r.currency, r.status, r.journal_id, NULL, NULL
+      SELECT r.public_id, r.amount, r.currency, r.status, r.journal_id, NULL, NULL, r.failure_code
         FROM refunds r WHERE o.kind = 'REFUND' AND r.provider_operation_id = o.id
     ) e ON true
 """
@@ -539,12 +533,13 @@ _EXCEPTIONS = text("SELECT * FROM _recon_classified WHERE cardinality(types) > 0
 _MISSING_PROVIDER = text(
     f"""
     SELECT o.id AS op_id, o.public_id AS op_public_id, o.kind AS op_kind, o.status AS op_status,
-           o.stable_provider_key, e.resource_public_id, e.amount AS int_amount,
-           e.currency AS int_currency, e.status AS int_status, e.journal_id
+           o.created_at AS op_created, o.stable_provider_key, e.resource_public_id,
+           e.amount AS int_amount, e.currency AS int_currency, e.status AS int_status, e.journal_id
       FROM provider_operations o
       {_INTERNAL_EFFECT}
      WHERE o.organisation_id = :org AND o.environment_id = :env
        AND o.created_at >= :period_start AND o.created_at < :period_end
+       AND e.failure_code IS DISTINCT FROM :never_received
        AND NOT EXISTS (
          SELECT 1 FROM _recon_statement_keys s WHERE s.stable_key = o.stable_provider_key
        )
@@ -588,6 +583,7 @@ def _evidence_document(
     operation: dict[str, object] | None = None
     if row.op_id is not None:
         operation = {
+            "createdAt": row.op_created.astimezone(UTC).isoformat(),
             "id": row.op_public_id,
             "kind": row.op_kind,
             "stableKey": row.stable_key if with_statement_item else row.stable_provider_key,
@@ -600,6 +596,7 @@ def _evidence_document(
             "currency": row.currency,
             "id": row.provider_item_id,
             "kind": row.operation_kind,
+            "occurredAt": row.occurred_at.astimezone(UTC).isoformat(),
             "stableKey": row.stable_key,
             "status": row.provider_status,
         }
@@ -792,6 +789,7 @@ def _missing_provider_chunk(
                 "period_end": statement_import.period_end,
                 "run": run.id,
                 "missing_suffix": ":MISSING_PROVIDER_TRANSACTION",
+                "never_received": NEVER_RECEIVED,
                 "limit": chunk_ordinals,
             },
         )

@@ -25,6 +25,7 @@ from relaypay.subscriptions.service import (
     ensure_default_policy,
     open_recovery_case,
     record_payment_attempt,
+    record_recovered_payment,
 )
 
 RECOVERY_DEFINITION_STEPS: list[dict[str, object]] = [{"key": "recover", "kind": "SYSTEM"}]
@@ -36,7 +37,7 @@ class RecurringPaymentFailedPayload(BaseModel):
     invoice_id: str = Field(alias="invoiceId", pattern=r"^inv_[0-9a-f]{32}$")
     provider_attempt_id: str = Field(alias="providerAttemptId", min_length=1, max_length=128)
     provider_code: str = Field(alias="providerCode", min_length=1, max_length=64)
-    outcome: Literal["VERIFIED_FAILED", "TRANSPORT_UNKNOWN"]
+    outcome: Literal["VERIFIED_FAILED", "VERIFIED_SUCCEEDED", "TRANSPORT_UNKNOWN"]
     evidence: dict[str, object]
 
 
@@ -162,6 +163,7 @@ def consume_recurring_payment_failed(
                 RecurringPaymentAttempt.environment_id == environment.id,
                 RecurringPaymentAttempt.invoice_id == invoice.id,
                 RecurringPaymentAttempt.provider_attempt_id == provider_attempt_id,
+                RecurringPaymentAttempt.outcome == envelope.payload.outcome,
             )
         )
         if attempt is None:
@@ -178,28 +180,37 @@ def consume_recurring_payment_failed(
             )
         )
         return RecoveryIntakeResult(attempt, case)
+    # Locked before the invoice changes, in the same order as the recovery executor.
+    case = session.scalar(
+        select(RecoveryCase)
+        .where(
+            RecoveryCase.organisation_id == organisation.id,
+            RecoveryCase.environment_id == environment.id,
+            RecoveryCase.invoice_id == invoice.id,
+        )
+        .with_for_update()
+    )
     already_paid = invoice.status == "PAID"
+    occurred_at = datetime.fromisoformat(envelope.occurred_at.isoformat())
     attempt = record_payment_attempt(
         session,
         invoice=invoice,
         provider_attempt_id=envelope.payload.provider_attempt_id,
         provider_code=envelope.payload.provider_code,
         outcome=envelope.payload.outcome,
-        occurred_at=datetime.fromisoformat(envelope.occurred_at.isoformat()),
+        occurred_at=occurred_at,
         evidence=envelope.payload.evidence,
     )
     session.flush([attempt])
-    if envelope.payload.outcome == "TRANSPORT_UNKNOWN":
+    if attempt.outcome == "TRANSPORT_UNKNOWN":
         return RecoveryIntakeResult(attempt, None)
-    if already_paid:
-        # The invoice is settled: keep the attempt as evidence but start no recovery for it.
-        case = session.scalar(
-            select(RecoveryCase).where(
-                RecoveryCase.organisation_id == organisation.id,
-                RecoveryCase.environment_id == environment.id,
-                RecoveryCase.invoice_id == invoice.id,
-            )
-        )
+    if attempt.outcome == "VERIFIED_SUCCEEDED":
+        if case is not None:
+            record_recovered_payment(session, case=case, now=occurred_at)
+        return RecoveryIntakeResult(attempt, case)
+    if already_paid or case is not None:
+        # Keep the attempt as evidence. A paid invoice needs no recovery, and one that already
+        # has a case needs no second workflow run.
         return RecoveryIntakeResult(attempt, case)
     definition = ensure_active_definition(
         session,
@@ -236,6 +247,6 @@ def consume_recurring_payment_failed(
         trigger_attempt=attempt,
         workflow_run=run,
         policy=policy,
-        now=datetime.fromisoformat(envelope.occurred_at.isoformat()),
+        now=occurred_at,
     )
     return RecoveryIntakeResult(attempt, case)

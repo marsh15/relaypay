@@ -6,7 +6,8 @@ procedure, and no metric, SLO or latency target is stated because none is measur
 
 Read operation state from the evidence endpoint, `GET /api/v1/payment_intents/{id}/evidence`
 (session), which lists provider operations, attempts, and operation history. Route references are in
-[the API reference](../api/reference.md).
+[the API reference](../api/reference.md), where `{E}` is
+`/api/admin/v1/environments/{environment_id}`.
 
 ## PSP inbox
 
@@ -108,6 +109,27 @@ poller task `process_inbound_webhooks`, on a two-second cadence. Each run claims
 The rest stay queued for a later run, so a steady stream cannot hold one run in the claim loop and
 starve the tasks scheduled after it. A backlog that does not drain means the poller is not running
 or is falling behind; check its logs.
+
+## Reconciliation runs that failed
+
+`GET {E}/reconciliation-runs` lists every run with its status, counts and `errorCode`
+([shape](../api/reference.md#reconciliation-runs)). No open mismatches means nothing while a run is
+`PENDING` or `FAILED`, so read the run first.
+
+A database outage does not fail a run: it stays `RUNNING` and resumes after its 30-second lease. Any
+other error marks it `FAILED` with `RECONCILIATION_FAILED`, and nothing tries it again.
+
+1. Find the cause in the poller log: `reconciliation run <uuid> failed`, with the traceback.
+2. Once it is fixed, `POST {E}/reconciliation-runs/{id}/retry` (session, CSRF, organisation admin).
+3. Do not import the statement again. The rows are stored, and the same reference only returns the
+   existing run. This also holds for a daily import (`auto-scoped:<date>`).
+
+## Subscription recovery after a stop
+
+When the poller comes back, each open recovery case sends at most one overdue charge and one overdue
+message. The later ones move by the policy's gaps, which `scheduledFor` in
+`GET {E}/recovery-cases/{id}` then shows. An action that no longer fits the 14-day window is
+`CANCELLED` with `responseCode` `POLICY_EXPIRED`. There is nothing to restart by hand.
 
 ## Chaos runs
 

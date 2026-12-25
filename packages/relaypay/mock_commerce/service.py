@@ -65,7 +65,8 @@ def link_payment(
         linked_total = int(
             session.scalar(
                 select(func.coalesce(func.sum(CommercePaymentLink.linked_amount), 0)).where(
-                    CommercePaymentLink.commerce_order_id == order.id
+                    CommercePaymentLink.commerce_order_id == order.id,
+                    CommercePaymentLink.status != "REFUNDED",
                 )
             )
             or 0
@@ -86,9 +87,27 @@ def link_payment(
         )
 
 
+def _order_status(session: Session, order: CommerceOrder) -> str:
+    """What the order's payments add up to, whatever order their events arrived in."""
+    amounts = {
+        status: int(amount)
+        for status, amount in session.execute(
+            select(CommercePaymentLink.status, func.sum(CommercePaymentLink.linked_amount))
+            .where(CommercePaymentLink.commerce_order_id == order.id)
+            .group_by(CommercePaymentLink.status)
+        )
+    }
+    paid, refunded = amounts.get("PAID", 0), amounts.get("REFUNDED", 0)
+    # An order paid by several links is refunded only once none is still paid.
+    if paid and order.total_amount in {paid, paid + refunded}:
+        return "PAID"
+    return "REFUNDED" if not paid and refunded >= order.total_amount else "OPEN"
+
+
 def synchronize_event(
     factory: sessionmaker[Session], payload: bytes, provider_event_id: str
 ) -> None:
+    """Apply one payment event. Events may repeat and arrive in any order."""
     data = json.loads(payload)
     payment_id = str(data["paymentId"])
     event_type = str(data["type"])
@@ -99,43 +118,30 @@ def synchronize_event(
             .with_for_update()
         )
         if link is None:
+            if event_type == "payment.failed.v1":
+                return  # an earlier copy of this event already removed the link
             raise RelayPayError(
                 "COMMERCE_PAYMENT_LINK_NOT_FOUND",
                 "Payment link was not found",
                 404,
                 details={"providerEventId": provider_event_id},
             )
-        order = session.get(CommerceOrder, link.commerce_order_id)
-        if order is None:
-            raise RuntimeError("commerce order graph is missing")
+        order = session.get_one(CommerceOrder, link.commerce_order_id, with_for_update=True)
         if event_type == "payment.captured.v1":
-            link.status = "PAID"
-            paid = int(
-                session.scalar(
-                    select(func.coalesce(func.sum(CommercePaymentLink.linked_amount), 0)).where(
-                        CommercePaymentLink.commerce_order_id == order.id,
-                        CommercePaymentLink.status == "PAID",
-                    )
-                )
-                or 0
-            )
-            if paid == order.total_amount:
-                order.status = "PAID"
+            if link.status == "LINKED":  # not after a refund that arrived first
+                link.status = "PAID"
+        elif event_type == "payment.failed.v1":
+            if link.status == "LINKED":
+                session.delete(link)  # no money moved, so another payment may take its place
         elif event_type == "refund.succeeded.v1":
-            link.status = "REFUNDED"
-            session.flush([link])
-            # An order paid by several links is refunded only once none is still paid.
-            still_paid = session.scalar(
-                select(func.count()).where(
-                    CommercePaymentLink.commerce_order_id == order.id,
-                    CommercePaymentLink.status == "PAID",
-                )
-            )
-            if not still_paid:
-                order.status = "REFUNDED"
+            # The total refunded so far. An event without it reports a full refund.
+            if int(data.get("refundedAmount", link.linked_amount)) >= link.linked_amount:
+                link.status = "REFUNDED"
         else:
             raise RelayPayError(
                 "COMMERCE_EVENT_UNSUPPORTED",
                 "Commerce synchronization does not support this event type",
                 422,
             )
+        session.flush()
+        order.status = _order_status(session, order)

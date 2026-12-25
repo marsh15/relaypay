@@ -3,7 +3,7 @@ import random
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -126,12 +126,13 @@ def refresh_operational_gauges(session: Session, metrics: OperationsMetrics) -> 
     from relaypay.payouts.models import Payout
     from relaypay.provider_operations.models import ProviderOperation
     from relaypay.reconciliation.models import ReconciliationMismatch
+    from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 
     for status in ("OPEN", "ACKNOWLEDGED", "RESOLVED"):
         count = session.scalar(
             select(func.count())
             .select_from(ReconciliationMismatch)
-            .where(ReconciliationMismatch.workflow_status == status)
+            .where(ReconciliationMismatch.workflow_status == status, text(VISIBLE_MISMATCH_SQL))
         )
         metrics.mismatches.labels(status.lower()).set(count or 0)
     queue_queries = {

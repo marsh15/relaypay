@@ -38,20 +38,37 @@ def test_default_policy_is_kolkata_cutoff_t_plus_one_skip() -> None:
 def test_cutoff_boundary_is_inclusive_for_business_date() -> None:
     window = _window()
     zone = ZoneInfo("Asia/Kolkata")
-    before = datetime(2026, 9, 25, 16, 59, 59, tzinfo=zone)
-    at_cutoff = datetime(2026, 9, 25, 17, 0, 0, tzinfo=zone)
-    after = datetime(2026, 9, 25, 17, 0, 1, tzinfo=zone)
-    assert business_date_of(window, before) == date(2026, 9, 25)
-    assert business_date_of(window, at_cutoff) == date(2026, 9, 25)
-    assert business_date_of(window, after) == date(2026, 9, 26)
+    before = datetime(2026, 9, 24, 16, 59, 59, tzinfo=zone)
+    at_cutoff = datetime(2026, 9, 24, 17, 0, 0, tzinfo=zone)
+    after = datetime(2026, 9, 24, 17, 0, 1, tzinfo=zone)
+    assert business_date_of(window, before) == date(2026, 9, 24)
+    assert business_date_of(window, at_cutoff) == date(2026, 9, 24)
+    assert business_date_of(window, after) == date(2026, 9, 25)
 
 
 def test_cutoff_boundary_respects_timezone_not_utc() -> None:
     window = _window()
-    utc_moment = datetime(2026, 9, 25, 11, 30, tzinfo=UTC)  # 17:00 Kolkata
-    assert business_date_of(window, utc_moment) == date(2026, 9, 25)
-    utc_later = datetime(2026, 9, 25, 11, 30, 1, tzinfo=UTC)
-    assert business_date_of(window, utc_later) == date(2026, 9, 26)
+    utc_moment = datetime(2026, 9, 24, 11, 30, tzinfo=UTC)  # 17:00 Kolkata
+    assert business_date_of(window, utc_moment) == date(2026, 9, 24)
+    utc_later = datetime(2026, 9, 24, 11, 30, 1, tzinfo=UTC)
+    assert business_date_of(window, utc_later) == date(2026, 9, 25)
+
+
+@pytest.mark.parametrize(
+    ("weekend", "moment", "expected"),
+    [
+        ("SKIP", datetime(2026, 9, 25, 18), date(2026, 9, 28)),  # Friday evening
+        ("SKIP", datetime(2026, 9, 26, 10), date(2026, 9, 28)),  # Saturday morning
+        ("SKIP", datetime(2026, 9, 27, 18), date(2026, 9, 28)),  # Sunday evening
+        ("INCLUDE", datetime(2026, 9, 25, 18), date(2026, 9, 26)),
+        ("INCLUDE", datetime(2026, 9, 26, 10), date(2026, 9, 26)),
+    ],
+)
+def test_business_date_is_never_a_skipped_weekend(
+    weekend: str, moment: datetime, expected: date
+) -> None:
+    window = _window(weekend_handling=weekend)
+    assert business_date_of(window, moment.replace(tzinfo=ZoneInfo("Asia/Kolkata"))) == expected
 
 
 def test_cutoff_at_converts_to_the_policy_timezone() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, select
@@ -11,6 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.settlement_intelligence.models import SettlementPolicy
 from relaypay.settlement_intelligence.service import ensure_daily_forecast
+
+logger = logging.getLogger(__name__)
 
 
 def run_forecast_batch(
@@ -53,4 +56,7 @@ def run_forecast_batch(
                 created += 1 if forecast is not None else 0
         except IntegrityError:
             continue
+        except Exception:
+            # One merchant's failure must not leave the others without a forecast for the hour.
+            logger.exception("settlement forecast failed for merchant %s", merchant_account_id)
     return created

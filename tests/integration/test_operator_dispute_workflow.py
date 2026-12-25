@@ -9,7 +9,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from relaypay.agent_runtime.models import ApprovalRequest, WorkflowDefinition, WorkflowRun
 from relaypay.agent_runtime.workflows import decide_approval
-from relaypay.analytics.service import evidence_precision
+from relaypay.analytics.service import (
+    Ratio,
+    analyst_interventions,
+    dispute_completion,
+    evidence_precision,
+    handling_time,
+)
 from relaypay.disputes.evidence import draft_from_allowlisted_evidence
 from relaypay.disputes.models import (
     DisputeCase,
@@ -371,3 +377,57 @@ def test_console_freeze_replays_and_names_the_maker(
             )
         )
         assert audited == 1
+
+
+def test_the_workflow_run_completes_when_the_dispute_is_submitted(
+    factory: sessionmaker[Session], dispute: Dispute
+) -> None:
+    def run_state() -> tuple[str, bool, object]:
+        with factory() as session, session.begin():
+            case = session.get_one(DisputeCase, dispute.case_id)
+            run = session.get_one(WorkflowRun, case.workflow_run_id)
+            scope = (case.organisation_id, case.environment_id)
+            kinds = handling_time(session, scope)["kinds"]
+            assert isinstance(kinds, dict)
+            sample = kinds.get("dispute-response", {}).get("samples", 0)
+            return run.status, run.completed_at is not None, sample
+
+    submit_approved_package(
+        factory,
+        package_public_id=_approved_package(factory, dispute),
+        network=_RefusingNetwork(),
+    )
+    # A refused package goes back to the analyst, so the work is not finished yet.
+    assert run_state() == ("RUNNING", False, 0)
+
+    _redraft(factory, dispute)
+    submit_approved_package(
+        factory,
+        package_public_id=_approved_package(factory, dispute),
+        network=DeterministicDisputeNetwork(),
+    )
+    assert run_state() == ("SUCCEEDED", True, 1)
+
+
+def test_dispute_analytics_count_submitted_packages_and_each_edited_case_once(
+    factory: sessionmaker[Session], dispute: Dispute
+) -> None:
+    def analytics() -> tuple[Ratio, Ratio]:
+        scope = (dispute.world.organisation_id, dispute.world.environment_id)
+        with factory() as session, session.begin():
+            return dispute_completion(session, scope), analyst_interventions(session, scope)
+
+    with factory() as session, session.begin():
+        _freeze(session, dispute)
+    # A package that still waits for approval has completed nothing.
+    assert analytics() == (Ratio(0, 1), Ratio(0, 1))
+
+    for _ in range(2):
+        _redraft(factory, dispute)
+    submit_approved_package(
+        factory,
+        package_public_id=_approved_package(factory, dispute),
+        network=DeterministicDisputeNetwork(),
+    )
+    # Two extra drafts are one case that needed an analyst, so the rate cannot pass 100%.
+    assert analytics() == (Ratio(1, 1), Ratio(1, 1))

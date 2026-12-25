@@ -145,6 +145,18 @@ def _extract_brief(prompt: str) -> dict[str, Any]:
     return decoded if isinstance(decoded, dict) else {}
 
 
+# What else can make a day differ from its forecast; each is told only when it happened.
+_LOWER_SENTENCES = (
+    ("afterCutoffCaptureTotal", "Captures made after the cutoff but settled today added {}."),
+    ("settledBeforeForecastTotal", "Those runs had already settled {} before that forecast."),
+    ("settledEarlierTotal", "An earlier settlement run had already settled {} of the forecast."),
+    ("notSettledTotal", "{} of the forecast has not been settled by the day's runs."),
+    ("actualReceivableOffsetTotal", "Those runs kept back {} the merchant owed for refunds."),
+    ("receivableOffsetDelta", "What was kept back differs from the forecast by {}."),
+    ("unexplainedDelta", "{} of the difference is not explained by these records."),
+)
+
+
 def narrative_factory(schema: type[BaseModel], prompt: str) -> dict[str, object]:
     """FakeProvider factory: template narration of the supplied deterministic result."""
     brief = _extract_brief(prompt)
@@ -158,30 +170,34 @@ def narrative_factory(schema: type[BaseModel], prompt: str) -> dict[str, object]
             sentences.append(
                 f"The latest pre-cutoff forecast expected "
                 f"{format_inr(numbers.get('forecastExpectedSettlement', 0))} to settle, and "
-                f"the completed runs today settled "
+                f"the completed runs today credited "
                 f"{format_inr(numbers.get('actualSettlement', 0))}, a delta of "
                 f"{format_inr(numbers.get('settlementDelta', 0))}."
             )
             sentences.append(
                 f"Refunds completed after that forecast reduced the outcome by "
-                f"{format_inr(numbers.get('lateRefundTotal', 0))}, captures recorded before "
-                f"the cutoff added {format_inr(numbers.get('lateCaptureTotal', 0))}, and new "
-                f"receivable positions diverted "
-                f"{format_inr(numbers.get('receivableOffsetDelta', 0))}."
+                f"{format_inr(numbers.get('lateRefundTotal', 0))}, and captures recorded before "
+                f"the cutoff added {format_inr(numbers.get('lateCaptureTotal', 0))}."
             )
         else:
             sentences.append(
                 f"No pre-cutoff forecast exists for {dates.get('questionDate', '')}, so "
-                f"today's completed runs settled "
+                f"today's completed runs credited "
                 f"{format_inr(numbers.get('actualSettlement', 0))} against a zero baseline."
             )
+        for key, sentence in _LOWER_SENTENCES:
+            if numbers.get(key):
+                sentences.append(sentence.format(format_inr(numbers[key])))
     elif intent == "UNSETTLED_PAYMENTS":
-        sentences.append(
-            f"{numbers.get('unsettledCount', 0)} captured payments are still unsettled, "
-            f"totalling {format_inr(numbers.get('unsettledTotal', 0))}, with the earliest "
-            f"expected arrival on "
-            f"{dates.get('expectedArrival', dates.get('questionDate', ''))}."
-        )
+        if not numbers.get("unsettledCount"):
+            sentences.append("No captured payment is waiting to be settled.")
+        else:
+            arrival = dates.get("expectedArrival")
+            sentences.append(
+                f"{numbers['unsettledCount']} captured payments are still unsettled, "
+                f"totalling {format_inr(numbers.get('unsettledTotal', 0))}"
+                + (f", with the earliest expected arrival on {arrival}." if arrival else ".")
+            )
     elif intent == "REFUND_IMPACT":
         sentences.append(
             f"Refunds today total {format_inr(numbers.get('refundTotal', 0))}: "

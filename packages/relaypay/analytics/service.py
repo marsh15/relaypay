@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from sqlalchemy import and_, func, select, type_coerce
+from sqlalchemy import and_, func, or_, select, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -94,6 +94,7 @@ class PortfolioAnalytics:
 
 
 def dispute_completion(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Ratio:
+    """Dispute cases whose package reached the network, over all cases."""
     organisation_id, environment_id = scope
     cases = (
         session.scalar(
@@ -114,6 +115,7 @@ def dispute_completion(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> 
             .where(
                 DisputeCase.organisation_id == organisation_id,
                 DisputeCase.environment_id == environment_id,
+                DisputePackageVersion.status == "SUBMITTED",
             )
         )
         or 0
@@ -247,50 +249,44 @@ def handling_time(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> dict[
 
 
 def analyst_interventions(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Ratio:
-    """Drafts beyond the first per case plus cancelled runs over completed workflows."""
+    """Runs a person had to step into, over all workflow runs.
+
+    A run counts once, when it was cancelled, went to review, or had its dispute draft edited.
+    """
     organisation_id, environment_id = scope
-    completed = (
-        session.scalar(
-            select(func.count())
-            .select_from(WorkflowRun)
-            .where(
-                WorkflowRun.organisation_id == organisation_id,
-                WorkflowRun.environment_id == environment_id,
-                WorkflowRun.status == "SUCCEEDED",
-            )
+    edited = (
+        select(DisputeCase.workflow_run_id)
+        .join(DisputeDraftVersion, DisputeDraftVersion.dispute_case_id == DisputeCase.id)
+        .where(
+            DisputeCase.organisation_id == organisation_id,
+            DisputeCase.environment_id == environment_id,
+            DisputeDraftVersion.version > 1,
         )
-        or 0
     )
-    extra_drafts = (
-        session.scalar(
-            select(func.count())
-            .select_from(DisputeDraftVersion)
-            .join(DisputeCase, DisputeCase.id == DisputeDraftVersion.dispute_case_id)
-            .where(
-                DisputeCase.organisation_id == organisation_id,
-                DisputeCase.environment_id == environment_id,
-                DisputeDraftVersion.version > 1,
-            )
+    intervened, total = session.execute(
+        select(
+            func.count().filter(
+                or_(
+                    WorkflowRun.status.in_(("CANCELLED", "REQUIRES_REVIEW")),
+                    WorkflowRun.id.in_(edited),
+                )
+            ),
+            func.count(),
         )
-        or 0
-    )
-    cancelled = (
-        session.scalar(
-            select(func.count())
-            .select_from(WorkflowRun)
-            .where(
-                WorkflowRun.organisation_id == organisation_id,
-                WorkflowRun.environment_id == environment_id,
-                WorkflowRun.status.in_(("CANCELLED", "REQUIRES_REVIEW")),
-            )
+        .select_from(WorkflowRun)
+        .where(
+            WorkflowRun.organisation_id == organisation_id,
+            WorkflowRun.environment_id == environment_id,
         )
-        or 0
-    )
-    return Ratio(int(extra_drafts) + int(cancelled), int(completed))
+    ).one()
+    return Ratio(int(intervened), int(total))
 
 
 def invalid_actions(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Ratio:
-    """Policy-blocked or suppressed actions over proposed recovery actions."""
+    """Policy-blocked or suppressed actions over proposed recovery actions.
+
+    An action that was no longer needed because the customer paid is not one of them.
+    """
     organisation_id, environment_id = scope
     proposed = (
         session.scalar(
@@ -307,10 +303,16 @@ def invalid_actions(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> Rat
         session.scalar(
             select(func.count())
             .select_from(ScheduledRecoveryAction)
+            .join(RecoveryCase, RecoveryCase.id == ScheduledRecoveryAction.recovery_case_id)
             .where(
                 ScheduledRecoveryAction.organisation_id == organisation_id,
                 ScheduledRecoveryAction.environment_id == environment_id,
                 ScheduledRecoveryAction.status == "CANCELLED",
+                # Actions cancelled before reasons were stored take the reason of their case.
+                func.coalesce(
+                    ScheduledRecoveryAction.response_code, RecoveryCase.termination_reason, ""
+                )
+                != "PAYMENT_SUCCEEDED",
             )
         )
         or 0

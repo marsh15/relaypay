@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,7 +24,12 @@ from relaypay.subscriptions.models import (
 )
 from relaypay.subscriptions.network import RecoveryNetworkObservation
 from relaypay.subscriptions.policy import PROVIDER_CODE_CLASSIFICATION
-from relaypay.subscriptions.service import TERMINAL_CASE_STATES, terminate_case
+from relaypay.subscriptions.service import (
+    TERMINAL_CASE_STATES,
+    cancel_waiting_actions,
+    record_recovered_payment,
+    terminate_case,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +38,9 @@ IN_FLIGHT_ACTION_STATES = ("EXECUTING", "AMBIGUOUS")
 # Nothing is sent once a case closes. A "not found" this long after closing therefore means the
 # last send never took effect (the same window as ADR-011 for provider operations).
 CLOSED_CASE_NOT_FOUND_GRACE = timedelta(minutes=10)
+# One worker tick's share for this batch, like webhook deliveries: the poller runs every task in
+# one loop, so a slow recovery network must not hold up the others.
+RECOVERY_TIME_BUDGET_SECONDS = 3.0
 
 
 class CommunicationNetwork(Protocol):
@@ -72,6 +81,33 @@ def _render_message(subscription: Subscription, invoice: SubscriptionInvoice) ->
         "<INVOICE_ID>", invoice.public_id
     )
     return tokenized, rendered
+
+
+def _keep_policy_gaps(
+    session: Session, *, case: RecoveryCase, sent: ScheduledRecoveryAction, now: datetime
+) -> None:
+    """Hold the case's other actions of this kind to their policy gap, counted from this send.
+
+    After a stopped worker or a late answer several are overdue at once, and sending them together
+    would charge or message the customer in a burst. An action sent on time moves nothing.
+    """
+    waiting = session.scalars(
+        select(ScheduledRecoveryAction).where(
+            ScheduledRecoveryAction.recovery_case_id == case.id,
+            ScheduledRecoveryAction.action_type == sent.action_type,
+            ScheduledRecoveryAction.status == "SCHEDULED",
+            ScheduledRecoveryAction.id != sent.id,
+        )
+    ).all()
+    for action in waiting:
+        earliest = now + abs(action.scheduled_for - sent.scheduled_for)
+        if action.scheduled_for >= earliest:
+            continue
+        if earliest >= case.expires_at:
+            action.status = "CANCELLED"
+            action.response_code = "POLICY_EXPIRED"
+        else:
+            action.scheduled_for = earliest
 
 
 def _prepare_action(
@@ -161,6 +197,8 @@ def _prepare_action(
             http_status=409,
         )
     action.status = "EXECUTING"
+    if mode == "SEND":
+        _keep_policy_gaps(session, case=case, sent=action, now=now)
     body: str | None = None
     if expected_type == "MESSAGE":
         if action.channel is None:
@@ -418,15 +456,7 @@ def execute_payment_action(
             if invoice.status != "PAID":
                 invoice.status = "PAID"
                 invoice.paid_at = timestamp
-            if case.status in TERMINAL_CASE_STATES:
-                # The charge landed after an opt-out or expiry closed the case. The case keeps
-                # its published outcome, but the money moved, so the subscription is paid up.
-                subscription = session.get(Subscription, case.subscription_id)
-                if subscription is not None:
-                    subscription.status = "RECOVERED"
-            terminate_case(
-                session, case=case, reason="PAYMENT_SUCCEEDED", now=timestamp, recovered=True
-            )
+            record_recovered_payment(session, case=case, now=timestamp)
         elif classification == "NON_RETRYABLE_HARD_DECLINE":
             terminate_case(session, case=case, reason="NON_RETRYABLE_FAILURE", now=timestamp)
         elif classification is None:
@@ -434,6 +464,14 @@ def execute_payment_action(
             terminate_case(session, case=case, reason="UNCLASSIFIED_FAILURE", now=timestamp)
         elif case.payment_retry_count >= 3:
             terminate_case(session, case=case, reason="PAYMENT_RETRIES_EXHAUSTED", now=timestamp)
+        elif classification != "RETRYABLE_SOFT_DECLINE":
+            # The policy charges again only after a soft decline. A message may still help.
+            cancel_waiting_actions(
+                session,
+                case=case,
+                reason="NON_RETRYABLE_FAILURE",
+                action_types=("PAYMENT_RETRY",),
+            )
         return action
 
 
@@ -461,8 +499,11 @@ def run_recovery_action_batch(
     payment_network: RecurringPaymentNetwork,
     now: datetime | None = None,
     limit: int = 10,
+    time_budget_seconds: float = RECOVERY_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Run due actions within one tick's time budget; at least one is always attempted."""
     timestamp = now or datetime.now(UTC)
+    deadline = time.monotonic() + time_budget_seconds
     with factory() as session, session.begin():
         processed = expire_recovery_cases(session, now=timestamp, limit=limit)
     # Each action runs at most once per batch. An action that stays AMBIGUOUS or fails would
@@ -477,7 +518,7 @@ def run_recovery_action_batch(
             unresolved.status.in_(IN_FLIGHT_ACTION_STATES),
         ),
     )
-    while processed < limit:
+    while processed < limit and (not attempted or time.monotonic() < deadline):
         with factory() as session, session.begin():
             candidate = session.execute(
                 select(ScheduledRecoveryAction, RecoveryCase)

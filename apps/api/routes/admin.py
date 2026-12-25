@@ -97,7 +97,11 @@ from relaypay.payouts.service import (
     list_payouts,
 )
 from relaypay.provider_operations.service import ProviderTransport
-from relaypay.reconciliation.models import ReconciliationMismatch
+from relaypay.reconciliation.models import (
+    ReconciliationMismatch,
+    ReconciliationRun,
+    StatementImport,
+)
 from relaypay.reconciliation.scale import StreamedStatementHasher, import_streamed_statement
 from relaypay.reconciliation.service import (
     MAX_STATEMENT_BYTES,
@@ -105,10 +109,13 @@ from relaypay.reconciliation.service import (
     import_statement,
     journal_public_ids,
     list_mismatches,
+    list_reconciliation_runs,
     manual_import_environment,
     read_mismatch,
+    read_reconciliation_run,
     refresh_mismatch_evidence,
     resolve_mismatch,
+    retry_reconciliation_run,
 )
 from relaypay.risk_review.models import (
     RiskEscalation,
@@ -269,7 +276,8 @@ class RecurringFailureCreate(StrictRequest):
     subscription_id: str = Field(alias="subscriptionId", pattern=r"^sub_[0-9a-f]{32}$")
     provider_attempt_id: str = Field(alias="providerAttemptId", min_length=1, max_length=128)
     provider_code: str = Field(alias="providerCode", min_length=1, max_length=64)
-    outcome: Literal["VERIFIED_FAILED", "TRANSPORT_UNKNOWN"]
+    # A success is accepted only to resolve an attempt first reported as TRANSPORT_UNKNOWN.
+    outcome: Literal["VERIFIED_FAILED", "VERIFIED_SUCCEEDED", "TRANSPORT_UNKNOWN"]
     evidence: dict[str, object]
 
 
@@ -368,6 +376,32 @@ def _mismatch_view(
         "resolutionNote": item.resolution_note,
         "resolvedAt": item.resolved_at.isoformat() if item.resolved_at else None,
         "compensatingJournalId": journals.get(linked) if linked else None,
+    }
+
+
+def _reconciliation_run_view(
+    run: ReconciliationRun, statement: StatementImport, total_items: int
+) -> dict[str, object]:
+    # Algorithm 1 runs completed before it stored its counts have none to report.
+    uncounted = run.status == "COMPLETED" and run.progress_ordinal < total_items
+    return {
+        "id": run.public_id,
+        "status": run.status,
+        "algorithmVersion": run.algorithm_version,
+        "statementImportId": statement.public_id,
+        "provider": statement.provider,
+        "sourceReference": statement.source_reference,
+        "sourceFormat": statement.source_format,
+        "periodStart": statement.period_start.isoformat(),
+        "periodEnd": statement.period_end.isoformat(),
+        "itemsProcessed": total_items if uncounted else run.progress_ordinal,
+        "itemsTotal": total_items,
+        "matchedCount": None if uncounted else run.matched_count,
+        "mismatchCount": None if uncounted else run.mismatch_count,
+        "errorCode": run.safe_error_code,
+        "createdAt": run.created_at.isoformat(),
+        "startedAt": run.started_at.isoformat() if run.started_at else None,
+        "completedAt": run.completed_at.isoformat() if run.completed_at else None,
     }
 
 
@@ -1091,6 +1125,55 @@ def build_admin_router(
 
             body, created = await run_in_threadpool(load)
         return JSONResponse(status_code=201 if created else 200, content=body)
+
+    @router.get("/admin/v1/environments/{environment_id}/reconciliation-runs")
+    def get_reconciliation_runs(
+        environment_id: str,
+        principal: PrincipalDep,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    ) -> list[dict[str, object]]:
+        with session_factory() as session, session.begin():
+            return [
+                _reconciliation_run_view(*row)
+                for row in list_reconciliation_runs(
+                    session, principal=principal, environment_public_id=environment_id, limit=limit
+                )
+            ]
+
+    @router.get("/admin/v1/environments/{environment_id}/reconciliation-runs/{run_id}")
+    def get_reconciliation_run(
+        environment_id: str, run_id: str, principal: PrincipalDep
+    ) -> dict[str, object]:
+        with session_factory() as session, session.begin():
+            return _reconciliation_run_view(
+                *read_reconciliation_run(
+                    session,
+                    principal=principal,
+                    environment_public_id=environment_id,
+                    run_public_id=run_id,
+                )
+            )
+
+    @router.post(
+        "/admin/v1/environments/{environment_id}/reconciliation-runs/{run_id}/retry",
+        status_code=202,
+    )
+    def post_reconciliation_run_retry(
+        environment_id: str,
+        run_id: str,
+        principal: PrincipalDep,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> dict[str, object]:
+        require_csrf(principal, csrf_token)
+        with session_factory() as session, session.begin():
+            return _reconciliation_run_view(
+                *retry_reconciliation_run(
+                    session,
+                    principal=principal,
+                    environment_public_id=environment_id,
+                    run_public_id=run_id,
+                )
+            )
 
     @router.get("/admin/v1/environments/{environment_id}/reconciliation-mismatches")
     def get_reconciliation_mismatches(
@@ -1992,10 +2075,16 @@ def build_admin_router(
                 }
             )
             result = consume_recurring_payment_failed(session, envelope)
+            if result.case is not None:
+                status: str = result.case.status
+            elif result.attempt.outcome == "TRANSPORT_UNKNOWN":
+                status = "LOOKUP_REQUIRED"
+            else:
+                status = "PAID"  # nothing to recover
             return {
                 "attemptId": result.attempt.public_id,
                 "caseId": None if result.case is None else result.case.public_id,
-                "status": "LOOKUP_REQUIRED" if result.case is None else result.case.status,
+                "status": status,
             }
 
     @router.get("/admin/v1/environments/{environment_id}/recovery-cases")
@@ -2542,9 +2631,11 @@ def build_admin_router(
                 .order_by(SettlementQuestion.created_at.desc(), SettlementQuestion.id.desc())
                 .limit(limit)
             ).all()
+            account_ids = _account_public_ids(session, [item.merchant_account_id for item in items])
             return [
                 {
                     "id": item.public_id,
+                    "merchantAccountId": account_ids.get(item.merchant_account_id),
                     "question": item.question_text,
                     "intent": item.intent,
                     "status": item.status,
@@ -2576,6 +2667,7 @@ def build_admin_router(
                 raise not_found("Settlement question")
             return {
                 "id": item.public_id,
+                "merchantAccountId": _account_public_id(session, item.merchant_account_id),
                 "question": item.question_text,
                 "intent": item.intent,
                 "status": item.status,

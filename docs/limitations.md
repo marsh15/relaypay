@@ -47,11 +47,14 @@
   are excluded. Historical account-wide imports and their evidence are retained in storage, with
   their mismatches excluded from tenant-facing reads and actions. Mismatch resolution records
   notes and can link an existing compensating journal. Payment, provider, and ledger outcomes
-  stay unchanged. There is no path that posts a `COMPENSATION` journal.
+  stay unchanged. There is no path that posts a `COMPENSATION` journal. A reconciliation run that
+  failed is not matched again on its own, including one from the daily import, whose day then counts
+  as imported. An organisation admin retries it (`POST /reconciliation-runs/{id}/retry`).
 - A settlement question is answered once per merchant, calendar date in the policy timezone and
   normalized text. Asking the same text again on the same date replays the first answer, even when
   captures or refunds have landed since; the next date answers it afresh. Changing the wording, or
-  waiting for the next date, is the only way to get a fresh answer within a day. An answer cites at
+  waiting for the next date, is the only way to get a fresh answer within a day. That includes a
+  question that failed, for example with `MODEL_BUDGET_EXHAUSTED`. An answer cites at
   most 100 records and sets `citationsTruncated` when it left some out; its totals still cover all of
   them.
 - Merchant settlement and payout administration are API-first. The synthetic bank is a
@@ -61,8 +64,10 @@
   It first clears any merchant receivable and credits the rest to available. Timestamps are
   stored in UTC. Only settlement intelligence applies a cutoff, T+N delay and weekend rule, by
   default 17:00 Asia/Kolkata (ADR 008).
-- Connector and commerce integrations are synthetic. Version health checks record connector
-  circuit state for operator visibility. Payment and payout dispatch use their own simulator clients.
+- Connector and commerce integrations are synthetic. A version health check records connector
+  circuit state for operator visibility. It calls the platform's configured simulator for the
+  connector's kind, never the version's own base URL, credential or timeout, so a verified version
+  proves nothing about its address. Payment and payout dispatch use their own simulator clients.
   Commerce covers orders and refunds and excludes inventory, fulfillment, and taxes.
 - The portfolio scenario creates synthetic dispute inputs. Operators draft, approve, and submit
   the resulting packages in the console. Re-submitting a package looks up ambiguous submissions. If the
@@ -71,6 +76,10 @@
   The recovery demo creates recurring-payment failures through an admin route.
 - The recovery network's "not found" is unsigned and held in memory, so a payment retry that never
   reached it holds back the case's later retries until the case closes (ADR-007).
+- Recovery sends at most one overdue charge and one overdue message per case at a time. After a stop
+  the later ones move so that the policy's gaps count from the late send, and one that would fall
+  after the recovery window is cancelled as `POLICY_EXPIRED`. A long stop therefore means fewer
+  attempts, never a burst.
 
 ## Events and messaging
 

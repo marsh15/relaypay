@@ -135,11 +135,11 @@ layer (see `apps/api/routes/admin.py`); the table lists the permission where the
 | Fee schedules | `GET /operations/fee-schedules` | Read-only fee schedule versions per merchant account (`version`, `effectiveFrom`, `mdrBps`, `fixedPaise`, `gstBps`, bounds, `refundFeePolicy`); the current terms are the highest version whose `effectiveFrom` has passed |
 | Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key`. Balance transactions are listed newest first, at most 500 |
 | Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts` | Create and retry take an `Idempotency-Key` |
-| Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-mismatches[/{id}]`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
-| Connectors | `POST /connector-versions`, `.../{id}/verify`, `.../{id}/activate` | Verify and activate return `204`. Verify names the connector's own `kind` and checks that service's health; an unreachable service is recorded as a failed check and answers `409` |
+| Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-runs[/{id}]`, `POST /reconciliation-runs/{id}/retry`, `GET /reconciliation-mismatches[/{id}]`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | [Runs](#reconciliation-runs) show what each import led to. The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
+| Connectors | `POST /connector-versions`, `.../{id}/verify`, `.../{id}/activate` | Verify and activate return `204`. Verify names the connector's own `kind` and checks the health of the platform's configured service of that kind. It never calls the version's own `baseUrl`, so it says nothing about that address. An unreachable service is recorded as a failed check and answers `409` |
 | Disputes | `GET /disputes`, `GET /disputes/{id}`, `POST .../agent-drafts`, `.../drafts`, `.../packages`, `GET /dispute-packages/{id}/download`, `POST .../submit` | Submit needs `workflows:write` and a session user. Package data carries `makerIsCurrentUser`. Freezing an unchanged draft again returns the pending package |
-| Subscription recovery | `GET`/`POST /subscriptions`, `POST /subscriptions/{id}/invoices`, `POST /subscription-invoices/{id}/failures`, `GET /recovery-cases[/{id}]`, `POST /recovery-actions/{id}/execute`, `POST /recovery-cases/{id}/opt-outs` | Reads need `financial:read`; writes `workflows:write` |
-| Settlement intelligence | `GET`/`POST /settlement-policies`, `POST /merchant-accounts/{id}/settlement-forecasts`, `GET /settlement-forecasts[/{id}]`, `GET`/`POST /settlement-questions`, `GET /settlement-questions/{id}` | Questions take an `Idempotency-Key` |
+| Subscription recovery | `GET`/`POST /subscriptions`, `POST /subscriptions/{id}/invoices`, `POST /subscription-invoices/{id}/failures`, `GET /recovery-cases[/{id}]`, `POST /recovery-actions/{id}/execute`, `POST /recovery-cases/{id}/opt-outs` | Reads need `financial:read`; writes `workflows:write`. [Reporting an attempt](#recurring-payment-attempts) explains unknown outcomes |
+| Settlement intelligence | `GET`/`POST /settlement-policies`, `POST /merchant-accounts/{id}/settlement-forecasts`, `GET /settlement-forecasts[/{id}]`, `GET`/`POST /settlement-questions`, `GET /settlement-questions/{id}` | Questions take an `Idempotency-Key`. [Settlement answers](#why-is-todays-settlement-lower) lists the numbers |
 | Risk review | `GET`/`POST /risk-reviews`, `GET /risk-reviews/{id}`, `POST .../annotations`, `POST .../escalation/disposition` | Disposition needs `approvals:write` |
 | Workflows and approvals | `GET /workflow-runs[/{id}]`, `POST /approval-requests/{id}/decisions` | Decisions need `approvals:write` and a different user than the maker |
 | Analytics | `GET /analytics/portfolio` | `technical:read` |
@@ -156,19 +156,87 @@ operationKind, amount, currency, status, occurredAt`), optionally followed by `f
 taxAmount`. The import is one transaction: a rejected statement leaves nothing behind, and a
 rejection names the row and field but never echoes the value. It returns `201` with `{id, runId,
 runStatus, algorithmVersion: 2, sha256}`, or `200` with the same body when the same
-`sourceReference` and bytes are sent again; different bytes under a known reference are `409
-STATEMENT_SOURCE_CONFLICT`.
+`sourceReference`, period and bytes are sent again. Different bytes or a different period under a
+known reference are `409 STATEMENT_SOURCE_CONFLICT`, on both import routes.
 
 Manual imports on both routes refuse a `sourceReference` that starts with `auto:` or `auto-scoped:`
 (`422 INVALID_STATEMENT`), because the daily import uses those names to record a finished day. A JSON
 statement item may carry `feeAmount` and `taxAmount`, both or neither; such a statement is matched by
 algorithm 2, which is the one that compares fees.
 
-Streamed imports are matched by algorithm 2 in chunks of 50,000 ordinals, resumable after a crash. The worker matches streamed runs in 5,000-row chunks and hands a run back once a two-second tick budget is spent, so a large import finishes over several ticks instead of holding up recovery, payouts and deliveries for every tenant.
+Streamed imports are matched by algorithm 2 in chunks of 50,000 ordinals, resumable after a crash. The worker matches streamed runs in 5,000-row chunks and hands a run back once a two-second tick budget is spent, so a large import finishes over several ticks instead of holding up recovery, payouts and deliveries for every tenant. Runs take turns: the one that has waited longest since it last advanced goes next, so a small import finishes while a large one is still in progress.
 It reports the algorithm-1 mismatch types plus `FEE_MISMATCH` and `TAX_MISMATCH` (the statement's
 fee or tax differs from what RelayPay charged at capture) and `TIMING` (the statement time is more
 than a day from when RelayPay recorded the operation). Algorithm-1 runs stay readable and keep
-their own types.
+their own types. Evidence from both algorithms carries the two times, as `statementItem.occurredAt`
+and `providerOperation.createdAt`. An operation RelayPay failed with `PROVIDER_EFFECT_NOT_FOUND` is
+not reported as `MISSING_PROVIDER_TRANSACTION`: the provider signed that it never received it, so its
+statement is right to leave it out.
+
+### Reconciliation runs
+
+`GET {E}/reconciliation-runs?limit=50` lists runs newest first (`limit` 1 to 100, `financial:read`),
+and `GET {E}/reconciliation-runs/{id}` reads one:
+
+```json
+{
+  "id": "rrun_...", "status": "COMPLETED", "algorithmVersion": 2,
+  "statementImportId": "stmt_...", "provider": "PAYMENT_PROVIDER",
+  "sourceReference": "auto-scoped:2026-12-24", "sourceFormat": "CSV",
+  "periodStart": "2026-12-24T00:00:00+00:00", "periodEnd": "2026-12-25T00:00:00+00:00",
+  "itemsProcessed": 120, "itemsTotal": 120, "matchedCount": 118, "mismatchCount": 3,
+  "errorCode": null,
+  "createdAt": "...", "startedAt": "...", "completedAt": "..."
+}
+```
+
+`status` is `PENDING`, `RUNNING`, `COMPLETED` or `FAILED`. A failed run has `errorCode`
+`RECONCILIATION_FAILED` and the counts of the chunks it committed. `matchedCount` and `mismatchCount`
+are `null` for algorithm-1 runs completed before those counts were stored. One statement item can
+have several mismatches, and an operation missing from the statement adds one without an item, so the
+two counts need not add up to `itemsTotal`.
+
+`POST {E}/reconciliation-runs/{id}/retry` (`ORGANISATION_ADMIN`, CSRF, audited) queues a `FAILED` run
+again and answers `202` with the run. A streamed run resumes after its last committed chunk. Any
+other status is `409 RECONCILIATION_RUN_NOT_FAILED`.
+
+### Recurring payment attempts
+
+`POST {E}/subscription-invoices/{id}/failures` records one attempt by its `providerAttemptId`.
+`outcome` `VERIFIED_FAILED` starts recovery, once per invoice. `TRANSPORT_UNKNOWN` starts nothing and
+answers `status: "LOOKUP_REQUIRED"`. Look the attempt up at the provider, then report the same
+`providerAttemptId` again with `VERIFIED_FAILED` or `VERIFIED_SUCCEEDED`. The second report is stored
+beside the first. A success marks the invoice paid and closes its recovery case; without a case the
+answer is `status: "PAID"`. After that, a different report for the same id is
+`409 RECURRING_ATTEMPT_CONFLICT`.
+
+In `GET {E}/recovery-cases/{id}`, the `responseCode` of a `CANCELLED` action is the reason it was
+cancelled: the case's own `terminationReason`, `POLICY_EXPIRED` when it no longer fitted the recovery
+window, `NON_RETRYABLE_FAILURE` when a decline ended the charges, or `NOT_FOUND` when a send never
+reached the network. Older rows have no reason.
+
+### Why is today's settlement lower
+
+The answer to this question compares what the day's settlement runs credited, after the merchant's
+receivable was repaid, with the day's last forecast. `numbers.settlementDelta` is
+`actualSettlement - forecastExpectedSettlement`, in paise, and these numbers explain it:
+
+| Number | Meaning |
+| --- | --- |
+| `lateRefundTotal` | Taken back by refunds after the forecast |
+| `lateCaptureTotal` | Settled that day from captures made after the forecast and before the cutoff |
+| `afterCutoffCaptureTotal` | Settled that day from captures made after the cutoff |
+| `settledBeforeForecastTotal` | Settled that day before the forecast was recorded |
+| `settledEarlierTotal` | In the forecast, but already settled on an earlier day |
+| `notSettledTotal` | In the forecast, but not settled by that day's runs |
+| `actualReceivableOffsetTotal` | Kept back by the day's runs to repay receivable from refunds |
+| `receivableOffsetDelta` | That amount less the offset the forecast expected |
+| `unexplainedDelta` | Whatever is left; the narrative says so when it is not zero |
+
+The first six also have a `...Count`. The difference is `lateCaptureTotal + afterCutoffCaptureTotal +
+settledBeforeForecastTotal - lateRefundTotal - settledEarlierTotal - notSettledTotal -
+receivableOffsetDelta + unexplainedDelta`. On a day without a forecast the baseline is zero, and only
+`actualSettlement` and `actualReceivableOffsetTotal` are given.
 
 The payment status filter accepts `created`, `requires_action`, `authorised`, `captured`,
 `partially_refunded`, `refunded`, `failed`, `expired`, and `cancelled`. An unknown status or
@@ -186,7 +254,11 @@ prefix is accepted) keyed with `COMMERCE_CONTROL_SECRET`. Timestamps outside
 is checked before the body is parsed. Accepted bytes are stored once and processed by the poller
 ([backlog](../operations/runbook.md#inbound-connector-event-backlog)). Response `202`; a
 byte-identical replay returns `200` with `Inbound-Replayed: true`; the same provider event id with
-different bytes returns `409 WEBHOOK_EVENT_CONFLICT`. The signature does not cover
+different bytes returns `409 WEBHOOK_EVENT_CONFLICT`. The body names a linked payment as
+`{"paymentId", "type"}`, and three types change the synthetic store: `payment.captured.v1`,
+`payment.failed.v1` (frees the linked amount for another payment) and `refund.succeeded.v1`. A refund
+may carry `refundedAmount`, the total refunded so far in paise; while that is below the linked amount
+the order stays paid. Without it the refund counts as full. The signature does not cover
 `X-Provider-Event-ID`, so the same signed timestamp and body under a different event id is also a
 replay of the stored event (`200`, `Inbound-Replayed: true`). Admission requires an `ACTIVE`
 connector and the shared secret; revoking one connector version does not withdraw inbound
