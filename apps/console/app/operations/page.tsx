@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
+import { EnvironmentPicker } from "@/components/environment-picker";
 import { SafeJson } from "@/components/evidence/safe-json";
 import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
@@ -90,18 +91,9 @@ export default async function OperationsWorkspace({
             <h1>Operations workspace</h1>
             <p>Inspect synthetic payment state without exposing credentials or raw request bytes.</p>
           </div>
-          <form className="environment-picker" method="get">
+          <EnvironmentPicker environments={environments} selected={environment}>
             <input type="hidden" name="resource" value={resource} />
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.name} · {item.type.replaceAll("_", " ")}
-                </option>
-              ))}
-            </select>
-            <button className="button button-secondary" type="submit">Apply scope</button>
-          </form>
+          </EnvironmentPicker>
         </header>
 
         <div className="operations-layout">

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
+import { EnvironmentPicker } from "@/components/environment-picker";
 import { listLimit, RecordCount, StateBadge } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
@@ -41,13 +42,7 @@ export default async function AgentOperations({
             <h1>Agent operations</h1>
             <p>Inspect durable queues, run traces, approval waits, and dead-letter evidence.</p>
           </div>
-          <form className="environment-picker" method="get">
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.type}</option>)}
-            </select>
-            <button className="button button-secondary" type="submit">Apply scope</button>
-          </form>
+          <EnvironmentPicker environments={environments} selected={environment} />
         </header>
         <section className="resource-panel" aria-labelledby="agent-queue-title">
           <div className="resource-heading">
