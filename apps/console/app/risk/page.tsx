@@ -1,22 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { siteName } from "@/components/casework/risk";
 import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
 import { listLimit, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
-import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
+import { needsRole, permissionsFor } from "@/lib/permissions";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
-import { permissionsFor } from "@/lib/permissions";
 import { RiskReviewLauncher } from "./launcher";
 
 export const metadata: Metadata = { title: "Merchant risk review" };
 
-type RiskReview = {
-  id: string;
-  siteRef: string;
-  status: string;
-  scoreVersion: number;
-  createdAt: string;
-};
+type RiskReview = { id: string; siteRef: string; status: string; createdAt: string };
 
 export default async function RiskPage({
   searchParams,
@@ -41,18 +36,26 @@ export default async function RiskPage({
           <div>
             <h1>Merchant risk review</h1>
             <p>
-              Deterministic checks, model claim findings with exact citations, and hard-stop
-              escalations on synthetic merchant sites.
+              RelayPay checks a stored copy of a merchant&apos;s site and scores what it finds. Something serious, such
+              as counterfeit goods, waits for a person to decide.
             </p>
           </div>
           <EnvironmentPicker environments={environments} selected={environment} />
         </header>
         {environment ? (
-          <RiskReviewLauncher
-            environmentId={environment.id}
-            csrfToken={session.csrfToken}
-            permitted={permissionsFor(session.organisationRole).operate}
-          />
+          <section className="resource-panel" aria-labelledby="risk-launcher-title">
+            <div className="resource-heading">
+              <div>
+                <h2 id="risk-launcher-title">Start a review</h2>
+                <p className="resource-note">Each site is reviewed once. Running it again opens the review it already has</p>
+              </div>
+            </div>
+            {permissionsFor(session.organisationRole).operate ? (
+              <RiskReviewLauncher environmentId={environment.id} csrfToken={session.csrfToken} />
+            ) : (
+              <p className="supporting-copy">Running a review {needsRole.operate}</p>
+            )}
+          </section>
         ) : null}
         <section className="resource-panel" aria-labelledby="risk-queue-title">
           <div className="resource-heading">
@@ -67,31 +70,28 @@ export default async function RiskPage({
           ) : reviews.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No reviews yet</h3>
-              <p>Start a review for one of the synthetic merchant sites above.</p>
+              <p>Start one for one of the stored merchant sites above.</p>
             </div>
           ) : (
             <div className="table-scroll" tabIndex={0} aria-label="Scrollable risk reviews">
               <table className="operations-table">
                 <thead>
                   <tr>
-                    <th scope="col">Review</th>
-                    <th scope="col">Site</th>
+                    <th scope="col">Merchant site</th>
+                    <th scope="col">Site reference</th>
                     <th scope="col">State</th>
-                    <th scope="col">Created</th>
+                    <th scope="col">Reviewed</th>
                   </tr>
                 </thead>
                 <tbody>
                   {reviews.map((item) => (
                     <tr key={item.id}>
-                      <td>
-                        <Link href={`/risk/${item.id}?environment=${environment?.id}`}>
-                          {item.id}
-                        </Link>
-                      </td>
-                      <td>{item.siteRef.replaceAll("_", " ").toLowerCase()}</td>
-                      <td>
-                        <StateBadge state={item.status} />
-                      </td>
+                      <th scope="row">
+                        <Link href={withEnvironment(`/risk/${item.id}`, environment?.id)}>{siteName(item.siteRef)}</Link>
+                        <div><code>{item.id}</code></div>
+                      </th>
+                      <td><code>{item.siteRef}</code></td>
+                      <td><StateBadge state={item.status} /></td>
                       <td><Timestamp value={item.createdAt} /></td>
                     </tr>
                   ))}

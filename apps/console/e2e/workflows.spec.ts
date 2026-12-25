@@ -108,9 +108,11 @@ test("administrator stops a recovery case with an opt-out", async ({ page }) => 
 
   await page.goto(`/recovery?environment=${environment}`);
   await page.getByRole("table").getByRole("link").first().click();
-  await page.getByRole("button", { name: "Record workflow-wide opt-out" }).click();
-  await expect(page.getByText("The case is terminal. Every remaining action is suppressed.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record workflow-wide opt-out" })).toHaveCount(0);
+  const stop = page.getByRole("button", { name: "Stop recovery of this invoice" });
+  await stop.click();
+  await page.getByRole("button", { name: "Stop recovery" }).click();
+  await expect(page.getByText(/^Recovery has ended: the customer opted out/)).toBeVisible();
+  await expect(stop).toHaveCount(0);
   await expect(page.getByText(/TERMINATED/).first()).toBeVisible();
 });
 
