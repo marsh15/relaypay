@@ -7,13 +7,16 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
 
 import httpx
-from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy import case as sql_case
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id, new_uuid
+from relaypay.observability.metrics import operations_metrics
+from relaypay.send_window import send_window_passed
 from relaypay.subscriptions.models import (
     CommunicationRecord,
     RecoveryCase,
@@ -28,6 +31,7 @@ from relaypay.subscriptions.service import (
     TERMINAL_CASE_STATES,
     cancel_waiting_actions,
     record_recovered_payment,
+    settle_invoice,
     terminate_case,
 )
 
@@ -67,6 +71,16 @@ class PreparedAction:
     body: str | None
     invoice_public_id: str
     amount: int
+    sent_at: datetime | None = None  # when the send was recorded, if this is one
+
+    @property
+    def may_send(self) -> bool:
+        """A process suspended since it recorded the send looks up instead, like a new one.
+
+        The case may have closed meanwhile and a "not found" may have settled the action, so a
+        request that left now would charge a customer who opted out.
+        """
+        return self.sent_at is not None and not send_window_passed(self.sent_at)
 
 
 def _render_message(subscription: Subscription, invoice: SubscriptionInvoice) -> tuple[str, str]:
@@ -108,6 +122,54 @@ def _keep_policy_gaps(
             action.response_code = "POLICY_EXPIRED"
         else:
             action.scheduled_for = earliest
+
+
+def _charge_unresolved(case: RecoveryCase | type[RecoveryCase]) -> ColumnElement[bool]:
+    """Whether an earlier charge of the invoice may have succeeded without RelayPay knowing.
+
+    That is a retry still in flight, or an attempt of the merchant's own that was reported as
+    unknown. Another retry has its own key, so sending it could charge the customer twice.
+    """
+    retry = aliased(ScheduledRecoveryAction)
+    unknown = aliased(RecurringPaymentAttempt)
+    verified = aliased(RecurringPaymentAttempt)
+    return or_(
+        exists().where(
+            retry.recovery_case_id == case.id,
+            retry.action_type == "PAYMENT_RETRY",
+            retry.status.in_(IN_FLIGHT_ACTION_STATES),
+        ),
+        exists().where(
+            unknown.invoice_id == case.invoice_id,
+            unknown.outcome == "TRANSPORT_UNKNOWN",
+            ~exists().where(
+                verified.provider_attempt_id == unknown.provider_attempt_id,
+                verified.outcome != "TRANSPORT_UNKNOWN",
+            ),
+        ),
+    )
+
+
+def _report_contradiction(
+    session: Session, *, action: ScheduledRecoveryAction, observation: RecoveryNetworkObservation
+) -> None:
+    """Tell the operator that a finished action took effect after all; finished rows are frozen."""
+    append_system_audit(
+        session,
+        organisation_id=action.organisation_id,
+        environment_id=action.environment_id,
+        action="RECOVERY_ANSWER_CONTRADICTS_RESULT",
+        target_type="RECOVERY_ACTION",
+        target_id=action.public_id,
+        details={
+            "type": action.action_type,
+            "recordedStatus": action.status,
+            "recordedCode": action.response_code,
+            "answeredCode": observation.code,
+        },
+    )
+    logger.error("recovery network contradicts finished action %s", action.public_id)
+    operations_metrics().contradictions.labels("recovery").inc()
 
 
 def _prepare_action(
@@ -179,21 +241,12 @@ def _prepare_action(
     if (
         mode == "SEND"
         and expected_type == "PAYMENT_RETRY"
-        and session.scalar(
-            select(ScheduledRecoveryAction.id)
-            .where(
-                ScheduledRecoveryAction.recovery_case_id == case.id,
-                ScheduledRecoveryAction.action_type == "PAYMENT_RETRY",
-                ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
-            )
-            .limit(1)
-        )
+        and session.scalar(select(_charge_unresolved(case)))
     ):
-        # The earlier charge may have succeeded, and this retry has its own key, so sending it
-        # could charge the customer twice. The case lock makes this check race-free.
+        # The case lock makes this race-free: every retry and every report holds it.
         raise RelayPayError(
             code="RECOVERY_PAYMENT_UNRESOLVED",
-            message="An earlier payment retry has no known outcome yet",
+            message="An earlier charge of this invoice has no known outcome yet",
             http_status=409,
         )
     action.status = "EXECUTING"
@@ -244,6 +297,7 @@ def _prepare_action(
         body,
         invoice.public_id,
         invoice.amount,
+        sent_at=datetime.now(UTC) if mode == "SEND" else None,
     )
 
 
@@ -331,19 +385,21 @@ def execute_message_action(
         raise ValueError("prepared message is incomplete")
     observation = _safe_network_call(
         lambda: (
-            network.lookup(stable_key=prepared.stable_key)
-            if prepared.mode == "LOOKUP"
-            else network.send(
+            network.send(
                 stable_key=prepared.stable_key,
                 channel=prepared.channel or "",
                 body=prepared.body or "",
             )
+            if prepared.may_send
+            else network.lookup(stable_key=prepared.stable_key)
         )
     )
     with factory() as session, session.begin():
         action, case = _lock_action_and_case(session, prepared)
         if action.status not in IN_FLIGHT_ACTION_STATES:
-            # A racing executor already recorded this action's outcome.
+            # Another executor recorded an outcome while this answer was on its way.
+            if observation.status == "SUCCEEDED" and action.response_code != observation.code:
+                _report_contradiction(session, action=action, observation=observation)
             return action
         record = session.scalar(
             select(CommunicationRecord).where(CommunicationRecord.scheduled_action_id == action.id)
@@ -394,19 +450,21 @@ def execute_payment_action(
             return item
     observation = _safe_network_call(
         lambda: (
-            network.lookup(stable_key=prepared.stable_key)
-            if prepared.mode == "LOOKUP"
-            else network.retry(
+            network.retry(
                 stable_key=prepared.stable_key,
                 invoice_id=prepared.invoice_public_id,
                 amount=prepared.amount,
             )
+            if prepared.may_send
+            else network.lookup(stable_key=prepared.stable_key)
         )
     )
     with factory() as session, session.begin():
         action, case = _lock_action_and_case(session, prepared)
         if action.status not in IN_FLIGHT_ACTION_STATES:
-            # A racing executor already recorded this action's outcome.
+            # Another executor recorded an outcome while this answer was on its way.
+            if observation.status == "SUCCEEDED" and action.response_code != observation.code:
+                _report_contradiction(session, action=action, observation=observation)
             return action
         invoice = session.get(SubscriptionInvoice, case.invoice_id)
         if invoice is None:
@@ -453,9 +511,7 @@ def execute_payment_action(
         )
         session.add(attempt)
         if observation.status == "SUCCEEDED":
-            if invoice.status != "PAID":
-                invoice.status = "PAID"
-                invoice.paid_at = timestamp
+            settle_invoice(session, invoice=invoice, attempt=attempt)
             record_recovered_payment(session, case=case, now=timestamp)
         elif classification == "NON_RETRYABLE_HARD_DECLINE":
             terminate_case(session, case=case, reason="NON_RETRYABLE_FAILURE", now=timestamp)
@@ -509,14 +565,9 @@ def run_recovery_action_batch(
     # Each action runs at most once per batch. An action that stays AMBIGUOUS or fails would
     # otherwise be selected again at the head of the queue and use up the whole batch.
     attempted: set[uuid.UUID] = set()
-    unresolved = aliased(ScheduledRecoveryAction)
     blocked_by_unresolved_payment = and_(
         ScheduledRecoveryAction.action_type == "PAYMENT_RETRY",
-        exists().where(
-            unresolved.recovery_case_id == ScheduledRecoveryAction.recovery_case_id,
-            unresolved.action_type == "PAYMENT_RETRY",
-            unresolved.status.in_(IN_FLIGHT_ACTION_STATES),
-        ),
+        _charge_unresolved(RecoveryCase),
     )
     while processed < limit and (not attempted or time.monotonic() < deadline):
         with factory() as session, session.begin():

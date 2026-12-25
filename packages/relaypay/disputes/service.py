@@ -24,6 +24,7 @@ from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.security import Principal
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.payments.models import PaymentIntent
+from relaypay.send_window import send_window_passed
 
 REASON_CODES = {
     "FRAUD",
@@ -564,12 +565,15 @@ def submit_approved_package(
             attempt.id,
             case.id,
         )
+        recorded_at = datetime.now(UTC)
     if attempt.status in {"SUCCEEDED", "FAILED"}:
         return attempt
     try:
+        # A process suspended since it recorded the submission looks up instead: by now the case
+        # may be in review because the network had never received the package.
         observation = (
             network.submit(stable_key=stable_key, package_bytes=package_bytes)
-            if is_new_attempt
+            if is_new_attempt and not send_window_passed(recorded_at)
             else network.lookup(stable_key=stable_key)
         )
     except (ConnectionError, TimeoutError, httpx.HTTPError, ValueError):

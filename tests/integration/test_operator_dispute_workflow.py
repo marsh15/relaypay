@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from relaypay import send_window
 from relaypay.agent_runtime.models import ApprovalRequest, WorkflowDefinition, WorkflowRun
 from relaypay.agent_runtime.workflows import decide_approval
 from relaypay.analytics.service import (
@@ -266,6 +267,20 @@ def test_a_submission_lost_before_sending_goes_to_review_after_the_grace_period(
     assert _case_status(factory, dispute) == "REQUIRES_REVIEW"
     assert ask(SUBMISSION_NOT_FOUND_GRACE * 2).status == "FAILED"
     assert network.effect_count == 0  # looked up only, never sent again
+
+
+def test_a_submission_resumed_long_after_it_was_recorded_is_not_sent(
+    factory: sessionmaker[Session], dispute: Dispute, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A suspended process looks up instead: the case may be in review as never received."""
+    package_id = _approved_package(factory, dispute)
+    network = DeterministicDisputeNetwork()
+    monkeypatch.setattr(send_window, "SEND_WINDOW", timedelta(0))
+
+    attempt = submit_approved_package(factory, package_public_id=package_id, network=network)
+
+    assert attempt.status == "AMBIGUOUS"
+    assert network.effect_count == 0
 
 
 def test_a_late_unknown_lookup_cannot_undo_a_successful_submission(

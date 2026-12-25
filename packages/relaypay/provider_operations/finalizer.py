@@ -34,6 +34,7 @@ class FinalizedResult:
     body: bytes
     headers: dict[str, str]
     already_finalized: bool
+    contradicted: bool = False  # the evidence disagrees with how the operation had finished
 
 
 def _resource(
@@ -120,7 +121,9 @@ def _refund_target_status(session: Session, payment: PaymentIntent) -> PaymentSt
     return PaymentStatus.PARTIALLY_REFUNDED
 
 
-def _terminal_result(operation: ProviderOperation, *, already: bool) -> FinalizedResult:
+def _terminal_result(
+    operation: ProviderOperation, *, already: bool, contradicted: bool = False
+) -> FinalizedResult:
     if operation.terminal_http_status is None or operation.terminal_response_bytes is None:
         raise RuntimeError("terminal operation is missing canonical response evidence")
     return FinalizedResult(
@@ -128,6 +131,7 @@ def _terminal_result(operation: ProviderOperation, *, already: bool) -> Finalize
         operation.terminal_response_bytes,
         dict(operation.terminal_response_headers or {}),
         already,
+        contradicted,
     )
 
 
@@ -141,9 +145,6 @@ def finalize_verified_attempt(
 ) -> FinalizedResult:
     with factory() as session, session.begin():
         payment, operation, resource, records = _locked_graph(session, operation_id)
-        if operation.status in {"SUCCEEDED", "FAILED"}:
-            return _terminal_result(operation, already=True)
-
         attempt = session.get(ProviderAttempt, evidence_attempt_id)
         if attempt is None or attempt.provider_operation_id != operation.id:
             raise RuntimeError("finalization evidence does not belong to the operation")
@@ -156,10 +157,16 @@ def finalize_verified_attempt(
         }:
             raise RuntimeError("provider evidence is not a verified terminal outcome")
 
-        now = datetime.now(UTC)
-        prior_status = operation.status
         succeeded = attempt.classification == "VERIFIED_SUCCESS"
         terminal_status: Literal["SUCCEEDED", "FAILED"] = "SUCCEEDED" if succeeded else "FAILED"
+        if operation.status in {"SUCCEEDED", "FAILED"}:
+            contradicted = operation.status != terminal_status
+            if contradicted:
+                _report_contradiction(session, operation)
+            return _terminal_result(operation, already=True, contradicted=contradicted)
+
+        now = datetime.now(UTC)
+        prior_status = operation.status
         failure_code = None if succeeded else attempt.safe_error_code
         if not succeeded and not failure_code:
             raise RuntimeError("verified business decline is missing its decline code")
@@ -311,11 +318,12 @@ def finalize_verified_attempt(
     return _terminal_result(operation, already=False)
 
 
-def report_contradiction(session: Session, operation: ProviderOperation) -> None:
+def _report_contradiction(session: Session, operation: ProviderOperation) -> None:
     """Tell the operator that signed evidence disagrees with a finished operation.
 
-    A finished operation never changes, so the evidence is kept and a person settles the
-    difference with the provider. They find it in the audit log.
+    Every answer reaches the finalizer, so this is the one place that can notice. A finished
+    operation never changes: the evidence is kept as an attempt, and a person who finds this in the
+    audit log settles the difference with the provider.
     """
     append_system_audit(
         session,

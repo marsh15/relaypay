@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,7 +26,11 @@ from relaypay.payments.models import (
     Void,
 )
 from relaypay.payments.transitions import record_creation
-from relaypay.provider_operations.models import IdempotencyRecord, ProviderOperation
+from relaypay.provider_operations.models import (
+    IdempotencyRecord,
+    ProviderAttempt,
+    ProviderOperation,
+)
 
 # INR 1,000 crore. The stored ledger totals are 64-bit, so a merchant near the type's limit could
 # no longer post a capture the provider has already made.
@@ -851,12 +855,20 @@ def initiate_refund(
                     message="Refund requires a verified succeeded capture",
                     http_status=409,
                 )
+            # The provider may sign that a refund was paid after it failed here (ADR-011).
+            paid_after_all = exists().where(
+                ProviderAttempt.provider_operation_id == Refund.provider_operation_id,
+                ProviderAttempt.classification == "VERIFIED_SUCCESS",
+            )
             reserved = session.scalar(
                 select(func.coalesce(func.sum(Refund.amount), 0)).where(
                     Refund.organisation_id == organisation_id,
                     Refund.environment_id == resolved_environment_id,
                     Refund.payment_intent_id == payment.id,
-                    Refund.status.in_(("PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED")),
+                    or_(
+                        Refund.status.in_(("PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED")),
+                        paid_after_all,
+                    ),
                 )
             )
             if payload.merchant_refund_reference is not None:

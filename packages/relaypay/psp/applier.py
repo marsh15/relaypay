@@ -9,7 +9,9 @@ For each leased ``psp_events`` row:
 2. Ask ``decide`` (``psp/ordering.py``) what the event means for the operation's current state.
    Polling stays the guarantee (ADR-002).
 3. ``Apply``: record a WEBHOOK ``ProviderAttempt`` and finalize through the one finalizer. This
-   is the only path that moves money. ``Ignore`` / ``Review`` change only the event.
+   is the only path that moves money. ``Review``, for an event that contradicts a finished
+   operation, takes the same path: the finalizer changes nothing and reports the contradiction.
+   ``Ignore`` changes only the event.
 
 An event about a request that was never sent cannot be true, so it goes to REVIEW alone and the
 operation is still sent as usual.
@@ -43,7 +45,6 @@ from relaypay.provider_operations.finalizer import (
     finalize_verified_attempt,
     mark_operation_for_review,
     record_apply_failure,
-    report_contradiction,
 )
 from relaypay.provider_operations.models import OperationHistory, ProviderAttempt, ProviderOperation
 from relaypay.provider_operations.service import expected_result_for
@@ -53,7 +54,6 @@ from relaypay.psp.inbox import SimulatorEnvelope
 from relaypay.psp.models import PspEvent
 from relaypay.psp.ordering import decide
 from relaypay.psp.types import (
-    Apply,
     Decision,
     Ignore,
     NormalizedPspEvent,
@@ -237,9 +237,6 @@ def _prepare(
         if isinstance(decision, Ignore):
             _finish(event, "IGNORED", decision.reason)
             return _Prepared(operation.id, finished_status="IGNORED")
-        if not isinstance(decision, Apply):
-            report_contradiction(session, operation)
-            return _Prepared(operation.id, review_reason=decision.reason)
 
         sequence = (
             int(
@@ -253,7 +250,7 @@ def _prepare(
             + 1
         )
         now = datetime.now(UTC)
-        succeeded = decision.outcome == "SUCCEEDED"
+        succeeded = result.outcome == "SUCCEEDED"
         attempt = ProviderAttempt(
             organisation_id=operation.organisation_id,
             environment_id=operation.environment_id,
@@ -276,6 +273,17 @@ def _prepare(
         session.add(attempt)
         session.flush([attempt])
         return _Prepared(operation.id, attempt_id=attempt.id)
+
+
+def _finished_by(session: Session, prepared: _Prepared) -> bool:
+    """Whether this event's attempt finished the operation, before a crash, say."""
+    winner = session.scalar(
+        select(OperationHistory.evidence_attempt_id).where(
+            OperationHistory.provider_operation_id == prepared.operation_id,
+            OperationHistory.to_status.in_(("SUCCEEDED", "FAILED")),
+        )
+    )
+    return winner == prepared.attempt_id
 
 
 def process_psp_event(
@@ -333,30 +341,12 @@ def process_psp_event(
         event = _leased_event(session, claim)
         if event is None:
             return None
-        if result.already_finalized:
-            operation, winning_attempt = session.execute(
-                select(ProviderOperation, OperationHistory.evidence_attempt_id)
-                .join(
-                    OperationHistory,
-                    (OperationHistory.provider_operation_id == ProviderOperation.id)
-                    & (OperationHistory.to_status == ProviderOperation.status),
-                )
-                .where(ProviderOperation.id == prepared.operation_id)
-            ).one()
-            if winning_attempt != prepared.attempt_id:
-                attempt = session.get(ProviderAttempt, prepared.attempt_id)
-                if attempt is None:
-                    raise RuntimeError("recorded webhook attempt disappeared")
-                reported_status = (
-                    "SUCCEEDED" if attempt.classification == "VERIFIED_SUCCESS" else "FAILED"
-                )
-                if operation.status == reported_status:
-                    _finish(event, "IGNORED", "DUPLICATE")
-                else:
-                    _finish(event, "REVIEW", "CONTRADICTS_TERMINAL_STATE")
-                    report_contradiction(session, operation)
-                return event.status
-        _finish(event, "APPLIED")
+        if result.contradicted:
+            _finish(event, "REVIEW", "CONTRADICTS_TERMINAL_STATE")
+        elif result.already_finalized and not _finished_by(session, prepared):
+            _finish(event, "IGNORED", "DUPLICATE")
+        else:
+            _finish(event, "APPLIED")
         return event.status
 
 

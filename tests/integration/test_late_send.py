@@ -8,11 +8,13 @@ a request that left now would charge a customer whose payment is failed, or pay 
 import json
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
+from functools import partial
 
 import pytest
 from relaypay.contracts import EmptyCommand
+from relaypay.errors import RelayPayError
 from relaypay.idempotency import build_fingerprint
 from relaypay.mock_bank.models import BankEffect
 from relaypay.payouts import service as payouts
@@ -20,14 +22,14 @@ from relaypay.payouts.models import Payout, PayoutAttempt, PayoutAttemptEvidence
 from relaypay.proof.invariants import check_invariants
 from relaypay.proof.snapshot import capture_snapshot
 from relaypay.provider_operations import service as operations
-from relaypay.provider_operations.models import ProviderOperation
+from relaypay.provider_operations.models import ProviderAttempt, ProviderOperation
 from relaypay.provider_operations.recovery import run_recovery_batch
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from scripts.chaos.driver import BANK_ACCOUNT, BANK_SECRET, LocalBankTransport, bank_factory
 from tests.support.db import relaypay_factory, require_postgres
-from tests.support.fake_provider import FakeProvider, ProviderEffectRecord
+from tests.support.fake_provider import FakeProvider, Outcome, ProviderEffectRecord
 from tests.support.snapshots import fake_provider_effects
 from tests.support.world import (
     World,
@@ -287,6 +289,9 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
         ).one()
     assert (status, last_evidence) == ("FAILED", "VERIFIED_SUCCESS")
     assert reported_contradictions(factory, world) == [("BANK_EVIDENCE_CONTRADICTS_RESULT", payout)]
+    with pytest.raises(RelayPayError) as refused:
+        _retry(factory, world, payout)  # would pay the beneficiary a second time
+    assert refused.value.code == "PAYOUT_ALREADY_PAID"
     snapshot = capture_snapshot(
         factory, None, organisation_ids=[world.organisation_id], bank_factory=bank
     )
@@ -295,35 +300,114 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
     }
 
 
+def _provider_forgets(factory: sessionmaker[Session], world: World, operation: str) -> None:
+    """The grace period passes, and the poller reads a signed not-found and fails the operation."""
+    with factory() as session, session.begin():
+        session.execute(
+            update(ProviderOperation)
+            .where(ProviderOperation.public_id == operation)
+            .values(
+                last_sent_at=ProviderOperation.last_sent_at - PAUSE,
+                next_lookup_at=func.now() - timedelta(seconds=1),
+            )
+        )
+    run_recovery_batch(
+        factory,
+        provider_account_id=world.provider_account_id,
+        provider_signing_secret=world.provider_signing_secret,
+        transport=FakeProvider(),  # this one has never heard of the effect
+        organisation_id=world.organisation_id,
+    )
+    assert operation_status(factory, world, operation) == "FAILED"
+
+
+@dataclass(frozen=True, slots=True)
+class _ProviderAnswersAfter:
+    """The provider acts on the request; ``meanwhile`` happens before its answer is read."""
+
+    provider: FakeProvider
+    meanwhile: Callable[[], None]
+
+    def mutate(self, request_bytes: bytes):
+        answer = self.provider.mutate(request_bytes)
+        self.meanwhile()
+        return answer
+
+    def lookup(self, *, account_id: str, stable_key: str):
+        answer = self.provider.lookup(account_id=account_id, stable_key=stable_key)
+        self.meanwhile()
+        return answer
+
+
+def test_a_refund_the_provider_signed_as_paid_is_not_paid_again(
+    factory: sessionmaker[Session],
+) -> None:
+    world, provider = build_world(factory, label="late-refund-answer"), FakeProvider()
+    paid = paid_payment(factory, world, provider, amount=100_000)
+    first = refund(factory, world, paid.payment_id, 60_000)
+    forgets = partial(_provider_forgets, factory, world, first)
+    dispatch(factory, world, first, _ProviderAnswersAfter(provider, forgets))
+
+    with pytest.raises(RelayPayError) as refused:
+        refund(factory, world, paid.payment_id, 60_000)
+
+    assert refused.value.code == "REFUND_AMOUNT_EXCEEDS_AVAILABLE"
+    assert refused.value.details == {"availableAmount": 40_000, "currency": "INR"}
+
+
+def test_a_lookup_that_contradicts_a_finished_operation_is_kept_and_reported(
+    factory: sessionmaker[Session],
+) -> None:
+    world = build_world(factory, label="late-lookup-answer")
+    provider = FakeProvider(default=Outcome.LOSE_RESPONSE)
+    operation = authorize(factory, world, create_payment(factory, world), provider)
+    forgets = partial(_provider_forgets, factory, world, operation)
+
+    # The merchant repeats its request, which looks the operation up.
+    dispatch(factory, world, operation, _ProviderAnswersAfter(provider, forgets))
+
+    assert reported_contradictions(factory, world) == [
+        ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation)
+    ]
+    with factory() as session, session.begin():
+        kept = session.scalar(
+            select(ProviderAttempt.classification)
+            .join(ProviderOperation, ProviderOperation.id == ProviderAttempt.provider_operation_id)
+            .where(ProviderOperation.public_id == operation)
+            .order_by(ProviderAttempt.sequence.desc())
+            .limit(1)
+        )
+    assert kept == "VERIFIED_SUCCESS"
+
+
+def test_a_success_that_loses_the_race_to_finish_the_operation_is_reported(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, provider = build_world(factory, label="late-finalizer"), FakeProvider()
+    operation = authorize(factory, world, create_payment(factory, world))
+    apply = operations.apply_recorded_outcome
+
+    def lose_the_race(*args, **kwargs) -> None:
+        monkeypatch.undo()
+        _provider_forgets(factory, world, operation)
+        apply(*args, **kwargs)
+
+    monkeypatch.setattr(operations, "apply_recorded_outcome", lose_the_race)
+    dispatch(factory, world, operation, provider)
+
+    assert reported_contradictions(factory, world) == [
+        ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation)
+    ]
+
+
 def test_a_provider_success_recorded_here_as_failed_breaks_an_invariant(
     factory: sessionmaker[Session],
 ) -> None:
     world, provider = build_world(factory, label="late-invariant"), FakeProvider()
-    payment = create_payment(factory, world)
-    operation = authorize(factory, world, payment)
+    operation = authorize(factory, world, create_payment(factory, world))
+    forgets = partial(_provider_forgets, factory, world, operation)
 
-    class ForgetsWhileAnswering:
-        def mutate(self, request_bytes: bytes):
-            answer = provider.mutate(request_bytes)
-            with factory() as session, session.begin():
-                session.execute(
-                    update(ProviderOperation)
-                    .where(ProviderOperation.public_id == operation)
-                    .values(last_sent_at=ProviderOperation.last_sent_at - PAUSE)
-                )
-            run_recovery_batch(
-                factory,
-                provider_account_id=world.provider_account_id,
-                provider_signing_secret=world.provider_signing_secret,
-                transport=FakeProvider(),  # this one has never heard of the effect
-                organisation_id=world.organisation_id,
-            )
-            return answer
-
-        def lookup(self, *, account_id: str, stable_key: str):
-            raise AssertionError("the sender never looks up")
-
-    dispatch(factory, world, operation, ForgetsWhileAnswering())
+    dispatch(factory, world, operation, _ProviderAnswersAfter(provider, forgets))
 
     assert operation_status(factory, world, operation) == "FAILED"
     assert reported_contradictions(factory, world) == [

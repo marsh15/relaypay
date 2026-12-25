@@ -141,7 +141,7 @@ class OperationsMetrics:
         )
         self.contradictions = Counter(
             "relaypay_contradictions",
-            "Signed provider or bank answers that contradict a finished operation or payout.",
+            "Provider, bank or recovery answers that contradict a finished result.",
             ("source",),
             registry=self.registry,
         )

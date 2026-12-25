@@ -22,16 +22,16 @@ from relaypay.provider_operations.finalizer import (
     mark_operation_for_review,
     mark_requires_action,
     record_apply_failure,
-    report_contradiction,
 )
 from relaypay.provider_operations.models import ProviderAttempt, ProviderOperation
-from relaypay.provider_operations.service_types import ProviderObservation, send_window_passed
+from relaypay.provider_operations.service_types import ProviderObservation
 from relaypay.provider_operations.validation import (
     ClassifiedProviderResult,
     ExpectedProviderResult,
     classify_provider_observation,
     transport_error_result,
 )
+from relaypay.send_window import send_window_passed
 
 logger = logging.getLogger(__name__)
 
@@ -284,17 +284,54 @@ def _complete_mutation(
                 now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
             )
             _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
-        elif classified.action in {"FINALIZE_SUCCESS", "FINALIZE_FAILURE"} and (
-            (classified.action == "FINALIZE_SUCCESS") != (operation.status == "SUCCEEDED")
-        ):
-            # A lookup or webhook finished the operation while this reply was on its way.
-            report_contradiction(session, operation)
         return RecordedOutcome(
             attempt.id,
             classified.action,
             "INVALID_EVIDENCE" if classified.action == "REVIEW" else None,
             classified.next_action,
         )
+
+
+def _contradicts(operation: ProviderOperation, classified: ClassifiedProviderResult) -> bool:
+    """Whether a verified answer disagrees with how the operation finished."""
+    if classified.action not in {"FINALIZE_SUCCESS", "FINALIZE_FAILURE"}:
+        return False
+    return (classified.action == "FINALIZE_SUCCESS") != (operation.status == "SUCCEEDED")
+
+
+def _add_lookup_attempt(
+    session: Session,
+    operation: ProviderOperation,
+    observation: ProviderObservation | None,
+    classified: ClassifiedProviderResult,
+    now: datetime,
+) -> ProviderAttempt:
+    """Keep the answer to a lookup as the operation's next piece of evidence.
+
+    Callers flush once they have settled its classification: a stored attempt is immutable.
+    """
+    last = session.scalar(
+        select(func.max(ProviderAttempt.sequence)).where(
+            ProviderAttempt.provider_operation_id == operation.id
+        )
+    )
+    attempt = ProviderAttempt(
+        organisation_id=operation.organisation_id,
+        environment_id=operation.environment_id,
+        provider_operation_id=operation.id,
+        sequence=(last or 0) + 1,
+        attempt_kind="LOOKUP",
+        state="RESPONSE_RECEIVED",
+        request_sha256=hashlib.sha256(
+            canonical_json_bytes(
+                {"accountId": "configured", "stableKey": operation.stable_provider_key}
+            )
+        ).digest(),
+        started_at=now,
+    )
+    _record_classification(attempt, observation=observation, classified=classified, now=now)
+    session.add(attempt)
+    return attempt
 
 
 def _learned_nothing_early(
@@ -328,24 +365,20 @@ def record_lookup_observation(
         operation = session.scalar(
             select(ProviderOperation).where(ProviderOperation.id == operation_id).with_for_update()
         )
-        if operation is None or operation.status in {"SUCCEEDED", "FAILED"}:
-            return None
-        if lease_token is not None and operation.lookup_lease_token != lease_token:
+        if operation is None:
             return None
         now = datetime.now(UTC)
+        if operation.status in {"SUCCEEDED", "FAILED"}:
+            if not _contradicts(operation, classified):
+                return None
+            # Something else finished the operation while this answer was on its way.
+            attempt = _add_lookup_attempt(session, operation, observation, classified, now)
+            session.flush([attempt])
+            return RecordedOutcome(attempt.id, classified.action, None)
+        if lease_token is not None and operation.lookup_lease_token != lease_token:
+            return None
         if lease_token is None and _learned_nothing_early(operation, classified, now):
             return None
-        sequence = (
-            int(
-                session.scalar(
-                    select(func.coalesce(func.max(ProviderAttempt.sequence), 0)).where(
-                        ProviderAttempt.provider_operation_id == operation.id
-                    )
-                )
-                or 0
-            )
-            + 1
-        )
         # This lookup plus the earlier ones; webhook evidence must not count toward the
         # indeterminate-review limit, and neither do signed not-founds within the grace period
         # (ADR-011). While the customer is being waited for, lookups that verifiably said
@@ -367,23 +400,7 @@ def record_lookup_observation(
             )
             or 0
         )
-        request_sha = hashlib.sha256(
-            canonical_json_bytes(
-                {"accountId": "configured", "stableKey": operation.stable_provider_key}
-            )
-        ).digest()
-        attempt = ProviderAttempt(
-            organisation_id=operation.organisation_id,
-            environment_id=operation.environment_id,
-            provider_operation_id=operation.id,
-            sequence=sequence,
-            attempt_kind="LOOKUP",
-            state="RESPONSE_RECEIVED",
-            request_sha256=request_sha,
-            started_at=now,
-        )
-        _record_classification(attempt, observation=observation, classified=classified, now=now)
-        session.add(attempt)
+        attempt = _add_lookup_attempt(session, operation, observation, classified, now)
         _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         operation.attempt_count += 1
         operation.lookup_lease_token = None

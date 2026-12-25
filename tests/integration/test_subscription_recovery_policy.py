@@ -8,7 +8,7 @@ import pytest
 from relaypay.agent_runtime.models import WorkflowRun
 from relaypay.analytics.service import portfolio_analytics
 from relaypay.errors import RelayPayError
-from relaypay.identity.models import Environment, Organisation
+from relaypay.identity.models import AuditRecord, Environment, Organisation
 from relaypay.subscriptions import execution
 from relaypay.subscriptions.execution import (
     execute_message_action,
@@ -355,6 +355,51 @@ def test_an_unknown_attempt_verified_as_paid_ends_the_recovery(
     assert recovery.outcome() == ("RECOVERED", "PAYMENT_SUCCEEDED", "PAID", "RECOVERED")
     for kind in ("PAYMENT_RETRY", "MESSAGE"):
         assert {item.status for item in _actions(recovery, kind)} == {"CANCELLED"}
+
+
+def test_no_charge_is_sent_while_an_earlier_attempt_may_have_succeeded(
+    factory: sessionmaker[Session],
+) -> None:
+    recovery = Recovery(factory, "Unknown attempt beside a retry")
+    attempt_id = uuid.uuid4().hex
+    _report(recovery, attempt_id=attempt_id, code="TRANSPORT_UNKNOWN", outcome="TRANSPORT_UNKNOWN")
+    network = DeterministicRecurringPaymentNetwork(outcome="FAILED")
+
+    with pytest.raises(RelayPayError) as refused:
+        execute_payment_action(
+            factory, action_public_id=recovery.payment, network=network, now=recovery.payment_due
+        )
+    assert refused.value.code == "RECOVERY_PAYMENT_UNRESOLVED"
+    _run_worker(recovery, network, recovery.payment_due)
+    assert _actions(recovery, "PAYMENT_RETRY")[0].status == "SCHEDULED"
+
+    _report(recovery, attempt_id=attempt_id, code="INSUFFICIENT_FUNDS", outcome="VERIFIED_FAILED")
+    _run_worker(recovery, network, recovery.payment_due)
+    assert _actions(recovery, "PAYMENT_RETRY")[0].status == "EXECUTED"
+
+
+def test_a_customer_who_paid_an_invoice_twice_is_reported(factory: sessionmaker[Session]) -> None:
+    recovery = Recovery(factory, "Invoice paid twice")
+    execute_payment_action(
+        factory,
+        action_public_id=recovery.payment,
+        network=DeterministicRecurringPaymentNetwork(outcome="SUCCEEDED"),
+        now=recovery.payment_due,
+    )
+    # The merchant had also tried, and only now learns that its own attempt was paid.
+    attempt_id = uuid.uuid4().hex
+    _report(recovery, attempt_id=attempt_id, code="TRANSPORT_UNKNOWN", outcome="TRANSPORT_UNKNOWN")
+    _report(recovery, attempt_id=attempt_id, code="CAPTURED", outcome="VERIFIED_SUCCEEDED")
+
+    with factory() as session, session.begin():
+        case = session.get_one(RecoveryCase, recovery.case_id)
+        invoice = session.get_one(SubscriptionInvoice, case.invoice_id)
+        reported = session.execute(
+            select(AuditRecord.action, AuditRecord.details["providerAttemptId"].astext).where(
+                AuditRecord.target_id == invoice.public_id
+            )
+        ).all()
+    assert [tuple(row) for row in reported] == [("INVOICE_PAID_TWICE", attempt_id)]
 
 
 @pytest.mark.parametrize(

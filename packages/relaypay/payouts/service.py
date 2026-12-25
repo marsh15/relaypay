@@ -39,11 +39,8 @@ from relaypay.payouts.models import (
     PayoutReservationHistory,
 )
 from relaypay.proof.crashpoints import maybe_crash
-from relaypay.provider_operations.service_types import (
-    ProviderObservation,
-    send_window_passed,
-    storable_code,
-)
+from relaypay.provider_operations.service_types import ProviderObservation, storable_code
+from relaypay.send_window import send_window_passed
 from relaypay.signatures import constant_time_equal
 
 logger = logging.getLogger(__name__)
@@ -563,6 +560,24 @@ def _create_retry_transaction(
                 code="PAYOUT_RETRY_NOT_ALLOWED",
                 message="Only a verified failed payout can be retried explicitly",
                 http_status=409,
+            )
+        paid_after_all = session.scalar(
+            select(PayoutAttempt.attempt_number)
+            .join(
+                PayoutAttemptEvidence, PayoutAttemptEvidence.payout_attempt_id == PayoutAttempt.id
+            )
+            .where(
+                PayoutAttempt.payout_id == payout.id,
+                PayoutAttemptEvidence.classification == "VERIFIED_SUCCESS",
+            )
+            .limit(1)
+        )
+        if paid_after_all is not None:
+            raise RelayPayError(
+                code="PAYOUT_ALREADY_PAID",
+                message="The bank has signed that it paid this payout, so a retry would pay twice",
+                http_status=409,
+                details={"attemptNumber": paid_after_all},
             )
         merchant = session.scalar(
             select(MerchantAccount)

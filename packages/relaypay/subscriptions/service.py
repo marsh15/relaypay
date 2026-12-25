@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timedelta
 
@@ -10,6 +11,7 @@ from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.security import Principal
+from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.payments.models import Customer
 from relaypay.subscriptions.models import (
@@ -29,6 +31,8 @@ from relaypay.subscriptions.policy import (
     classify_provider_code,
     propose_actions,
 )
+
+logger = logging.getLogger(__name__)
 
 TERMINAL_CASE_STATES = frozenset({"RECOVERED", "TERMINATED"})
 # Stable keys of scheduled recovery actions; also their recurring attempts' provider ids.
@@ -266,15 +270,32 @@ def record_payment_attempt(
         evidence_sha256=digest,
         occurred_at=occurred_at,
     )
-    # A later attempt is recorded, but it never un-pays an invoice or moves its payment date.
-    if invoice.status != "PAID":
-        if outcome == "VERIFIED_SUCCEEDED":
-            invoice.status = "PAID"
-            invoice.paid_at = occurred_at
-        else:
-            invoice.status = "FAILED"
     session.add(item)
+    if outcome == "VERIFIED_SUCCEEDED":
+        settle_invoice(session, invoice=invoice, attempt=item)
+    elif invoice.status != "PAID":  # a later attempt never un-pays an invoice
+        invoice.status = "FAILED"
     return item
+
+
+def settle_invoice(
+    session: Session, *, invoice: SubscriptionInvoice, attempt: RecurringPaymentAttempt
+) -> None:
+    """Mark the invoice paid by this attempt, or report that it has now been paid twice."""
+    if invoice.status != "PAID":
+        invoice.status = "PAID"
+        invoice.paid_at = attempt.occurred_at
+        return
+    append_system_audit(
+        session,
+        organisation_id=invoice.organisation_id,
+        environment_id=invoice.environment_id,
+        action="INVOICE_PAID_TWICE",
+        target_type="SUBSCRIPTION_INVOICE",
+        target_id=invoice.public_id,
+        details={"providerAttemptId": attempt.provider_attempt_id, "amount": invoice.amount},
+    )
+    logger.error("subscription invoice %s was paid twice", invoice.public_id)
 
 
 def open_recovery_case(

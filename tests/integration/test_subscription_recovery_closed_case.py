@@ -6,13 +6,15 @@ case, so it could go out after an opt-out had started.
 """
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from relaypay import send_window
 from relaypay.errors import RelayPayError
+from relaypay.identity.models import AuditRecord
 from relaypay.ids import new_public_id
 from relaypay.subscriptions import execution
 from relaypay.subscriptions.execution import (
@@ -359,3 +361,87 @@ def test_a_failing_lookup_moves_to_the_back_of_the_queue(
     monkeypatch.undo()
     recovery.batch(payments, recovery.payment_due)
     assert recovery.action(recovery.payment).status == "EXECUTED"
+
+
+def _while_suspended(monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[], None]) -> None:
+    """Suspend the next sender after it recorded its send; ``meanwhile`` happens before it wakes."""
+    call = execution._safe_network_call
+    asleep = [True]
+
+    def sleep_then_call(request: object) -> RecoveryNetworkObservation:
+        if asleep:
+            asleep.clear()
+            meanwhile()
+            monkeypatch.setattr(send_window, "SEND_WINDOW", timedelta(0))
+        return call(request)
+
+    monkeypatch.setattr(execution, "_safe_network_call", sleep_then_call)
+
+
+def test_a_charge_resumed_after_an_opt_out_never_reaches_the_customer(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recovery = Recovery(factory, "Charge resumed after an opt-out")
+    network = DeterministicRecurringPaymentNetwork(outcome="SUCCEEDED")
+
+    def execute(at: datetime) -> ScheduledRecoveryAction:
+        return execute_payment_action(
+            factory, action_public_id=recovery.payment, network=network, now=at
+        )
+
+    def the_action_is_settled_as_never_sent() -> None:
+        recovery.opt_out(recovery.payment_due)
+        assert execute(recovery.payment_due + CLOSED_CASE_NOT_FOUND_GRACE).status == "CANCELLED"
+
+    _while_suspended(monkeypatch, the_action_is_settled_as_never_sent)
+
+    assert execute(recovery.payment_due).status == "CANCELLED"
+    assert network.effect_count == 0
+    assert recovery.outcome()[2] == "FAILED"
+
+
+def test_a_message_resumed_after_an_opt_out_is_never_sent(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recovery = Recovery(factory, "Message resumed after an opt-out")
+    network = DeterministicCommunicationNetwork()
+    _while_suspended(monkeypatch, lambda: recovery.opt_out(recovery.message_due))
+
+    execute_message_action(
+        factory, action_public_id=recovery.message, network=network, now=recovery.message_due
+    )
+
+    assert network.effect_count == 0
+
+
+def test_a_charge_that_succeeded_after_it_was_settled_as_never_sent_is_reported(
+    factory: sessionmaker[Session],
+) -> None:
+    """The network hides a charge past the grace period and answers for it afterwards."""
+    recovery = Recovery(factory, "Charge hidden by the network")
+
+    class Forgetful(DeterministicRecurringPaymentNetwork):
+        def retry(self, **request: Any) -> RecoveryNetworkObservation:
+            answer = super().retry(**request)
+            recovery.opt_out(recovery.payment_due)
+            settled = execute_payment_action(
+                factory,
+                action_public_id=recovery.payment,
+                network=DeterministicRecurringPaymentNetwork(outcome="SUCCEEDED"),
+                now=recovery.payment_due + CLOSED_CASE_NOT_FOUND_GRACE,
+            )
+            assert settled.status == "CANCELLED"
+            return answer
+
+    execute_payment_action(
+        factory,
+        action_public_id=recovery.payment,
+        network=Forgetful(outcome="SUCCEEDED"),
+        now=recovery.payment_due,
+    )
+
+    with factory() as session, session.begin():
+        reported = session.scalars(
+            select(AuditRecord.action).where(AuditRecord.target_id == recovery.payment)
+        ).all()
+    assert reported == ["RECOVERY_ANSWER_CONTRADICTS_RESULT"]
