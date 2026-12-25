@@ -15,8 +15,8 @@ in v2 and the operator API.
 - Subscription recovery does not charge an invoice while an earlier attempt may have succeeded, stops when the
   merchant reports a hard decline, and spreads overdue actions instead of sending them together
   ([ADR-007](../adr/007-terminal-subscription-recovery.md)).
-- Three more invariants (19 in all) compare every finished operation and payout with its counterparty, and every
-  payout with its reservation.
+- Four more invariants (20 in all) compare every finished operation and payout with its counterparty, every payout
+  with its reservation, and every journal with the amount it books.
 - Unresolved payouts are looked up less often the longer they wait, instead of every second.
 
 ## For merchants

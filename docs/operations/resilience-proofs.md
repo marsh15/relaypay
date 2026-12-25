@@ -1,7 +1,7 @@
 # Resilience proofs
 
 Each resilience property below is mapped to an executable test in the canonical suite, and the
-suite runs in the CI release gate. The 19 money invariants are evaluated by
+suite runs in the CI release gate. The 20 money invariants are evaluated by
 `packages/relaypay/proof/invariants.py` on every chaos seed and by `tests/unit/test_invariants_spec.py`.
 The checker was written by Claude at the maintainer's request; see
 [PROVENANCE.md](../../PROVENANCE.md). Its first run on real chaos data found a double-finalization bug
@@ -44,7 +44,7 @@ failing seed.
 | Refund cannot spend reserved payout funds (F1) | `tests/integration/test_f1_refund_vs_reserved_payout.py`, `tests/integration/test_payout_overdraft_guard.py` | closed in M16. Refunds draw only on AVAILABLE not reserved for payouts (`419ab3f`). Migration 0020's deferred trigger rejects any reservation or AVAILABLE debit that would overdraw at commit (`5cd01a4`) |
 | Duplicate HTTP requests are applied once | `tests/integration/test_http_duplicate_requests.py` | 50 concurrent identical POSTs through a real uvicorn server: one row, byte-identical bodies, and exactly one provider mutation for capture |
 | A sender that wakes up late sends nothing | `tests/integration/test_late_send.py` | the process sleeps past the not-found grace period between recording a send and making it: no capture is charged, no refund and no payout is paid beside its replacement; a bank payment that contradicts a failed payout is kept, reported, and breaks an invariant |
-| The books agree with the provider and the bank | `make chaos`, `tests/unit/test_invariants_spec.py` | invariants 17 to 19: every finished operation matches the provider's outcome, kind and amount; every finished payout was transferred exactly once or never; no finished payout holds a reservation |
+| The books agree with the provider and the bank | `make chaos`, `tests/unit/test_invariants_spec.py` | invariants 17 to 20: every finished operation matches the provider's outcome, kind and amount; every finished payout was transferred exactly once or never; no finished payout holds a reservation; every refund, payout and settlement journal moves the amount it books |
 | Crash at any protocol step converges | `tests/integration/test_chaos_ci.py`, `make chaos` | seeded schedules with crash points after send preparation, after the provider response, after finalizer commit, around payout bank sends and between poller tasks; quiesce, then snapshot, then `check_invariants` on every seed |
 | Evidence tables from 0012–0017 are immutable | `tests/integration/test_m15_immutability.py`, `scripts/verify_m15_upgrade.py` | full-row and column-scoped triggers (SQLSTATE 55000), with checksums preserved across upgrade |
 | Finished operations, payouts and recovery cases cannot be reopened | `tests/integration/test_terminal_state_guards.py` | plain SQL that skips every application check is refused by the 0040 triggers (SQLSTATE 55000); a failed payout can still be retried |

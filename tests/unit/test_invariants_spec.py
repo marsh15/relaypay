@@ -5,11 +5,14 @@ reads or mirrors the implementation: the golden snapshot and the single-defect m
 data (``tests/support/snapshots.py``). Run with ``make core-spec``.
 """
 
+from collections.abc import Callable
+
 import pytest
 from relaypay.proof.invariants import check_invariants
 from relaypay.proof.snapshot_types import InvariantCode, SystemSnapshot, Violation
 
 from tests.support.snapshots import (
+    MORE_DEFECTS,
     MUTATIONS,
     QUIESCED_ONLY,
     golden_snapshot,
@@ -30,7 +33,7 @@ def _codes(violations: list[Violation]) -> set[str]:
 @pytest.mark.parametrize("quiesced", [True, False])
 def test_golden_snapshot_has_no_violations(quiesced: bool) -> None:
     assert set(MUTATIONS) == set(InvariantCode)
-    assert len(ALL_CODES) == 19
+    assert len(ALL_CODES) == 20
     assert check_invariants(golden_snapshot(), quiesced=quiesced) == []
 
 
@@ -41,6 +44,15 @@ def test_single_mutation_yields_exactly_its_own_code(code: InvariantCode, quiesc
     # Invariants 13, 15, 17 and 18 are only evaluated once the system is quiesced.
     expected = set() if code in QUIESCED_ONLY and not quiesced else {code.value}
     assert _codes(violations) == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "defect"), MORE_DEFECTS, ids=[defect.__name__ for _, defect in MORE_DEFECTS]
+)
+def test_another_defect_of_the_same_kind_yields_its_code(
+    code: InvariantCode, defect: Callable[[SystemSnapshot], SystemSnapshot]
+) -> None:
+    assert _codes(check_invariants(defect(golden_snapshot()), quiesced=True)) == {code.value}
 
 
 @pytest.mark.parametrize("code", ALL_CODES, ids=lambda code: code.value)

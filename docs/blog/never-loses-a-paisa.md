@@ -28,7 +28,7 @@ independently while the merchant can still retrieve the settled outcome.
 ## Make failures measurable
 
 The chaos harness inspects the resulting state across the API database and synthetic counterparties.
-Its 19 invariants cover journal balance, capture and refund limits, payout coverage and
+Its 20 invariants cover journal balance and amounts, capture and refund limits, payout coverage and
 reservations, idempotency bytes, agreement between stored balances and postings, and agreement
 between RelayPay's results and what the provider and the bank did. On the November 28 tested
 revision, which had 16 of them, the full sweep scheduled two million operations across 200 seeds and verified

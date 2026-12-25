@@ -332,13 +332,15 @@ def with_in_flight_operation(snapshot: SystemSnapshot) -> SystemSnapshot:
     )
 
 
-def with_operation_in_review(snapshot: SystemSnapshot) -> SystemSnapshot:
+def with_operation_in_review(
+    snapshot: SystemSnapshot, reason: str = "PROVIDER_RESPONSE_AMBIGUOUS"
+) -> SystemSnapshot:
     """Like ``with_in_flight_operation`` but the capture rests in REQUIRES_REVIEW with a reason."""
     return _merge(
         snapshot,
         SystemSnapshot(payment_intents=(_payment("pi_3", 10_000),)),
         _authorized("pi_3", "3", 10_000),
-        _in_flight_capture(status="REQUIRES_REVIEW", review_reason="PROVIDER_RESPONSE_AMBIGUOUS"),
+        _in_flight_capture(status="REQUIRES_REVIEW", review_reason=reason),
     )
 
 
@@ -544,6 +546,145 @@ def _reservation_drift(snapshot: SystemSnapshot) -> SystemSnapshot:
     )
 
 
+def _refund_booked_as_half(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """The provider returned 30_000 and the journal, with its projection, says 15_000."""
+    return with_stored_balances(
+        replace(
+            snapshot,
+            postings=_update(snapshot.postings, lambda p: p.journal_id == "jrn_r1", amount=15_000),
+            balance_transactions=_update(
+                snapshot.balance_transactions,
+                lambda t: t.journal_id == "jrn_r1",
+                pending_delta=-15_000,
+            ),
+            merchant_balances=_update(snapshot.merchant_balances, lambda _: True, pending=85_000),
+        )
+    )
+
+
+def _payout_booked_as_a_tenth(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """The bank paid 20_000 and the merchant was debited 2_000."""
+    return with_stored_balances(
+        replace(
+            snapshot,
+            journals=(*snapshot.journals, _journal("jrn_p1", "PAYOUT", "PAYOUT", "po_1", None)),
+            postings=(
+                *snapshot.postings,
+                PostingSnap("jrn_p1", AVAILABLE, "DEBIT", 2_000),
+                PostingSnap("jrn_p1", PAYOUT_CLEARING, "CREDIT", 2_000),
+            ),
+            balance_transactions=(
+                *snapshot.balance_transactions,
+                BalanceTransactionSnap("btx_p1", "jrn_p1", MERCHANT, "PAYOUT", 0, -2_000, 0, 2_000),
+            ),
+            payouts=(PayoutSnap("po_1", "public_po_1", MERCHANT, 20_000, "SUCCEEDED", "jrn_p1"),),
+            payout_reservations=(
+                *snapshot.payout_reservations,
+                PayoutReservationSnap("po_1", MERCHANT, 2, "CONSUMED", -20_000),
+            ),
+            bank_effects=(
+                BankEffectSnap("payout:1:attempt:1", "public_po_1", 20_000, "SUCCEEDED"),
+            ),
+            merchant_balances=_update(
+                snapshot.merchant_balances, lambda _: True, available=48_000, reserved=0
+            ),
+        )
+    )
+
+
+def _settlement(snapshot: SystemSnapshot, *, booked: int, item: int) -> SystemSnapshot:
+    """Book the settlement of ``cap_2`` (50_000) as ``booked`` and record it as ``item``."""
+    return with_stored_balances(
+        replace(
+            snapshot,
+            postings=_update(snapshot.postings, lambda p: p.journal_id == "jrn_s2", amount=booked),
+            balance_transactions=_update(
+                snapshot.balance_transactions,
+                lambda t: t.journal_id == "jrn_s2",
+                pending_delta=-booked,
+                available_delta=booked,
+            ),
+            settlement_items=_update(snapshot.settlement_items, lambda _: True, amount=item),
+            merchant_balances=_update(
+                snapshot.merchant_balances,
+                lambda _: True,
+                pending=120_000 - booked,
+                available=booked,
+                reserved=0,
+            ),
+            payouts=(),
+            payout_reservations=(),
+        )
+    )
+
+
+def _settlement_booked_as_a_tenth(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return _settlement(snapshot, booked=5_000, item=50_000)
+
+
+def _settled_without_its_refund(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """More than the capture was owed, covered by what other captures left in pending."""
+    return _settlement(snapshot, booked=60_000, item=60_000)
+
+
+def _capture_settled_twice(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """The second settlement of ``cap_2`` takes the money that ``pi_1`` left in pending."""
+    return with_stored_balances(
+        replace(
+            snapshot,
+            journals=(
+                *snapshot.journals,
+                _journal("jrn_s3", "SETTLEMENT", "CAPTURE", "cap_2", None),
+            ),
+            postings=(
+                *snapshot.postings,
+                PostingSnap("jrn_s3", PENDING, "DEBIT", 50_000),
+                PostingSnap("jrn_s3", AVAILABLE, "CREDIT", 50_000),
+            ),
+            balance_transactions=(
+                *snapshot.balance_transactions,
+                BalanceTransactionSnap(
+                    "btx_s3", "jrn_s3", MERCHANT, "SETTLEMENT", -50_000, 50_000, 0, 0
+                ),
+            ),
+            settlement_items=(
+                *snapshot.settlement_items,
+                SettlementItemSnap("si_3", "cap_2", "jrn_s3", 50_000),
+            ),
+            merchant_balances=_update(
+                snapshot.merchant_balances, lambda _: True, pending=20_000, available=100_000
+            ),
+        )
+    )
+
+
+def _charged_at_a_second_provider_account(snapshot: SystemSnapshot) -> SystemSnapshot:
+    [charge] = [e for e in snapshot.provider_effects if e.stable_key == "capture:pi_2"]
+    again = replace(charge, provider_account_id="acct_other")
+    return replace(snapshot, provider_effects=(*snapshot.provider_effects, again))
+
+
+def _cancelled_without_a_void(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """The customer's money is still held for a payment that says it is over."""
+    payment = replace(_payment("pi_3", 10_000), status="cancelled")
+    return with_stored_balances(
+        _merge(
+            snapshot,
+            SystemSnapshot(payment_intents=(payment,)),
+            _authorized("pi_3", "3", 10_000),
+        )
+    )
+
+
+def _known_answer_never_recorded(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return with_operation_in_review(snapshot, "APPLY_FAILURE")
+
+
+def _transfer_for_an_unknown_payout(snapshot: SystemSnapshot) -> SystemSnapshot:
+    ghost = BankEffectSnap("payout:ghost:attempt:1", "public_po_ghost", 9_000, "SUCCEEDED")
+    return replace(snapshot, bank_effects=(ghost,))
+
+
 MUTATIONS: dict[InvariantCode, Callable[[SystemSnapshot], SystemSnapshot]] = {
     InvariantCode.JOURNAL_UNBALANCED: _unbalanced_journals,
     InvariantCode.LEDGER_EQUATION: _ledger_equation,
@@ -564,7 +705,20 @@ MUTATIONS: dict[InvariantCode, Callable[[SystemSnapshot], SystemSnapshot]] = {
     InvariantCode.PROVIDER_OUTCOME_MISMATCH: _provider_outcome_mismatch,
     InvariantCode.BANK_OUTCOME_MISMATCH: _bank_outcome_mismatch,
     InvariantCode.RESERVATION_DRIFT: _reservation_drift,
+    InvariantCode.JOURNAL_AMOUNT_MISMATCH: _refund_booked_as_half,
 }
+
+# More ways to break an invariant that already has its mutation above.
+MORE_DEFECTS: tuple[tuple[InvariantCode, Callable[[SystemSnapshot], SystemSnapshot]], ...] = (
+    (InvariantCode.JOURNAL_AMOUNT_MISMATCH, _payout_booked_as_a_tenth),
+    (InvariantCode.JOURNAL_AMOUNT_MISMATCH, _settlement_booked_as_a_tenth),
+    (InvariantCode.JOURNAL_AMOUNT_MISMATCH, _settled_without_its_refund),
+    (InvariantCode.DUPLICATE_PROVIDER_EFFECT, _capture_settled_twice),
+    (InvariantCode.DUPLICATE_PROVIDER_EFFECT, _charged_at_a_second_provider_account),
+    (InvariantCode.STATUS_DRIFT, _cancelled_without_a_void),
+    (InvariantCode.BANK_OUTCOME_MISMATCH, _transfer_for_an_unknown_payout),
+    (InvariantCode.NOT_QUIESCED, _known_answer_never_recorded),
+)
 
 
 def mutated_snapshot(code: InvariantCode) -> SystemSnapshot:

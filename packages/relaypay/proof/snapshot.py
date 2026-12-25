@@ -108,7 +108,9 @@ def capture_snapshot(
         relay,
         provider_effects=tuple(sorted(effects, key=_effect_order)),
         acked_ops=tuple(acked_ops),
-        bank_effects=None if bank_factory is None else _read_bank_effects(bank_factory, relay),
+        bank_effects=(
+            None if bank_factory is None else _read_bank_effects(bank_factory, relay, scope)
+        ),
     )
 
 
@@ -619,8 +621,9 @@ def _read_provider_effects(
 
 
 def _read_bank_effects(
-    bank_factory: sessionmaker[Session], relay: SystemSnapshot
+    bank_factory: sessionmaker[Session], relay: SystemSnapshot, scope: tuple[uuid.UUID, ...] | None
 ) -> tuple[BankEffectSnap, ...]:
+    known = BankEffect.payout_reference.in_([payout.public_id for payout in relay.payouts])
     with bank_factory() as session, session.begin():
         _begin_read_only_snapshot(session)
         return tuple(
@@ -632,7 +635,7 @@ def _read_bank_effects(
                     BankEffect.amount,
                     BankEffect.outcome,
                 )
-                .where(BankEffect.payout_reference.in_([p.public_id for p in relay.payouts]))
+                .where(true() if scope is None else known)
                 .order_by(BankEffect.stable_key, BankEffect.id)
             )
         )

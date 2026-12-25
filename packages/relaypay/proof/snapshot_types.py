@@ -33,6 +33,7 @@ class InvariantCode(StrEnum):
     PROVIDER_OUTCOME_MISMATCH = "PROVIDER_OUTCOME_MISMATCH"  # 17 (quiesced only)
     BANK_OUTCOME_MISMATCH = "BANK_OUTCOME_MISMATCH"  # 18 (quiesced only)
     RESERVATION_DRIFT = "RESERVATION_DRIFT"  # 19
+    JOURNAL_AMOUNT_MISMATCH = "JOURNAL_AMOUNT_MISMATCH"  # 20
 
 
 @dataclass(frozen=True, slots=True)
