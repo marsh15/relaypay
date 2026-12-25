@@ -78,7 +78,8 @@ Subscription recovery writes `RECOVERY_ANSWER_CONTRADICTS_RESULT` when a charge 
 settled as never sent took effect after all, and `INVOICE_PAID_TWICE` when a second attempt for a paid
 invoice succeeds. Refund the second payment with the recurring-payment provider.
 
-1. Find the entry in `GET {E}/operations/audit-logs` and read the evidence it points to.
+1. Open the review queue in the console, or list them with `GET {E}/operations/contradictions`, and read
+   the evidence the entry points to.
 2. Confirm with the provider's or bank's own records. A statement import of that day shows a
    `STATUS_MISMATCH` for a provider operation.
 3. Settle the difference with the counterparty (a refund, or recovering a second payment) and record it

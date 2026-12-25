@@ -151,7 +151,11 @@ def _charge_unresolved(case: RecoveryCase | type[RecoveryCase]) -> ColumnElement
 
 
 def _report_contradiction(
-    session: Session, *, action: ScheduledRecoveryAction, observation: RecoveryNetworkObservation
+    session: Session,
+    *,
+    case: RecoveryCase,
+    action: ScheduledRecoveryAction,
+    observation: RecoveryNetworkObservation,
 ) -> None:
     """Tell the operator that a finished action took effect after all; finished rows are frozen."""
     append_system_audit(
@@ -162,6 +166,7 @@ def _report_contradiction(
         target_type="RECOVERY_ACTION",
         target_id=action.public_id,
         details={
+            "caseId": case.public_id,
             "type": action.action_type,
             "recordedStatus": action.status,
             "recordedCode": action.response_code,
@@ -399,7 +404,7 @@ def execute_message_action(
         if action.status not in IN_FLIGHT_ACTION_STATES:
             # Another executor recorded an outcome while this answer was on its way.
             if observation.status == "SUCCEEDED" and action.response_code != observation.code:
-                _report_contradiction(session, action=action, observation=observation)
+                _report_contradiction(session, case=case, action=action, observation=observation)
             return action
         record = session.scalar(
             select(CommunicationRecord).where(CommunicationRecord.scheduled_action_id == action.id)
@@ -464,7 +469,7 @@ def execute_payment_action(
         if action.status not in IN_FLIGHT_ACTION_STATES:
             # Another executor recorded an outcome while this answer was on its way.
             if observation.status == "SUCCEEDED" and action.response_code != observation.code:
-                _report_contradiction(session, action=action, observation=observation)
+                _report_contradiction(session, case=case, action=action, observation=observation)
             return action
         invoice = session.get(SubscriptionInvoice, case.invoice_id)
         if invoice is None:

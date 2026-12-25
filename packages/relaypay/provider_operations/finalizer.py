@@ -162,7 +162,7 @@ def finalize_verified_attempt(
         if operation.status in {"SUCCEEDED", "FAILED"}:
             contradicted = operation.status != terminal_status
             if contradicted:
-                _report_contradiction(session, operation)
+                _report_contradiction(session, operation, payment)
             return _terminal_result(operation, already=True, contradicted=contradicted)
 
         now = datetime.now(UTC)
@@ -318,7 +318,9 @@ def finalize_verified_attempt(
     return _terminal_result(operation, already=False)
 
 
-def _report_contradiction(session: Session, operation: ProviderOperation) -> None:
+def _report_contradiction(
+    session: Session, operation: ProviderOperation, payment: PaymentIntent
+) -> None:
     """Tell the operator that signed evidence disagrees with a finished operation.
 
     Every answer reaches the finalizer, so this is the one place that can notice. A finished
@@ -332,7 +334,11 @@ def _report_contradiction(session: Session, operation: ProviderOperation) -> Non
         action="PROVIDER_EVIDENCE_CONTRADICTS_RESULT",
         target_type="PROVIDER_OPERATION",
         target_id=operation.public_id,
-        details={"kind": operation.kind, "recordedStatus": operation.status},
+        details={
+            "kind": operation.kind,
+            "recordedStatus": operation.status,
+            "paymentIntentId": payment.public_id,
+        },
     )
     logger.error(
         "signed provider evidence contradicts %s operation %s",

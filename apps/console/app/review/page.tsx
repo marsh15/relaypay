@@ -6,7 +6,8 @@ import { RetryLookupButton } from "@/components/evidence/retry-lookup-button";
 import { Money, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { needsRole, permissionsFor } from "@/lib/permissions";
-import { countOf, readReviewQueue } from "@/lib/review-queue";
+import { contradiction, evidencePath } from "@/lib/contradictions";
+import { countOf, readContradictions, readReviewQueue } from "@/lib/review-queue";
 import { reviewReason } from "@/lib/review-reasons";
 import { requireSession, selectEnvironment } from "@/lib/server-reads";
 
@@ -29,9 +30,12 @@ export default async function ReviewQueuePage({
   const login = consoleLoginPath("/review", query.environment);
   const { environments, environment } = await selectEnvironment(query.environment, login);
   const canAdminister = permissionsFor(session.organisationRole).administer;
-  const [operations, payouts] = environment
-    ? await readReviewQueue(environment.id, login, query.after)
-    : [null, null];
+  const [[operations, payouts], contradictions] = environment
+    ? await Promise.all([
+        readReviewQueue(environment.id, login, query.after),
+        readContradictions(environment.id, login),
+      ])
+    : [[null, null], null];
   const queue = `/review?environment=${environment?.id}`;
 
   return (
@@ -204,6 +208,73 @@ export default async function ReviewQueuePage({
                 These are the newest.{" "}
                 <Link href={`/operations?environment=${environment.id}&resource=payouts&status=REQUIRES_REVIEW`}>
                   See every payout in review
+                </Link>
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+        {environment ? (
+          <section className="resource-panel" aria-labelledby="review-contradictions-title">
+            <div className="resource-heading">
+              <div>
+                <h2 id="review-contradictions-title">Contradicted results</h2>
+                <p className="resource-note">
+                  Finished here before the evidence said otherwise. RelayPay changes nothing by itself: settle
+                  each one with the provider or the bank. Entries stay as a record.
+                </p>
+              </div>
+              {contradictions ? (
+                <span className="record-count">{countOf(contradictions, "result")}</span>
+              ) : null}
+            </div>
+            {contradictions === null ? (
+              <div className="callout callout-danger" role="alert">
+                Contradicted results are temporarily unavailable.
+              </div>
+            ) : null}
+            {contradictions?.data.length === 0 ? (
+              <div className="resource-empty" role="status">
+                <h3>No result has been contradicted</h3>
+                <p>An entry appears here when signed evidence disagrees with a finished result.</p>
+              </div>
+            ) : null}
+            {contradictions?.data.length ? (
+              <ul className="review-list">
+                {contradictions.data.map((entry) => {
+                  const { label, meaning } = contradiction(entry);
+                  const path = evidencePath(entry);
+                  return (
+                    <li key={entry.id}>
+                      <div>
+                        <h3>{label}</h3>
+                        <p>{meaning}</p>
+                        <dl className="review-facts">
+                          <div>
+                            <dt>Record</dt>
+                            <dd>
+                              {path ? (
+                                <Link href={withEnvironment(path, environment.id)}>{entry.targetId}</Link>
+                              ) : (
+                                entry.targetId
+                              )}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Found</dt>
+                            <dd><Timestamp value={entry.createdAt} /></dd>
+                          </div>
+                        </dl>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            {contradictions?.nextCursor ? (
+              <p className="supporting-copy">
+                These are the newest.{" "}
+                <Link href={`/operations?environment=${environment.id}&resource=contradictions`}>
+                  See every contradicted result
                 </Link>
               </p>
             ) : null}

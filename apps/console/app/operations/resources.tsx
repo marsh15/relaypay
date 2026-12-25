@@ -6,7 +6,8 @@ import { Digest, Money, StateBadge, Timestamp } from "@/components/evidence/shar
 import { fieldLabel } from "@/lib/field-label";
 import { formatPercent, type FeeTerms } from "@/lib/fees";
 import { reviewReason } from "@/lib/review-reasons";
-import type { Payout, ProviderOperation } from "@/lib/types";
+import { contradiction, evidencePath } from "@/lib/contradictions";
+import type { Contradiction, Payout, ProviderOperation } from "@/lib/types";
 
 /** What a cell needs besides its own row. */
 export type Scope = {
@@ -160,6 +161,16 @@ export const resources = {
     ],
     { statuses: settling },
   ),
+  contradictions: resource<Contradiction>("Contradicted results", [
+    ["What later evidence says", (row) => contradiction(row).label],
+    ["Record", (row, scope) => {
+      const path = evidencePath(row);
+      const id = <code>{row.targetId}</code>;
+      return path ? <Link href={scope.href(path)}>{id}</Link> : id;
+    }],
+    ["Recorded as", (row) => (row.details.recordedStatus ? <StateBadge state={row.details.recordedStatus} /> : "—")],
+    ["Found", (row) => <Timestamp value={row.createdAt} />],
+  ]),
   connectors: resource<
     Recorded & { reference: string; kind: string; status: string; circuitState: string; consecutiveFailures: number }
   >("Connectors", [

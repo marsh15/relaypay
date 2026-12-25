@@ -1,9 +1,18 @@
 import "server-only";
 
 import { readList } from "@/lib/server-reads";
-import type { ListPage, Payout, ProviderOperation } from "@/lib/types";
+import type { Contradiction, ListPage, Payout, ProviderOperation } from "@/lib/types";
 
 export const reviewPageSize = 25;
+
+const shownContradictions = 10;
+
+export function readContradictions(environmentId: string, loginPath: string) {
+  return readList<ListPage<Contradiction>>(
+    `/api/admin/v1/environments/${environmentId}/operations/contradictions?limit=${shownContradictions}`,
+    loginPath,
+  );
+}
 
 /** What waits in one environment. Each list is null when the API could not answer. */
 export function readReviewQueue(environmentId: string, loginPath: string, after?: string) {

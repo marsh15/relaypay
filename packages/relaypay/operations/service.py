@@ -20,6 +20,13 @@ from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 PAYMENT_STATUSES = frozenset(get_args(PaymentStatus))
 SETTLING_STATUSES = frozenset({"PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED", "FAILED"})
 FEE_SCHEDULE_STATUSES = frozenset({"IN_EFFECT", "SCHEDULED", "REPLACED"})
+# Audit actions that report a finished result which later evidence contradicted.
+CONTRADICTIONS = (
+    "PROVIDER_EVIDENCE_CONTRADICTS_RESULT",
+    "BANK_EVIDENCE_CONTRADICTS_RESULT",
+    "RECOVERY_ANSWER_CONTRADICTS_RESULT",
+    "INVOICE_PAID_TWICE",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +134,12 @@ _RESOURCES: dict[str, ResourceQuery] = {
         "AND (r.environment_id = e.id OR r.environment_id IS NULL)) AS audit_rows",
         'public_id AS "id", scope, actor_type AS "actorType", action, '
         'target_type AS "targetType", target_id AS "targetId", details',
+    ),
+    # Each needs a person, who would not find it among every other audit entry.
+    "contradictions": ResourceQuery(
+        "audit_records",
+        'public_id AS "id", action, target_type AS "targetType", target_id AS "targetId", details',
+        f"AND action IN ({', '.join(repr(action) for action in CONTRADICTIONS)})",
     ),
     "usage": ResourceQuery(
         "request_logs",

@@ -54,3 +54,12 @@ export type ScenarioResult = {
   assertions: Partial<Record<string, string | number | boolean | null>>;
   safe_error_code: string | null;
 };
+
+/** An audit entry about a finished result that later evidence contradicted. */
+export type Contradiction = {
+  id: string;
+  action: string;
+  targetId: string;
+  details: { recordedStatus?: string; paymentIntentId?: string; caseId?: string };
+  createdAt: string;
+};

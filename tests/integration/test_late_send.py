@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from scripts.chaos.driver import BANK_ACCOUNT, BANK_SECRET, LocalBankTransport, bank_factory
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome, ProviderEffectRecord
+from tests.support.operator_http import admin_client, console_user
 from tests.support.snapshots import fake_provider_effects
 from tests.support.world import (
     World,
@@ -360,7 +361,8 @@ def test_a_lookup_that_contradicts_a_finished_operation_is_kept_and_reported(
 ) -> None:
     world = build_world(factory, label="late-lookup-answer")
     provider = FakeProvider(default=Outcome.LOSE_RESPONSE)
-    operation = authorize(factory, world, create_payment(factory, world), provider)
+    payment = create_payment(factory, world)
+    operation = authorize(factory, world, payment, provider)
     forgets = partial(_provider_forgets, factory, world, operation)
 
     # The merchant repeats its request, which looks the operation up.
@@ -368,6 +370,13 @@ def test_a_lookup_that_contradicts_a_finished_operation_is_kept_and_reported(
 
     assert reported_contradictions(factory, world) == [
         ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation)
+    ]
+    with admin_client(console_user(factory, world, role="VIEWER")) as client:
+        listed = client.get(
+            f"/api/admin/v1/environments/{world.environment_public_id}/operations/contradictions"
+        ).json()["data"]
+    assert [(item["targetId"], item["details"]["paymentIntentId"]) for item in listed] == [
+        (operation, payment)
     ]
     with factory() as session, session.begin():
         kept = session.scalar(
