@@ -5,11 +5,11 @@ const reasons = new Map<string, ReviewReason>([
   // Provider operations
   ["PROVIDER_INDETERMINATE", {
     label: "No verified answer",
-    meaning: "Five lookups brought no answer RelayPay could verify, so it stopped asking.",
+    meaning: "Five lookups brought no answer RelayPay could verify. It keeps asking, at most 15 minutes apart, and settles the operation on the first final answer.",
   }],
   ["PENDING_DEADLINE_EXCEEDED", {
     label: "Customer did not answer",
-    meaning: "The provider waited for the customer to approve the payment until the time ran out. The customer may have answered since. A void is refused, because nothing was authorised.",
+    meaning: "The provider waited for the customer to approve the payment until the time ran out. RelayPay keeps asking, because the customer may still answer. A void is refused, because nothing was authorised.",
   }],
   ["APPLY_FAILURE", {
     label: "Answer not recorded",

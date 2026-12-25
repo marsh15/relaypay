@@ -4,7 +4,7 @@ import tempfile
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, Field
@@ -103,16 +103,14 @@ def _reconciliation_run_view(
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
-    require_csrf = deps.require_csrf
 
     @router.post(PREVIEW_ROUTE, include_in_schema=False)
     async def post_reconciliation_preview(
         request: Request,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> JSONResponse:
-        await run_in_threadpool(require_csrf, principal, csrf_token)
         return await build_preview_response(request)
 
     @router.post(
@@ -121,7 +119,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     )
     async def post_statement_import(
         environment_id: str,
-        principal: PrincipalDep,
+        principal: WriterDep,
         provider: Annotated[Literal["PAYMENT_PROVIDER"], Form()],
         source_reference: Annotated[
             str, Form(alias="sourceReference", min_length=1, max_length=128)
@@ -130,9 +128,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         period_start: Annotated[AwareDatetime, Form(alias="periodStart")],
         period_end: Annotated[AwareDatetime, Form(alias="periodEnd")],
         statement: Annotated[UploadFile, File()],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> JSONResponse:
-        await run_in_threadpool(require_csrf, principal, csrf_token)
         raw_bytes = await statement.read(MAX_STATEMENT_BYTES + 1)
 
         def load() -> tuple[dict[str, str], bool]:
@@ -183,18 +179,16 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     async def post_streamed_statement_import(
         request: Request,
         environment_id: str,
-        principal: PrincipalDep,
+        principal: WriterDep,
         source_reference: Annotated[
             str, Query(alias="sourceReference", min_length=1, max_length=128)
         ],
         period_start: Annotated[AwareDatetime, Query(alias="periodStart")],
         period_end: Annotated[AwareDatetime, Query(alias="periodEnd")],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> JSONResponse:
         """Import a CSV statement of any size: the body is streamed, never held in memory."""
 
         def authorize() -> None:
-            require_csrf(principal, csrf_token)
             with session_factory() as session, session.begin():
                 manual_import_environment(
                     session,
@@ -281,10 +275,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_reconciliation_run_retry(
         environment_id: str,
         run_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             return _reconciliation_run_view(
                 *retry_reconciliation_run(
@@ -343,10 +335,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         mismatch_id: str,
         payload: MismatchNote,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             mismatch = acknowledge_mismatch(
                 session,
@@ -364,10 +354,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         mismatch_id: str,
         payload: MismatchResolution,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             mismatch = resolve_mismatch(
                 session,
@@ -387,10 +375,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_mismatch_evidence_version(
         environment_id: str,
         mismatch_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             version = refresh_mismatch_evidence(
                 session,

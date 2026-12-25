@@ -116,7 +116,9 @@ jobs:
           uv sync --frozen
 
       - name: Start the full stack
-        run: docker compose -f compose.yaml -f compose.proof.yaml up -d --build --wait
+        run: >-
+          docker compose -f compose.yaml -f compose.proof.yaml -f compose.chaos.yaml
+          up -d --build --wait
 
       - name: Full chaos sweep
         env:
@@ -297,9 +299,11 @@ jobs:
         run: |
           mkdir -p output/m7
           uv run pytest \
-            tests/unit/test_recovery_worker_config.py \
-            tests/unit/test_m7_failure_contracts.py \
+            tests/unit/test_poller_scheduling.py::test_outbox_outage_preserves_task_deadlines \
             tests/integration/test_mock_provider.py::test_slow_provider_fault_is_bounded_and_commits_effect_before_response \
+            tests/integration/test_provider_outage.py::test_payments_made_during_an_outage_settle_themselves_when_it_ends \
+            tests/integration/test_late_send.py::test_a_capture_resumed_after_the_grace_period_never_charges_the_customer \
+            tests/integration/test_week3_provider_recovery.py::test_expired_recovery_lease_is_reclaimed_and_network_holds_no_database_transaction \
             tests/integration/test_week3_provider_recovery.py::test_crash_after_lookup_response_persistence_recovers_without_mutation_retry \
             tests/integration/test_week4_delivery.py::test_retry_budget_ends_in_dead_letter \
             --junitxml=output/m7/failure-tests.xml

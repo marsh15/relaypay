@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from relaypay.agent_runtime.models import ApprovalRequest
 from relaypay.disputes.evidence import draft_from_allowlisted_evidence
 from relaypay.disputes.service import (
@@ -25,9 +25,9 @@ from apps.api.routes.admin.common import AdminDeps
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
     resolved_dispute_network = deps.dispute_network
 
     @router.get("/admin/v1/environments/{environment_id}/disputes")
@@ -132,10 +132,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_agent_dispute_draft(
         environment_id: str,
         case_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             case, _, _ = read_case(
                 session,
@@ -169,10 +167,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         case_id: str,
         payload: StructuredDisputeDraft,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         if principal.user_id is None:
             raise RelayPayError(
                 code="SESSION_USER_REQUIRED",
@@ -210,10 +206,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_dispute_package(
         environment_id: str,
         case_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         if principal.user_id is None:
             raise RelayPayError(
                 code="SESSION_USER_REQUIRED",
@@ -281,10 +275,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_dispute_submission(
         environment_id: str,
         package_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             package = read_package_for_admin(
                 session,

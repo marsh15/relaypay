@@ -13,10 +13,11 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=True,
+        hide_input_in_errors=True,  # a rejected secret must not end up in the start-up log
     )
 
     APP_ENV: Literal["development", "test", "production"] = "development"
-    LOG_LEVEL: str = "INFO"
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     PUBLIC_BASE_URL: str = "http://localhost:8000"
     RELAYPAY_DATABASE_URL: SecretStr
     RELAYPAY_MIGRATION_DATABASE_URL: SecretStr | None = None

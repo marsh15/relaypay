@@ -17,7 +17,7 @@ from relaypay.errors import not_found
 from relaypay.event_delivery.delivery import WebhookTransport
 from relaypay.idempotency import build_fingerprint
 from relaypay.identity.admin_commands import run_admin_command
-from relaypay.identity.security import Principal, verify_csrf
+from relaypay.identity.security import Principal
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.provider_operations.service import ProviderTransport
 from relaypay.subscriptions.execution import CommunicationNetwork, RecurringPaymentNetwork
@@ -32,6 +32,7 @@ class AdminDeps:
     settings: Settings
     session_factory: sessionmaker[Session]
     principal: Callable[..., Principal]
+    writer: Callable[..., Principal]  # the principal of a write route, CSRF token checked
     provider_transport: ProviderTransport
     fault_controller: ScenarioFaultController
     webhook_transport: WebhookTransport
@@ -40,15 +41,6 @@ class AdminDeps:
     recurring_payment_network: RecurringPaymentNetwork
     settlement_model_provider: StructuredModelProvider
     risk_findings_provider: StructuredModelProvider
-
-    def require_csrf(self, principal: Principal, csrf_token: str | None) -> None:
-        with self.session_factory() as session, session.begin():
-            verify_csrf(
-                session,
-                principal=principal,
-                csrf_token=csrf_token,
-                csrf_secret=self.settings.CSRF_SECRET.get_secret_value(),
-            )
 
     def run_once(
         self,

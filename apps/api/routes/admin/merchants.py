@@ -80,9 +80,9 @@ class FeeScheduleCreate(StrictRequest):
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
     run_once = deps.run_once
 
     @router.get("/admin/v1/environments/{environment_id}/merchant-accounts")
@@ -110,10 +110,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_merchant_account(
         environment_id: str,
         payload: MerchantAccountCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             item = create_admin_merchant_account(
                 session,
@@ -205,12 +203,10 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         merchant_account_id: str,
         payload: FeeScheduleCreate,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: IdempotencyKey,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
         """Append the account's next fee version. Versions are never edited or removed."""
-        require_csrf(principal, csrf_token)
         require_organisation_admin(principal)
 
         def append_version(
@@ -277,11 +273,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         merchant_account_id: str,
         payload: EmptyCommand,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1)],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
-        require_csrf(principal, csrf_token)
         fingerprint = build_fingerprint(
             api_version="admin-v1",
             method="POST",
@@ -331,10 +325,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_beneficiary(
         environment_id: str,
         payload: BeneficiaryCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             item = create_beneficiary(
                 session,
@@ -376,11 +368,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_payout(
         environment_id: str,
         payload: PayoutCreate,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1)],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
-        require_csrf(principal, csrf_token)
         fingerprint = build_fingerprint(
             api_version="admin-v1",
             method="POST",
@@ -409,11 +399,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         payout_id: str,
         payload: EmptyCommand,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1)],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
-        require_csrf(principal, csrf_token)
         fingerprint = build_fingerprint(
             api_version="admin-v1",
             method="POST",

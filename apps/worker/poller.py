@@ -22,8 +22,12 @@ from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.identity.rate_limit import prune_rate_limit_state
 from relaypay.mock_commerce.service import synchronize_event
 from relaypay.mock_provider.service import STATEMENT_END_MARKER
-from relaypay.observability.metrics import observe_worker_task, start_worker_metrics_server
-from relaypay.observability.telemetry import configure_tracing
+from relaypay.observability.metrics import (
+    observe_worker_task,
+    operations_metrics,
+    start_worker_metrics_server,
+)
+from relaypay.observability.telemetry import configure_logging, configure_tracing
 from relaypay.payments.expiry import expire_authorizations
 from relaypay.payouts.service import HTTPBankTransport, run_payout_batch
 from relaypay.proof.crashpoints import maybe_crash
@@ -57,6 +61,8 @@ SCHEDULE_SECONDS: dict[str, float] = {
     "import_daily_statements": 3600.0,
 }
 OUTBOX_DRAIN_CAP = 100
+# How long one row lock may hold up the whole schedule. The work is retried on a later round.
+LOCK_TIMEOUT_SECONDS = 5
 # Inbound webhooks are claimed at most this many per tick. An unbounded drain lets a steady
 # arrival stream hold one tick in the claim loop, starving the safety tasks scheduled after it;
 # the remainder is picked up at the next due tick.
@@ -182,7 +188,7 @@ def poll_once(
                 else:
                     results[task] = _RUNNERS[task](factory, settings)
             except Exception:
-                logger.exception("postgres_poller_task_failed", extra={"task": task})
+                logger.exception("postgres_poller_task_failed task=%s", task)
             finally:
                 if due is not None:
                     due[task] = time.monotonic() + SCHEDULE_SECONDS[task]
@@ -288,15 +294,20 @@ _RUNNERS = {
 
 def main() -> None:
     settings = get_settings()
+    configure_logging(settings)
     configure_tracing(settings, service_name="relaypay-poller")
+    for task in SCHEDULE_SECONDS:
+        operations_metrics().worker_failures.labels(task)
     start_worker_metrics_server(settings.PROMETHEUS_WORKER_PORT)
     engine = build_engine(
         settings.RELAYPAY_DATABASE_URL.get_secret_value(),
         application_name="relaypay-postgres-poller",
+        lock_timeout_seconds=LOCK_TIMEOUT_SECONDS,
     )
     commerce_engine = build_engine(
         settings.COMMERCE_DATABASE_URL.get_secret_value(),
         application_name="relaypay-inbound-commerce",
+        lock_timeout_seconds=LOCK_TIMEOUT_SECONDS,
     )
     factory = build_session_factory(engine)
     commerce_factory = build_session_factory(commerce_engine)
@@ -312,6 +323,7 @@ def main() -> None:
                 )
             except Exception:
                 logger.exception("postgres_poller_iteration_failed")
+            operations_metrics().poller_last_round.set_to_current_time()
             time.sleep(1)
     finally:
         commerce_engine.dispose()

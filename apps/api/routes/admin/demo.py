@@ -3,7 +3,7 @@
 from dataclasses import asdict
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 from pydantic import Field
 from relaypay.contracts import StrictRequest
 from relaypay.demo_scenarios.service import (
@@ -22,9 +22,9 @@ class ScenarioCreate(StrictRequest):
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
     provider_transport = deps.provider_transport
     fault_controller = deps.fault_controller
     webhook_transport = deps.webhook_transport
@@ -32,10 +32,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     @router.post("/demo/scenarios", status_code=201)
     def create_scenario(
         payload: ScenarioCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         require_organisation_admin(principal)
         result = run_lost_capture_scenario(
             session_factory,

@@ -37,6 +37,7 @@ def test_long_interval_tasks_run_again_without_postponement(
     clock, calls = batches
     settings = MagicMock(spec=list(Settings.model_fields))
     factory = sessionmaker()
+    settings.LOG_LEVEL = "INFO"
     monkeypatch.setattr(poller, "get_settings", lambda: settings)
     monkeypatch.setattr(poller, "configure_tracing", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(poller, "start_worker_metrics_server", lambda _: None)

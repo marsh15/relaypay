@@ -112,7 +112,7 @@ Command endpoints dispatch to the provider after the transaction commits. They r
 with the stored terminal response when synchronous finalization succeeds, or `202` while the
 outcome remains unresolved; read the operation or payment to follow recovery. Repeating a
 command for an operation in `REQUIRES_REVIEW` returns its `202` envelope and changes nothing:
-only `retry_lookup` can resolve it.
+RelayPay's own lookups, a provider webhook or an operator's `retry_lookup` resolves it.
 Operation status is one of `PROCESSING`, `SUCCEEDED`, `FAILED`, `REQUIRES_REVIEW`.
 
 ## Session API
@@ -139,7 +139,7 @@ layer (see `apps/api/routes/admin/`, one module per area); the table lists the p
 | Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN`; it can attach only a user with no organisation yet (a user who belongs to another organisation answers 404 like an unknown email; a platform admin can attach them). `409 LAST_ORGANISATION_ADMIN` when no active administrator would remain |
 | API keys | `POST /api-keys`, `POST /api-keys/{id}/rotate`, `/versions/{n}/activate`, `/revoke`, `PATCH /api-keys/{id}/scopes` | `ORGANISATION_ADMIN`; audited. Scopes are `customers:write`, `payments:read` and `payments:write`; anything else is `422` |
 | Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources. `audit-logs` includes the organisation's own events (sign-ins, memberships), marked `scope: "ORGANISATION"`. `api-keys` lists each key's versions with their public prefix, status and last use, which traces a leaked prefix to its key |
-| Review queue | `GET /operations/provider-operations?status=REQUIRES_REVIEW` | Provider operations with their kind, amount, payment, attempts and review reason. `retry_lookup` clears one |
+| Review queue | `GET /operations/provider-operations?status=REQUIRES_REVIEW` | Provider operations with their kind, amount, payment, attempts and review reason. `retry_lookup` asks the provider about one now |
 | Contradicted results | `GET /operations/contradictions` | Finished results that later evidence contradicted, newest first: `action`, `targetType`, `targetId`, `details`. Each needs a person ([runbook](../operations/runbook.md#contradicted-results)) |
 | Payment investigation | `GET /operations/payments?status=captured` | Optional persisted status filter; cursor binds to the filter; links to payment evidence in the console |
 | Ledger investigation | `GET /operations/journals`, `GET /journals/{id}` | Journal list and read-only postings detail with `debitTotal`, `creditTotal`, and `balanced` |
@@ -453,4 +453,5 @@ code and by a database trigger.
 collect). `authorization.nextAction` says what to do: `{type: "UPI_COLLECT", vpa, expiresAt}`. RelayPay
 keeps polling, the status becomes `authorised` or `failed` when the customer answers, and
 `nextAction` disappears. If nobody answers within `PROVIDER_PENDING_DEADLINE_SECONDS` the operation
-goes to review (`PENDING_DEADLINE_EXCEEDED`) and the payment stays `requires_action`.
+goes to review (`PENDING_DEADLINE_EXCEEDED`) and the payment stays `requires_action` until the provider
+gives a final answer.

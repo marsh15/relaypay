@@ -73,8 +73,8 @@ class RecoveryOptOutCreate(StrictRequest):
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
-    require_csrf = deps.require_csrf
     resolved_communication_network = deps.communication_network
     resolved_recurring_payment_network = deps.recurring_payment_network
 
@@ -118,10 +118,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_subscription(
         environment_id: str,
         payload: SubscriptionCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,
@@ -149,10 +147,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         subscription_id: str,
         payload: SubscriptionInvoiceCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,
@@ -185,13 +181,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         invoice_id: str,
         payload: RecurringFailureCreate,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: Annotated[
             str, Header(alias="Idempotency-Key", min_length=1, max_length=255)
         ],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         now = datetime.now(UTC)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
@@ -324,10 +318,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_recovery_action(
         environment_id: str,
         action_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,
@@ -368,10 +360,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         case_id: str,
         payload: RecoveryOptOutCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,

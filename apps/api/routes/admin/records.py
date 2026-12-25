@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.analytics.service import portfolio_analytics, refresh_portfolio_metrics
@@ -18,9 +18,9 @@ from apps.api.routes.admin.common import AdminDeps
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
     operations_metrics_instance = operations_metrics()
 
     @router.get("/admin/v1/environments/{environment_id}/operations/{resource}")
@@ -75,10 +75,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     @router.post("/v1/webhook_deliveries/{delivery_id}/replay", status_code=202)
     def post_delivery_replay(
         delivery_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         require_organisation_admin(principal)
         replay_id = replay_delivery(
             session_factory,

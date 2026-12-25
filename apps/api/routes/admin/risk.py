@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import Field
 from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.contracts import StrictRequest
@@ -55,9 +55,9 @@ class RiskDispositionCreate(StrictRequest):
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
     run_once = deps.run_once
     resolved_risk_provider = deps.risk_findings_provider
 
@@ -100,10 +100,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_risk_review(
         environment_id: str,
         payload: RiskReviewCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,
@@ -154,12 +152,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         review_id: str,
         payload: RiskAnnotationCreate,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: IdempotencyKey,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
-        require_csrf(principal, csrf_token)
-
         def annotate(
             session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
         ) -> dict[str, object]:
@@ -199,10 +194,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         review_id: str,
         payload: RiskDispositionCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,

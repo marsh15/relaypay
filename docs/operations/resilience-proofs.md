@@ -10,8 +10,9 @@ The checker was written by Claude at the maintainer's request; see
 
 | Requirement | Proof (test files) | Mechanism exercised |
 | --- | --- | --- |
-| No task-queue dependency | `tests/unit/test_recovery_worker_config.py`, `tests/unit/test_m7_failure_contracts.py` | there is no task queue or Redis to lose: one poller owns every batch, and PostgreSQL is the authority for operation state, leases, and delivery progress. Redpanda carries only the derived outbox stream |
-| Worker shutdown | `tests/unit/test_recovery_worker_config.py`, `tests/integration/test_week3_provider_recovery.py` | a crashed poller restarts and reclaims leased work: claims carry lease tokens with expiry under `SKIP LOCKED`, and expired leases are re-issued |
+| No task-queue dependency | `tests/unit/test_poller_tasks.py`, `tests/unit/test_poller_scheduling.py` | there is no task queue or Redis to lose: one poller runs every batch with the configured limits, a failed batch does not hold back the others, and PostgreSQL is the authority for operation state, leases, and delivery progress. Redpanda carries only the derived outbox stream |
+| Worker crash | `tests/integration/test_week3_provider_recovery.py` | a crashed poller restarts and reclaims leased work: claims carry lease tokens with expiry under `SKIP LOCKED`, and expired leases are re-issued |
+| Counterparty outage | `tests/integration/test_provider_outage.py` | payments sent while the provider is unreachable settle themselves when it returns; a provider or bank that never answers gets a bounded share of each poller round; a held row lock stops one item, not the schedule |
 | Redpanda loss / redelivery dedupe | `tests/integration/test_m10_agent_runtime.py` | `record_consumption`/`consumed_business_events` dedupe makes redelivery idempotent. The test covers the consumer-side dedupe helper; no consumer of the stream exists in this repository |
 | Consumer dedupe, version pinning, budget gate | `tests/integration/test_m10_agent_runtime.py` | one consumer effect per event id, pinned schema versions, token/cost ceilings (exercised against the leased step engine, a test-only prototype in `tests/support/workflow_step_prototype.py`) |
 | DB lease reclaim | `tests/integration/test_week3_provider_recovery.py` | expired `lookup_lease_expires_at` is reclaimed with a fresh lease token under `SKIP LOCKED` |
@@ -31,10 +32,9 @@ The checker was written by Claude at the maintainer's request; see
 The CI `proof-gate` job runs `pytest -m "(proof or chaos) and not core_spec"` and `make chaos`.
 The specification tests for the four core modules run in `core-spec-gate`.
 
-`make chaos` fails on harness failures and reports invariant violations per seed: unexpected exceptions, operations that do not converge after quiesce, or a broken
-provider exactly-once check. The per-run `findings` counter is not incremented by any current
-code path, so it is always empty. See [the runbook](runbook.md#chaos-runs) for how to read a
-failing seed.
+`make chaos` fails on any invariant violation and on harness failures: unexpected exceptions,
+operations or payouts without a final answer at the end, or a broken provider exactly-once check. See
+[the runbook](runbook.md#chaos-runs) for how to read a failing seed.
 
 | Requirement | Proof (test files) | Mechanism exercised |
 | --- | --- | --- |
@@ -74,7 +74,13 @@ seed's invariants, and reported zero violations. The
 [November 28 run](https://github.com/marsh15/relaypay/actions/runs/46121597771) on `82ec259`
 reported the same result.
 
-`make chaos-full` runs the sweep locally. GitHub's manual `chaos_full` workflow distributes the
+Two things have changed since, and the sweep has not run with them yet. The checker had 16
+invariants then; 17 to 20 came later. And the containers ran without the crash points of `compose.chaos.yaml`, so processes were killed at
+random moments but never at a protocol step. The workflow now adds that file, and the sweep refuses
+to start without it. `make chaos` covers both, in one process.
+
+`make chaos-full` runs the sweep locally, against a stack started as the
+[runbook](runbook.md#chaos-runs) says. GitHub's manual `chaos_full` workflow distributes the
 seeds across ten shards. Each shard requires every planned fault to change the container start
 time, the affected service to recover, and every seed to reach invariant evaluation.
 

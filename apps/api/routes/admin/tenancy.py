@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 from pydantic import Field
 from relaypay.contracts import StrictRequest
 from relaypay.identity.security import APIKeyScope, Principal
@@ -42,9 +42,9 @@ class APIKeyScopesUpdate(StrictRequest):
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
 
     @router.get("/admin/v1/environments")
     def get_environments(principal: PrincipalDep) -> list[dict[str, str]]:
@@ -62,10 +62,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     @router.post("/admin/v1/organisations", status_code=201)
     def post_organisation(
         payload: OrganisationCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation = provision_organisation(session, principal=principal, name=payload.name)
             return {"id": organisation.public_id, "name": organisation.name}
@@ -87,10 +85,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     @router.put("/admin/v1/memberships")
     def put_membership(
         payload: MembershipUpdate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             membership = set_membership(
                 session,
@@ -109,10 +105,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_api_key(
         environment_id: str,
         payload: APIKeyCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             key, version, issued = create_api_key(
                 session,
@@ -136,10 +130,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_api_key_rotation(
         environment_id: str,
         key_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             version, issued = rotate_api_key(
                 session,
@@ -161,10 +153,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         key_id: str,
         version: int,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             activate_api_key_version(
                 session,
@@ -179,10 +169,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_api_key_revocation(
         environment_id: str,
         key_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             revoke_api_key(
                 session,
@@ -197,10 +185,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         key_id: str,
         payload: APIKeyScopesUpdate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             key = set_api_key_scopes(
                 session,

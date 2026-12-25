@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 from pydantic import Field
 from relaypay.connectors.adapters import (
     BankConnectorAdapter,
@@ -39,10 +39,9 @@ class ConnectorVerify(StrictRequest):
 
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
-    PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
     settings = deps.settings
-    require_csrf = deps.require_csrf
 
     @router.post(
         "/admin/v1/environments/{environment_id}/connector-versions",
@@ -51,10 +50,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_connector_version(
         environment_id: str,
         payload: ConnectorVersionCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             issued = create_connector_version(
                 session,
@@ -83,10 +80,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         version_id: str,
         payload: ConnectorVerify,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> None:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             kind = connector_kind_of_version(
                 session,
@@ -135,10 +130,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_connector_activate(
         environment_id: str,
         version_id: str,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> None:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             activate_connector_version(
                 session,

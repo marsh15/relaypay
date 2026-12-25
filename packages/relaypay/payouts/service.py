@@ -2,11 +2,14 @@ import hashlib
 import hmac
 import json
 import logging
+import time
 import uuid
+from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from itertools import chain
 from typing import Protocol
 
 import httpx
@@ -1203,6 +1206,10 @@ def _lookup_due(max_interval_seconds: int) -> ColumnElement[bool]:
     return PayoutAttempt.updated_at + interval <= func.now()
 
 
+# One worker tick's share for this batch, as for provider operations.
+PAYOUT_TIME_BUDGET_SECONDS = 3.0
+
+
 def run_payout_batch(
     factory: sessionmaker[Session],
     *,
@@ -1215,7 +1222,10 @@ def run_payout_batch(
     sent_lease_seconds: int = SENT_RECOVERY_LEASE_SECONDS,
     not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
     max_lookup_interval_seconds: int = MAX_LOOKUP_INTERVAL_SECONDS,
+    time_budget_seconds: float = PAYOUT_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Send or look up due payouts within the time budget; at least one is always attempted."""
+    deadline = time.monotonic() + time_budget_seconds
     with factory() as session, session.begin():
         statement = (
             select(Payout.public_id)
@@ -1234,20 +1244,28 @@ def run_payout_batch(
         )
         if organisation_id is not None:
             statement = statement.where(Payout.organisation_id == organisation_id)
-        payout_ids = list(session.scalars(statement))
-    # F2: a worker that died after the bank answered leaves the attempt SENT. Dispatching it
-    # takes the lookup-only path (``prepare_attempt_send`` sees ``last_sent_at``), never a resend.
-    payout_ids.extend(
-        claim_stale_sent_attempts(
-            factory,
-            organisation_id=organisation_id,
-            grace_seconds=sent_grace_seconds,
-            lease_seconds=sent_lease_seconds,
-            limit=limit,
-        )
-    )
-    failed = 0
-    for payout_id in payout_ids:
+        due = list(session.scalars(statement))
+
+    def stale() -> Iterator[str]:
+        # F2: a worker that died after the bank answered leaves the attempt SENT. Dispatching it
+        # takes the lookup-only path (``prepare_attempt_send`` sees ``last_sent_at``), never a
+        # resend. Claimed one at a time, so none waits under a lease that this batch cannot use.
+        for _ in range(limit):
+            claimed = claim_stale_sent_attempts(
+                factory,
+                organisation_id=organisation_id,
+                grace_seconds=sent_grace_seconds,
+                lease_seconds=sent_lease_seconds,
+                limit=1,
+            )
+            if not claimed:
+                return
+            yield from claimed
+
+    waiting = chain(stale(), due)
+    attempted = failed = 0
+    while (not attempted or time.monotonic() < deadline) and (payout_id := next(waiting, None)):
+        attempted += 1
         # One payout's failure is that payout's alone. Uncontained, it would end the batch, and
         # the same payout would come first again on the next tick, blocking every merchant.
         try:
@@ -1266,8 +1284,8 @@ def run_payout_batch(
                 _defer_failed_attempt(factory, payout_id)
             except Exception:
                 logger.exception("could not defer failed payout %s", payout_id)
-    if payout_ids:
-        operations_metrics().payouts.labels("attempted").inc(len(payout_ids))
+    if attempted:
+        operations_metrics().payouts.labels("attempted").inc(attempted)
     if failed:
         operations_metrics().payouts.labels("dispatch_failed").inc(failed)
-    return len(payout_ids) - failed
+    return attempted - failed

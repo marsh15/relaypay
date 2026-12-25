@@ -306,10 +306,10 @@ def _queries(world: dict[str, str]) -> list[tuple[str, str, str, dict[str, Any]]
         (
             "recovery_claim",
             "provider_operations/recovery.py::claim_due_operations (poller, every second)",
-            "SELECT * FROM provider_operations WHERE status = 'PROCESSING' "
+            "SELECT * FROM provider_operations WHERE status IN ('PROCESSING', 'REQUIRES_REVIEW') "
             "AND last_sent_at IS NOT NULL AND next_lookup_at <= now() "
             "AND (lookup_lease_expires_at IS NULL OR lookup_lease_expires_at <= now()) "
-            "ORDER BY next_lookup_at, id LIMIT 20 FOR UPDATE SKIP LOCKED",
+            "ORDER BY next_lookup_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
             {},
         ),
         (

@@ -152,7 +152,6 @@ def run_ci(args: argparse.Namespace) -> int:
         "faults_injected": _merge([r.faults for r in results]),
         "rejections": _merge([r.rejections for r in results]),
         "payouts": _merge([r.payouts for r in results]),
-        "findings": _merge([r.findings for r in results]),
         "quiesce_passes": {
             "max": max((r.quiesce_passes for r in results), default=0),
             "mean": round(sum(r.quiesce_passes for r in results) / max(len(results), 1), 2),
@@ -174,8 +173,6 @@ def run_ci(args: argparse.Namespace) -> int:
         f"faults={sum(sum(r.faults.values()) for r in results)} "
         f"max_quiesce_passes={summary['quiesce_passes']['max']}"
     )
-    if summary["findings"]:
-        print(f"findings (not failures): {json.dumps(summary['findings'])}")
     print(f"invariants: {invariants['violations']} violations in {len(evaluated)} seeds")
     harness_failures = [r for r in failing if r.failures]
     print(

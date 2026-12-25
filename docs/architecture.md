@@ -99,9 +99,11 @@ currency.
 Lookup outcomes: a verified success finalizes. A verified decline finalizes the capture as
 `FAILED` and emits a failure event without a journal. A verified pending reply, a 5xx, or a
 transport error keeps the operation `PROCESSING` with backoff (`min(2^(n-2), 60)` seconds).
-After five indeterminate lookups, or on invalid evidence (bad signature, schema, or mismatched
-identity), the
-operation moves to `REQUIRES_REVIEW`. An operator can then trigger one more lookup
+After five indeterminate lookups the operation moves to `REQUIRES_REVIEW`, where an operator sees it.
+The lookups go on, less and less often (at most 15 minutes apart), and the first final answer settles
+it, so an outage of the provider ends without a queue to clear by hand. Invalid evidence (bad
+signature, schema, or mismatched identity) also moves the operation to `REQUIRES_REVIEW`, and then the
+automatic lookups stop. An operator can trigger one at any time
 (`POST /api/v1/operations/{id}/retry_lookup`); the mutation is never resent, and a
 merchant repeating the command does not trigger a lookup. While the operation is still `PROCESSING`,
 a merchant repeating the command does trigger one, so a pending payment can be refreshed; ahead of the

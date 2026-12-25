@@ -61,7 +61,8 @@ export default async function ReviewQueuePage({
                 <h2 id="review-operations-title">Provider operations</h2>
                 <p className="resource-note">
                   A status lookup asks the provider how the operation ended and never sends it again.
-                  Only a verified answer closes it, so if it stays here, ask the provider.
+                  Only a verified answer closes it. If one stays here while the provider is reachable,
+                  ask the provider.
                 </p>
               </div>
               {operations ? (

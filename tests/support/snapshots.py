@@ -10,8 +10,8 @@ World (one organisation, one environment, one merchant, INR paise):
 * payment ``pi_1`` (100_000): authorized, captured, partially refunded by 30_000, unsettled.
 * payment ``pi_2`` (50_000): authorized, captured, settled; a 20_000 payout is reserved.
 * merchant balances: pending 70_000, available 50_000, receivable 0, reserved 20_000.
-* every operation SUCCEEDED, with terminal idempotency bytes equal to the operation's, one
-  provider effect per stable key, and every payment ``status`` None (the M16 column).
+* every operation SUCCEEDED, with terminal idempotency bytes equal to the operation's, and one
+  provider effect per stable key.
 
 Only invariants 13 and 15 depend on ``quiesced``; see ``QUIESCED_ONLY``.
 """
@@ -176,8 +176,8 @@ def _effect(
     return ProviderEffectSnap(key, kind, amount, status, reference, PROVIDER_ACCOUNT)
 
 
-def _payment(pid: str, amount: int) -> PaymentIntentSnap:
-    return PaymentIntentSnap(pid, f"public_{pid}", ORG, ENV, MERCHANT, amount, "INR")
+def _payment(pid: str, amount: int, status: str) -> PaymentIntentSnap:
+    return PaymentIntentSnap(pid, f"public_{pid}", ORG, ENV, MERCHANT, amount, "INR", status)
 
 
 def _authorized(payment: str, n: str, amount: int) -> SystemSnapshot:
@@ -282,7 +282,10 @@ def golden_snapshot() -> SystemSnapshot:
             _account(PAYOUT_CLEARING, "PAYOUT_CLEARING_ASSET", "ASSET"),
             _account(RECEIVABLE, "MERCHANT_RECEIVABLE_ASSET", "ASSET"),
         ),
-        payment_intents=(_payment("pi_1", 100_000), _payment("pi_2", 50_000)),
+        payment_intents=(
+            _payment("pi_1", 100_000, "partially_refunded"),
+            _payment("pi_2", 50_000, "captured"),
+        ),
         # Settlement of cap_2: pending -> available (no provider operation, no effect).
         journals=(settlement_journal,),
         postings=(
@@ -326,19 +329,19 @@ def with_in_flight_operation(snapshot: SystemSnapshot) -> SystemSnapshot:
     """Add ``pi_3`` whose capture is PROCESSING and whose provider effect already committed."""
     return _merge(
         snapshot,
-        SystemSnapshot(payment_intents=(_payment("pi_3", 10_000),)),
+        SystemSnapshot(payment_intents=(_payment("pi_3", 10_000, "authorised"),)),
         _authorized("pi_3", "3", 10_000),
         _in_flight_capture(status="PROCESSING", review_reason=None),
     )
 
 
 def with_operation_in_review(
-    snapshot: SystemSnapshot, reason: str = "PROVIDER_RESPONSE_AMBIGUOUS"
+    snapshot: SystemSnapshot, reason: str | None = "PROVIDER_RESPONSE_AMBIGUOUS"
 ) -> SystemSnapshot:
-    """Like ``with_in_flight_operation`` but the capture rests in REQUIRES_REVIEW with a reason."""
+    """Like ``with_in_flight_operation`` but the capture rests in REQUIRES_REVIEW."""
     return _merge(
         snapshot,
-        SystemSnapshot(payment_intents=(_payment("pi_3", 10_000),)),
+        SystemSnapshot(payment_intents=(_payment("pi_3", 10_000, "authorised"),)),
         _authorized("pi_3", "3", 10_000),
         _in_flight_capture(status="REQUIRES_REVIEW", review_reason=reason),
     )
@@ -417,7 +420,9 @@ def _refunds_exceed_captured(snapshot: SystemSnapshot) -> SystemSnapshot:
     extra = _refunded("pi_1", "2", "cap_1", 70_001, debit_account=RECEIVABLE)
     grown = _merge(snapshot, extra)
     return replace(
-        grown, merchant_balances=_update(grown.merchant_balances, lambda b: True, receivable=70_001)
+        grown,
+        payment_intents=_update(grown.payment_intents, lambda p: p.id == "pi_1", status="refunded"),
+        merchant_balances=_update(grown.merchant_balances, lambda b: True, receivable=70_001),
     )
 
 
@@ -562,33 +567,68 @@ def _refund_booked_as_half(snapshot: SystemSnapshot) -> SystemSnapshot:
     )
 
 
-def _payout_booked_as_a_tenth(snapshot: SystemSnapshot) -> SystemSnapshot:
-    """The bank paid 20_000 and the merchant was debited 2_000."""
+def _paid_payout(
+    snapshot: SystemSnapshot, *, booked: int = 20_000, transfers: int = 1
+) -> SystemSnapshot:
+    """``po_1`` (20_000) succeeded: ``booked`` left the ledger, and the bank paid it so often."""
     return with_stored_balances(
         replace(
             snapshot,
             journals=(*snapshot.journals, _journal("jrn_p1", "PAYOUT", "PAYOUT", "po_1", None)),
             postings=(
                 *snapshot.postings,
-                PostingSnap("jrn_p1", AVAILABLE, "DEBIT", 2_000),
-                PostingSnap("jrn_p1", PAYOUT_CLEARING, "CREDIT", 2_000),
+                PostingSnap("jrn_p1", AVAILABLE, "DEBIT", booked),
+                PostingSnap("jrn_p1", PAYOUT_CLEARING, "CREDIT", booked),
             ),
             balance_transactions=(
                 *snapshot.balance_transactions,
-                BalanceTransactionSnap("btx_p1", "jrn_p1", MERCHANT, "PAYOUT", 0, -2_000, 0, 2_000),
+                BalanceTransactionSnap(
+                    "btx_p1", "jrn_p1", MERCHANT, "PAYOUT", 0, -booked, 0, booked
+                ),
             ),
             payouts=(PayoutSnap("po_1", "public_po_1", MERCHANT, 20_000, "SUCCEEDED", "jrn_p1"),),
             payout_reservations=(
                 *snapshot.payout_reservations,
                 PayoutReservationSnap("po_1", MERCHANT, 2, "CONSUMED", -20_000),
             ),
-            bank_effects=(
-                BankEffectSnap("payout:1:attempt:1", "public_po_1", 20_000, "SUCCEEDED"),
+            bank_effects=tuple(
+                BankEffectSnap(f"payout:1:attempt:{n + 1}", "public_po_1", 20_000, "SUCCEEDED")
+                for n in range(transfers)
             ),
             merchant_balances=_update(
-                snapshot.merchant_balances, lambda _: True, available=48_000, reserved=0
+                snapshot.merchant_balances, lambda _: True, available=50_000 - booked, reserved=0
             ),
         )
+    )
+
+
+def _payout_booked_as_a_tenth(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return _paid_payout(snapshot, booked=2_000)
+
+
+def _payout_paid_twice(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return _paid_payout(snapshot, transfers=2)
+
+
+def _failed_payout_the_bank_still_has(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return replace(
+        snapshot,
+        payouts=(
+            *snapshot.payouts,
+            PayoutSnap("po_2", "public_po_2", MERCHANT, 5_000, "FAILED", None),
+        ),
+        bank_effects=(BankEffectSnap("payout:2:attempt:1", "public_po_2", 5_000, "PENDING"),),
+    )
+
+
+def _payout_without_its_reservation(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """The money of a payout on its way could be paid out again."""
+    return replace(
+        snapshot,
+        payout_reservations=(),
+        merchant_balances=_update(
+            snapshot.merchant_balances, lambda _: True, reserved=0, payout_eligible=50_000
+        ),
     )
 
 
@@ -666,14 +706,85 @@ def _charged_at_a_second_provider_account(snapshot: SystemSnapshot) -> SystemSna
 
 def _cancelled_without_a_void(snapshot: SystemSnapshot) -> SystemSnapshot:
     """The customer's money is still held for a payment that says it is over."""
-    payment = replace(_payment("pi_3", 10_000), status="cancelled")
     return with_stored_balances(
         _merge(
             snapshot,
-            SystemSnapshot(payment_intents=(payment,)),
+            SystemSnapshot(payment_intents=(_payment("pi_3", 10_000, "cancelled"),)),
             _authorized("pi_3", "3", 10_000),
         )
     )
+
+
+def _refunded_only_in_part(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """``pi_1`` got 30_000 of 100_000 back."""
+    payments = _update(snapshot.payment_intents, lambda p: p.id == "pi_1", status="refunded")
+    return replace(snapshot, payment_intents=payments)
+
+
+def _capture_effect(snapshot: SystemSnapshot, **changes: Any) -> SystemSnapshot:
+    effects = _update(
+        snapshot.provider_effects, lambda e: e.stable_key == "capture:pi_2", **changes
+    )
+    return replace(snapshot, provider_effects=effects)
+
+
+def _provider_charged_another_amount(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return _capture_effect(snapshot, amount=49_000)
+
+
+def _provider_did_something_else(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return _capture_effect(snapshot, kind="VOID")
+
+
+def _provider_never_charged(snapshot: SystemSnapshot) -> SystemSnapshot:
+    effects = tuple(e for e in snapshot.provider_effects if e.stable_key != "capture:pi_2")
+    return replace(snapshot, provider_effects=effects)
+
+
+def _gst_never_set_aside(snapshot: SystemSnapshot) -> SystemSnapshot:
+    """The merchant paid a fee of 500 and 90 GST for ``cap_1``, and the 90 stayed in clearing."""
+    fee = _account("acct-fee", "PLATFORM_FEE_REVENUE", "INCOME", merchant=None)
+    postings = _update(
+        snapshot.postings,
+        lambda p: (p.journal_id, p.account_id) == ("jrn_c1", PENDING),
+        amount=99_410,
+    )
+    return with_stored_balances(
+        replace(
+            snapshot,
+            ledger_accounts=(*snapshot.ledger_accounts, fee),
+            captures=_update(
+                snapshot.captures, lambda c: c.id == "cap_1", fee_amount=500, gst_amount=90
+            ),
+            postings=(
+                *postings,
+                PostingSnap("jrn_c1", "acct-fee", "CREDIT", 500),
+                PostingSnap("jrn_c1", CLEARING, "CREDIT", 90),
+            ),
+            balance_transactions=_update(
+                snapshot.balance_transactions,
+                lambda t: t.journal_id == "jrn_c1",
+                pending_delta=99_410,
+            ),
+            merchant_balances=_update(snapshot.merchant_balances, lambda _: True, pending=69_410),
+        )
+    )
+
+
+def _negative_receivable(snapshot: SystemSnapshot) -> SystemSnapshot:
+    balances = _update(snapshot.merchant_balances, lambda _: True, receivable=-1)
+    return replace(snapshot, merchant_balances=balances)
+
+
+def _receivable_that_was_never_posted(snapshot: SystemSnapshot) -> SystemSnapshot:
+    transactions = _update(
+        snapshot.balance_transactions, lambda t: t.journal_id == "jrn_c1", receivable_delta=1
+    )
+    return replace(snapshot, balance_transactions=transactions)
+
+
+def _review_without_a_reason(snapshot: SystemSnapshot) -> SystemSnapshot:
+    return with_operation_in_review(snapshot, None)
 
 
 def _known_answer_never_recorded(snapshot: SystemSnapshot) -> SystemSnapshot:
@@ -716,7 +827,18 @@ MORE_DEFECTS: tuple[tuple[InvariantCode, Callable[[SystemSnapshot], SystemSnapsh
     (InvariantCode.DUPLICATE_PROVIDER_EFFECT, _capture_settled_twice),
     (InvariantCode.DUPLICATE_PROVIDER_EFFECT, _charged_at_a_second_provider_account),
     (InvariantCode.STATUS_DRIFT, _cancelled_without_a_void),
+    (InvariantCode.STATUS_DRIFT, _refunded_only_in_part),
+    (InvariantCode.PROVIDER_OUTCOME_MISMATCH, _provider_charged_another_amount),
+    (InvariantCode.PROVIDER_OUTCOME_MISMATCH, _provider_did_something_else),
+    (InvariantCode.PROVIDER_OUTCOME_MISMATCH, _provider_never_charged),
     (InvariantCode.BANK_OUTCOME_MISMATCH, _transfer_for_an_unknown_payout),
+    (InvariantCode.BANK_OUTCOME_MISMATCH, _payout_paid_twice),
+    (InvariantCode.BANK_OUTCOME_MISMATCH, _failed_payout_the_bank_still_has),
+    (InvariantCode.RESERVATION_DRIFT, _payout_without_its_reservation),
+    (InvariantCode.FEE_SPLIT_MISMATCH, _gst_never_set_aside),
+    (InvariantCode.NEGATIVE_BALANCE, _negative_receivable),
+    (InvariantCode.PROJECTION_DRIFT, _receivable_that_was_never_posted),
+    (InvariantCode.NOT_QUIESCED, _review_without_a_reason),
     (InvariantCode.NOT_QUIESCED, _known_answer_never_recorded),
 )
 

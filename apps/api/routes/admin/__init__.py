@@ -1,15 +1,16 @@
 """The operator API: one module per area, all under the same session, CSRF and tenant rules."""
 
 from collections.abc import Callable
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Header
 from relaypay.agent_runtime.contracts import StructuredModelProvider
 from relaypay.config import Settings
 from relaypay.demo_scenarios.service import ScenarioFaultController
 from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.disputes.service import DisputeNetwork
 from relaypay.event_delivery.delivery import WebhookTransport
-from relaypay.identity.security import Principal
+from relaypay.identity.security import Principal, verify_csrf
 from relaypay.provider_operations.service import ProviderTransport
 from relaypay.risk_review.provider import RiskFindingsFakeProvider
 from relaypay.settlement_intelligence.provider import SettlementFakeProvider
@@ -64,10 +65,25 @@ def build_admin_router(
     settlement_model_provider: StructuredModelProvider | None = None,
     risk_findings_provider: StructuredModelProvider | None = None,
 ) -> APIRouter:
+    def writer(
+        principal: Annotated[Principal, Depends(principal_dependency)],
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Principal:
+        """What a write route asks for instead of the principal, so it cannot forget the token."""
+        with session_factory() as session, session.begin():
+            verify_csrf(
+                session,
+                principal=principal,
+                csrf_token=csrf_token,
+                csrf_secret=settings.CSRF_SECRET.get_secret_value(),
+            )
+        return principal
+
     deps = AdminDeps(
         settings=settings,
         session_factory=session_factory,
         principal=principal_dependency,
+        writer=writer,
         provider_transport=provider_transport,
         fault_controller=fault_controller,
         webhook_transport=webhook_transport,

@@ -31,7 +31,7 @@ from relaypay.identity.security import (
 from relaypay.identity.service import append_audit, require_organisation_admin
 from relaypay.observability.metrics import http_method_label, http_route_label, operations_metrics
 from relaypay.observability.service import record_request, refresh_operational_gauges
-from relaypay.observability.telemetry import instrument_fastapi
+from relaypay.observability.telemetry import configure_logging, instrument_fastapi
 from relaypay.payments.service import read_operation
 from relaypay.provider_operations.recovery import claim_specific_operation, recover_claim
 from relaypay.provider_operations.service import HTTPProviderTransport, ProviderTransport
@@ -104,6 +104,7 @@ def create_app(
     webhook_transport: WebhookTransport | None = None,
 ) -> FastAPI:
     resolved = settings or get_settings()
+    configure_logging(resolved)
     engine = build_engine(
         resolved.RELAYPAY_DATABASE_URL.get_secret_value(), application_name="relaypay-api"
     )
@@ -259,25 +260,23 @@ def create_app(
                 app.state.operations_metrics.payments.labels("capture", "accepted").inc()
             elif route.endswith("/refunds"):
                 app.state.operations_metrics.payments.labels("refund", "accepted").inc()
-        logger.info(
-            json.dumps(
-                {
-                    "event": "http_request",
-                    "requestId": request_id,
-                    "method": method,
-                    "path": route,
-                    "status": status_code,
-                    "durationMs": round(elapsed_seconds * 1000, 1),
-                },
-                separators=(",", ":"),
+        path = request.url.path.rstrip("/")
+        probe = path in {"/health/live", "/health/ready", "/metrics"}
+        if not probe or status_code >= 500:
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "http_request",
+                        "requestId": request_id,
+                        "method": method,
+                        "path": route,
+                        "status": status_code,
+                        "durationMs": round(elapsed_seconds * 1000, 1),
+                    },
+                    separators=(",", ":"),
+                )
             )
-        )
-        if request.url.path.rstrip("/") not in {
-            "/health/live",
-            "/health/ready",
-            "/metrics",
-            PREVIEW_PATH,
-        }:
+        if not probe and path != PREVIEW_PATH:
             principal = getattr(request.state, "principal", None)
             try:
                 await run_in_threadpool(

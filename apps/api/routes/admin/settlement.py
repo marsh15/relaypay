@@ -69,8 +69,8 @@ def _account_public_ids(session: Session, account_ids: Iterable[uuid.UUID]) -> d
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
-    require_csrf = deps.require_csrf
     run_once = deps.run_once
     resolved_settlement_provider = deps.settlement_model_provider
 
@@ -119,12 +119,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_settlement_policy(
         environment_id: str,
         payload: SettlementPolicyCreate,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: IdempotencyKey,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
-        require_csrf(principal, csrf_token)
-
         def activate_policy(
             session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
         ) -> dict[str, object]:
@@ -178,12 +175,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_settlement_forecast(
         environment_id: str,
         account_id: str,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: IdempotencyKey,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> Response:
-        require_csrf(principal, csrf_token)
-
         def record_forecast(
             session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
         ) -> dict[str, object]:
@@ -331,13 +325,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     def post_settlement_question(
         environment_id: str,
         payload: SettlementQuestionCreate,
-        principal: PrincipalDep,
+        principal: WriterDep,
         idempotency_key: Annotated[
             str, Header(alias="Idempotency-Key", min_length=1, max_length=255)
         ],
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
     ) -> dict[str, object]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             organisation_id, resolved_environment_id = resolve_admin_scope(
                 session,

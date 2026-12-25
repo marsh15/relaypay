@@ -70,7 +70,10 @@ success posts a journal.
 | Process dies after the send is committed | Lookup only. A signed "not found" after the grace period fails the operation ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)) |
 | Process is suspended after the send is committed | It does not send any more, because the operation may already have been failed |
 | Signed evidence contradicts a finished operation | The evidence is kept, an audit entry and a metric report it, and nothing changes by itself |
-| Provider answers cannot be verified | Five lookups, then `REQUIRES_REVIEW`; an administrator can trigger one more lookup |
+| Provider is unreachable | After five lookups the operation is shown in the review queue. The lookups go on, so it settles itself when the provider returns |
+| Provider answers cannot be verified | `REQUIRES_REVIEW`; an administrator can trigger one more lookup |
+| Provider or bank accepts requests and never answers | Each batch stops after 3 seconds of a round, so webhooks and the other tasks keep running |
+| A transaction holds a row lock and never ends | The poller gives up after 5 seconds and does its other work; PostgreSQL ends a transaction that is idle for a minute |
 | Two workers claim the same row | `FOR UPDATE SKIP LOCKED`, a lease token, and a finalizer that does nothing on a finished operation |
 | One tenant's row always fails | It is logged, moved to the back of the queue, and the batch continues |
 | Database deadlock or dropped connection | `database.py` classifies it as transient, and leased work resumes when the lease lapses |

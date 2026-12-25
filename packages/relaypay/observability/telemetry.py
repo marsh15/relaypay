@@ -22,6 +22,15 @@ _httpx_instrumented = False
 _lock = threading.Lock()
 
 
+def configure_logging(settings: Settings) -> None:
+    """Write RelayPay's own log lines from ``LOG_LEVEL`` up, and those of libraries from WARNING.
+
+    Python prints only warnings by default, without the time or the logger's name.
+    """
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("relaypay").setLevel(settings.LOG_LEVEL)
+
+
 def configure_tracing(settings: Settings, *, service_name: str) -> TracerProvider | None:
     """Configure one process-wide OTLP provider only when explicitly enabled."""
 

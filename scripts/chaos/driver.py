@@ -20,6 +20,7 @@ snapshotted and handed to ``check_invariants``. The webhook/event delivery batch
 
 import hashlib
 import json
+import math
 import os
 import random
 import threading
@@ -205,7 +206,6 @@ class SeedResult:
     review_remaining: int = 0
     payouts: dict[str, int] = field(default_factory=dict)
     webhooks: dict[str, int] = field(default_factory=dict)
-    findings: dict[str, int] = field(default_factory=dict)
     failures: list[str] = field(default_factory=list)
     invariants: dict[str, Any] | None = None  # None: the seed failed before the check
     violations: list[dict[str, str]] = field(default_factory=list)
@@ -257,7 +257,6 @@ class SeedContext:
         self.rejections: Counter[str] = Counter()
         self.payout_counts: Counter[str] = Counter()
         self.webhook_counts: Counter[str] = Counter()
-        self.findings: Counter[str] = Counter()
         self.duplicate_pool: ThreadPoolExecutor | None = None
 
     def fail(self, message: str) -> None:
@@ -492,19 +491,32 @@ def _dispatch_payout(ctx: SeedContext, payout_id: str) -> None:
     )
 
 
-def _payouts_with_attempt_status(ctx: SeedContext, statuses: tuple[str, ...]) -> list[str]:
-    with ctx.factory() as session, session.begin():
+def payouts_with_attempt_status(
+    factory: sessionmaker[Session], organisation_id: uuid.UUID, statuses: tuple[str, ...]
+) -> list[str]:
+    with factory() as session, session.begin():
         return list(
             session.scalars(
                 select(Payout.public_id)
                 .join(PayoutAttempt, PayoutAttempt.payout_id == Payout.id)
                 .where(
-                    Payout.organisation_id == ctx.world.organisation_id,
+                    Payout.organisation_id == organisation_id,
                     PayoutAttempt.status.in_(statuses),
                 )
                 .order_by(Payout.public_id)
             )
         )
+
+
+def unresolved_payouts(factory: sessionmaker[Session], organisation_id: uuid.UUID) -> list[str]:
+    """Payouts with a transfer that has no final answer yet."""
+    return payouts_with_attempt_status(factory, organisation_id, ("PREPARED", "SENT", "AMBIGUOUS"))
+
+
+def _payouts_to_dispatch(ctx: SeedContext) -> list[str]:
+    return payouts_with_attempt_status(
+        ctx.factory, ctx.world.organisation_id, ("PREPARED", "AMBIGUOUS")
+    )
 
 
 # ----- operations ------------------------------------------------------------------------------
@@ -607,7 +619,7 @@ def _op_recover_tick(ctx: SeedContext, op: Op) -> str:
                 recovered += 1
             except RelayPayError as error:  # lease still held, or already terminal
                 ctx.rejections[error.code] += 1
-    for payout_id in _payouts_with_attempt_status(ctx, ("PREPARED", "AMBIGUOUS"))[:25]:
+    for payout_id in _payouts_to_dispatch(ctx)[:25]:
         _dispatch_payout(ctx, payout_id)
     return f"recovered={recovered}"
 
@@ -850,6 +862,7 @@ def quiesce(ctx: SeedContext) -> None:
         grace_seconds=0,
         batch_size=100_000,
         organisation_id=ctx.world.organisation_id,
+        time_budget_seconds=math.inf,
     )
     unsent = [name for name, was_sent in _processing_operations(ctx) if not was_sent]
     if unsent:
@@ -886,7 +899,7 @@ def quiesce(ctx: SeedContext) -> None:
                 progressed += 1
             except RelayPayError as error:
                 ctx.rejections[error.code] += 1
-        for payout_id in _payouts_with_attempt_status(ctx, ("PREPARED", "AMBIGUOUS")):
+        for payout_id in _payouts_to_dispatch(ctx):
             _dispatch_payout(ctx, payout_id)
         if not progressed and all(not was_sent for _, was_sent in processing):
             break
@@ -907,7 +920,7 @@ def quiesce(ctx: SeedContext) -> None:
     ctx.result.quiesced = not _processing_operations(ctx)
 
     # F2: the poller's payout batch recovers SENT attempts (worker died after committing the
-    # send) by lookup only. Anything still SENT afterwards is a recovery gap.
+    # send) by lookup only. Nothing limits it here, so an attempt left over is a recovery gap.
     try:
         run_payout_batch(
             ctx.factory,
@@ -919,12 +932,14 @@ def quiesce(ctx: SeedContext) -> None:
             sent_grace_seconds=0,
             sent_lease_seconds=0,
             not_found_grace_seconds=QUIESCED_NOT_FOUND_GRACE_SECONDS,
+            max_lookup_interval_seconds=0,
+            time_budget_seconds=math.inf,
         )
     except RelayPayError as error:
         ctx.rejections[error.code] += 1
-    stuck = _payouts_with_attempt_status(ctx, ("SENT",))
+    stuck = unresolved_payouts(ctx.factory, ctx.world.organisation_id)
     if stuck:
-        ctx.fail(f"{len(stuck)} payouts still SENT after the poller payout batch: {stuck[:5]}")
+        ctx.fail(f"{len(stuck)} payouts unresolved after the poller payout batch: {stuck[:5]}")
     with ctx.factory() as session, session.begin():
         rows = session.execute(
             select(Payout.status, PayoutAttempt.status)
@@ -990,7 +1005,6 @@ def _finish(ctx: SeedContext, *, keep_snapshot: bool = False) -> None:
     result.rejections = dict(sorted(ctx.rejections.items()))
     result.payouts = dict(sorted(ctx.payout_counts.items()))
     result.webhooks = dict(sorted(ctx.webhook_counts.items()))
-    result.findings = {key: value for key, value in sorted(ctx.findings.items()) if value}
     applied = Counter(outcome for key, outcome in ctx.scripted.items() if key in provider.effects)
     result.faults = dict(sorted(applied.items()))
     result.acked_ops = len(ctx.acked)

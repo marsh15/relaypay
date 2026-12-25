@@ -17,6 +17,8 @@ from relaypay.idempotency import canonical_json_bytes
 from relaypay.payments.models import Authorization, Capture, Refund, Void
 from relaypay.proof.crashpoints import maybe_crash
 from relaypay.provider_operations.finalizer import (
+    PENDING_DEADLINE_EXCEEDED,
+    PROVIDER_INDETERMINATE,
     ActorType,
     finalize_verified_attempt,
     mark_operation_for_review,
@@ -226,8 +228,10 @@ def _arm_pending_deadline(
         operation.pending_deadline_at = now + timedelta(seconds=seconds)
 
 
-def _next_lookup(now: datetime, attempt_count: int) -> datetime:
-    return now + timedelta(seconds=min(2 ** max(attempt_count - 2, 0), 60))
+def _next_lookup(operation: ProviderOperation, now: datetime) -> datetime:
+    """Back off to once a minute, and in review to once in 15 minutes: each lookup is kept."""
+    longest = 900 if operation.status == "REQUIRES_REVIEW" else 60
+    return now + timedelta(seconds=min(2 ** max(operation.attempt_count - 2, 0), longest))
 
 
 def _record_classification(
@@ -281,7 +285,7 @@ def _complete_mutation(
         _record_classification(attempt, observation=observation, classified=classified, now=now)
         if operation.status not in {"SUCCEEDED", "FAILED"}:
             operation.next_lookup_at = (
-                now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
+                now if classified.action == "LOOKUP" else _next_lookup(operation, now)
             )
             _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         return RecordedOutcome(
@@ -405,7 +409,7 @@ def record_lookup_observation(
         operation.attempt_count += 1
         operation.lookup_lease_token = None
         operation.lookup_lease_expires_at = None
-        operation.next_lookup_at = _next_lookup(now, operation.attempt_count)
+        operation.next_lookup_at = _next_lookup(operation, now)
 
         review_reason = "INVALID_EVIDENCE" if classified.action == "REVIEW" else None
         action = classified.action
@@ -431,10 +435,10 @@ def record_lookup_observation(
             # without spending the review budget, until the deadline.
             if now >= operation.pending_deadline_at:
                 action = "REVIEW"
-                review_reason = "PENDING_DEADLINE_EXCEEDED"
+                review_reason = PENDING_DEADLINE_EXCEEDED
         elif action in {"LOOKUP", "PROCESSING"} and lookup_count >= indeterminate_after:
             action = "REVIEW"
-            review_reason = "PROVIDER_INDETERMINATE"
+            review_reason = PROVIDER_INDETERMINATE
         session.flush([attempt])
         return RecordedOutcome(
             attempt.id,

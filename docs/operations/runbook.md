@@ -34,13 +34,16 @@ are frozen by a trigger that migration 0026 creates with the function from migra
 
 An operation moves to `REQUIRES_REVIEW` with one of these reasons:
 
-- `PROVIDER_INDETERMINATE`: five lookups have produced no verified answer. Webhook evidence does
-  not count toward this limit.
+- `PROVIDER_INDETERMINATE`: five lookups have produced no verified answer, which takes about 20
+  seconds when the provider is unreachable. Webhook evidence does not count toward this limit.
+  RelayPay keeps asking, less and less often (at most 15 minutes apart), and the first final answer
+  settles the operation. Many of these at once mean that the provider is down: fix that, not the
+  operations.
 - `PENDING_DEADLINE_EXCEEDED`: the provider said an authorization waits for the customer (UPI
   collect), and the customer did not answer within `PROVIDER_PENDING_DEADLINE_SECONDS` (15 minutes).
   Until then its "still pending" lookups cost nothing against the five-lookup limit. The payment
-  stays `requires_action`. Run a lookup: if the customer has since answered, the operation finalizes;
-  if not, it stays in review. It cannot be voided: a void needs a succeeded authorization and returns
+  stays `requires_action`, and RelayPay keeps asking as above, so a late answer still settles it. It
+  cannot be voided: a void needs a succeeded authorization and returns
   `409 VOID_REQUIRES_SUCCEEDED_AUTHORIZATION`.
 - `APPLY_FAILURE`: three finalize attempts for a PSP webhook failed.
 - `INVALID_EVIDENCE` or `MISMATCHED_EVIDENCE`: a PSP webhook was invalid or named a different
@@ -52,7 +55,8 @@ Procedure:
 
 1. List the queue with `GET {E}/operations/provider-operations?status=REQUIRES_REVIEW`, or open the
    review queue in the console. Read an operation and its history with the evidence endpoint.
-2. Run one provider lookup with `POST /api/v1/operations/{operation_id}/retry_lookup` (session,
+2. The first two reasons need nothing while the provider is reachable. To get the answer now, or for
+   any other reason, run one provider lookup with `POST /api/v1/operations/{operation_id}/retry_lookup` (session,
    CSRF, and organisation admin). The request needs the operation to be in review, and it needs a
    recorded send. The lookup never resends the mutation. Otherwise the endpoint returns
    `409 OPERATION_NOT_IN_REVIEW` or `409 LOOKUP_NOT_AVAILABLE`.
@@ -178,13 +182,14 @@ message. The later ones move by the policy's gaps, which `scheduledFor` in
 - Each seed reports `invariants: N violations`. A seed with violations is dumped to
   `output/chaos/seed-<n>.json`; the `violations` list names the invariant code and the offending row.
   Reproduce it with the `repro seed` line the run prints.
-- Exit status is `1` when any seed has a harness failure, such as an unexpected exception, an
-  operation that does not converge after quiesce, or a broken provider exactly-once check. Otherwise
-  it is `0`.
+- Exit status is `1` when any seed has a violation or a harness failure, such as an unexpected
+  exception, an operation or payout without a final answer at the end, or a broken provider
+  exactly-once check. Otherwise it is `0`.
+- The full mode refuses to start when the API or the poller runs without crash points. Start the
+  stack with `-f compose.yaml -f compose.proof.yaml -f compose.chaos.yaml`.
 - A failing seed writes `output/chaos/seed-<N>.json`. It holds the seed's summary, its failure
   messages (at most 25), any violations, the operation schedule, and the operation log. The run
   prints a repro line: `uv run python -m scripts.chaos.run --mode ci --seeds-list <N> --ops 1000`.
 
 To read a dump, start with `failures`. Then find the first failing step in `log`, and look up that
-step's operation in `schedule`. The `findings (not failures)` line is printed only when a findings
-counter is non-empty. No code path currently increments it.
+step's operation in `schedule`.

@@ -23,7 +23,7 @@ process fail at start-up when absent.
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test`, or `production`. Production requires an HTTPS `PUBLIC_BASE_URL`, sets `Secure` on the session cookie, and rejects development or placeholder values for the secrets listed below |
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | Public origin of the deployment. Validated as HTTPS in production |
-| `LOG_LEVEL` | `INFO` | Declared but not read anywhere in the code |
+| `LOG_LEVEL` | `INFO` | Lowest level of the API's and the poller's own log lines: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. Libraries log from `WARNING` |
 | `SESSION_COOKIE_NAME` | `relaypay_session` | Admin session cookie name |
 
 ### Databases
@@ -132,7 +132,7 @@ encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
 
 ## Gaps to know about
 
-- Compose does not forward `LOG_LEVEL`, `SESSION_COOKIE_NAME`, `INBOUND_WEBHOOK_REPLAY_SECONDS`,
+- Compose does not forward `SESSION_COOKIE_NAME`, `INBOUND_WEBHOOK_REPLAY_SECONDS`,
   `PSP_WEBHOOK_REPLAY_SECONDS`, `PROVIDER_WEBHOOK_PUSH_SECONDS`, `API_RATE_LIMIT_*`, `REQUEST_LOG_RETENTION`,
   `PROMETHEUS_WORKER_PORT`, `AUTH_HOLD_SECONDS`, `PROVIDER_NOT_FOUND_GRACE_SECONDS`,
   `PROVIDER_PENDING_DEADLINE_SECONDS`, or any `EDGE_*` variable to containers. They take effect only for

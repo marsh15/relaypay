@@ -54,6 +54,10 @@ between the recorded send and the request becoming visible to lookups. Two thing
 
 - A request that never reached the provider ends in a definitive, automatic failure instead of
   a permanent human queue. The mutation is still sent at most once, and nothing is ever resent.
+  That needs an answer to a lookup, so lookups must outlast an outage. Until 2026-12-25 they
+  stopped after five without an answer, about 18 seconds, and left everything sent during a longer
+  outage in review. Now the operation is still shown to an operator after five, and the lookups go
+  on, at most 15 minutes apart.
 - An effect that exists always wins. A not-found can only follow from a provider that holds no
   effect for the stable key.
 - A pause that begins after the clock check and outlasts the grace period can still send late. That

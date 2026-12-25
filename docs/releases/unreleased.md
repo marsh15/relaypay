@@ -17,6 +17,8 @@ in v2 and the operator API.
   ([ADR-007](../adr/007-terminal-subscription-recovery.md)).
 - Four more invariants (20 in all) compare every finished operation and payout with its counterparty, every payout
   with its reservation, and every journal with the amount it books.
+- Payments sent while the provider is unreachable settle themselves when it returns. RelayPay used to stop
+  asking after about 18 seconds, and each one then waited for an administrator.
 - Unresolved payouts are looked up less often the longer they wait, instead of every second.
 
 ## For merchants
@@ -34,7 +36,11 @@ in v2 and the operator API.
 - **Reconciliation runs:** status, counts and retry, and an honest answer to what an empty mismatch list means.
 - Settlement questions name their merchant account, and a timing mismatch shows both times.
 - Administrator commands that take an `Idempotency-Key` now honour it.
-- One large reconciliation run no longer holds back the others.
+- One large reconciliation run, a provider or bank that never answers, or a row lock that is never released
+  no longer holds back everything else the poller does.
+- The poller has a health check, failed poller tasks are counted, and the API and the poller write their request,
+  audit and error lines at `LOG_LEVEL` ([what to watch](../operations/observability.md#what-to-watch)).
+- A secret that is refused at start-up is no longer printed in the log.
 
 ## Upgrading
 
@@ -47,5 +53,6 @@ in v2 and the operator API.
    the wrong secret. Repeating one starts a new run, which settles only what is still pending.
 5. Analytics are version 2, so figures from before and after differ: an action that a payment made unnecessary is not
    invalid, a run that needed a person counts once, and only submitted dispute packages count as completed.
-6. Alert on any increase of `relaypay_contradictions_total`. Each one needs a person
-   ([runbook](../operations/runbook.md#contradicted-results)).
+6. Alert on `relaypay_contradictions_total`, `relaypay_worker_failures_total` and the age of the poller's last
+   round, as [observability](../operations/observability.md#what-to-watch) describes.
+7. `LOG_LEVEL` takes effect now. The default, `INFO`, writes a line for each API request.

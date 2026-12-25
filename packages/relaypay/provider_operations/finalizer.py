@@ -375,6 +375,13 @@ def mark_requires_action(
         return True
 
 
+# The provider has given no final answer yet: it is down, or it still waits for the customer. A
+# person is told, and the lookups go on, so an outage does not leave a queue to clear by hand.
+PROVIDER_INDETERMINATE = "PROVIDER_INDETERMINATE"
+PENDING_DEADLINE_EXCEEDED = "PENDING_DEADLINE_EXCEEDED"
+STILL_LOOKED_UP = frozenset({PROVIDER_INDETERMINATE, PENDING_DEADLINE_EXCEEDED})
+
+
 def mark_operation_for_review(
     factory: sessionmaker[Session],
     *,
@@ -388,15 +395,13 @@ def mark_operation_for_review(
         _, operation, resource, _ = _locked_graph(session, operation_id)
         if operation.status in {"SUCCEEDED", "FAILED"}:
             return
+        if reason not in STILL_LOOKED_UP:
+            operation.next_lookup_at = None  # only a person can take this further
         prior_status = operation.status
-        if evidence_attempt_id is None and (prior_status, operation.review_reason) == (
-            "REQUIRES_REVIEW",
-            reason,
-        ):
-            return  # a webhook event processed again after a crash: nothing new to record
+        if (prior_status, operation.review_reason) == ("REQUIRES_REVIEW", reason):
+            return  # nothing new for a person; the answer itself is kept as an attempt
         operation.status = "REQUIRES_REVIEW"
         operation.review_reason = reason
-        operation.next_lookup_at = None
         operation.lookup_lease_token = None
         operation.lookup_lease_expires_at = None
         resource.status = "REQUIRES_REVIEW"

@@ -25,17 +25,34 @@ is `PROMETHEUS_WORKER_PORT`, default 9100; before the v1.0.1 scheduler consolida
 the removed `worker` service). The Grafana dashboard "RelayPay Operations Evidence" is provisioned
 read-only with anonymous viewer access.
 
-`relaypay_contradictions_total{source="provider"|"bank"|"recovery"}` should stay at zero. It counts
-answers that contradict a finished operation, payout or recovery action, which always need a person
-([runbook](runbook.md#contradicted-results)).
+## What to watch
+
+No alert rules are shipped, because the bundled Prometheus has nobody to notify. These three
+expressions each mean that a person has to look:
+
+| Expression | Meaning |
+| --- | --- |
+| `increase(relaypay_contradictions_total[1h]) > 0` | An answer from the provider, the bank or the recovery network contradicts a finished result ([runbook](runbook.md#contradicted-results)) |
+| `increase(relaypay_worker_failures_total[10m]) > 0` | A poller task ended with an error. The log line `postgres_poller_task_failed task=<name>` has the traceback, and the task runs again when it is next due |
+| `time() - relaypay_poller_last_round_timestamp_seconds{job="relaypay-worker"} > 180` | The poller has not finished a round of its tasks for three minutes, so nothing is looked up, paid out or delivered |
+
+Compose checks the last one as the poller's health check (`apps/worker/health.py`), so
+`docker compose ps` shows a poller that hangs as `unhealthy`.
+
+The API and the poller write their log lines to standard error from `LOG_LEVEL` up. The API writes one
+JSON line per request with the fields listed above, except for successful health checks and scrapes.
+Every audit entry is also logged, with its ids and without its details.
 
 `/metrics` on the API and the poller port are unauthenticated and expose route shapes, latencies,
 and counters. Keep them on an internal network ([limitations](../limitations.md)).
 
 The canonical gate produces:
 
-- `performance.json`: real bounded HTTP request count, throughput, and p50/p95/p99 latency;
-- `failure-report.json`: measured test durations for the six named failure scenarios;
+- `performance.json`: request count, throughput and p50/p95/p99 latency of `/health/live`, which
+  measures the HTTP stack without the database;
+- `failure-report.json`: how long the test of each named failure took: a crashed worker, a crash after
+  the answer was stored, a sender that wakes up late, a provider outage, a slow provider, an exhausted
+  retry budget and a broker outage;
 - `query-plans.json`: PostgreSQL before/after index plans over 5,000 rollback-only rows;
 - `metrics.txt` and `otel-collector.log`: scrape and trace-receipt proof.
 

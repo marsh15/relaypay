@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 from relaypay.agent_runtime.models import ApprovalRequest
 from relaypay.agent_runtime.workflows import (
@@ -29,8 +29,8 @@ class ApprovalDecisionCreate(StrictRequest):
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
     PrincipalDep = Annotated[Principal, Depends(deps.principal)]
+    WriterDep = Annotated[Principal, Depends(deps.writer)]
     session_factory = deps.session_factory
-    require_csrf = deps.require_csrf
 
     @router.get("/admin/v1/environments/{environment_id}/workflow-runs")
     def get_workflow_runs(
@@ -123,10 +123,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         environment_id: str,
         request_id: str,
         payload: ApprovalDecisionCreate,
-        principal: PrincipalDep,
-        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+        principal: WriterDep,
     ) -> dict[str, str]:
-        require_csrf(principal, csrf_token)
         with session_factory() as session, session.begin():
             lock_case_for_approval(
                 session,
