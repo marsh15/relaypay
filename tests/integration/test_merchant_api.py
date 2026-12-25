@@ -283,5 +283,5 @@ def test_a_nul_in_a_sign_in_or_nested_value_is_a_validation_error(client: TestCl
     class Nested(StrictRequest):
         evidence: dict[str, object]
 
-    with pytest.raises(ValidationError, match="NUL"):
+    with pytest.raises(ValidationError, match="cannot be stored"):
         Nested(evidence={"items": [{"note": "a\x00b"}]})
