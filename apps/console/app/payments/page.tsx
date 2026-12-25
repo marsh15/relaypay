@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AccountFilter } from "@/components/account-filter";
 import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
 import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { readMerchantAccounts } from "@/lib/merchant-accounts";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
+import type { ListPage } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -16,7 +19,6 @@ type Payment = {
   status: string;
   createdAt: string;
 };
-type PaymentsPage = { data: Payment[]; nextCursor: string | null };
 
 const statuses = [
   "created",
@@ -33,7 +35,12 @@ const statuses = [
 export default async function PaymentsWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: QueryValue; status?: string; after?: string }>;
+  searchParams: Promise<{
+    environment?: QueryValue;
+    status?: string;
+    merchantAccountId?: string;
+    after?: string;
+  }>;
 }) {
   const query = await searchParams;
   const session = await requireSession("/payments", query.environment);
@@ -41,22 +48,25 @@ export default async function PaymentsWorkspace({
   const { environments, environment } = await selectEnvironment(query.environment, login);
   const status = statuses.find((item) => item === query.status);
 
-  let page: PaymentsPage = { data: [], nextCursor: null };
-  let error: string | null = null;
-  if (environment) {
-    const params = new URLSearchParams({ limit: "25" });
-    if (status) params.set("status", status);
-    if (query.after) params.set("after", query.after);
-    const payments = await readList<PaymentsPage>(
-      `/api/admin/v1/environments/${encodeURIComponent(environment.id)}/operations/payments?${params}`,
-      login,
-    );
-    if (payments) page = payments;
-    else error = "Payments are temporarily unavailable.";
-  }
+  const filters = new URLSearchParams();
+  if (status) filters.set("status", status);
+  if (query.merchantAccountId) filters.set("merchantAccountId", query.merchantAccountId);
+  const filtered = filters.size > 0;
 
-  const scope = `environment=${encodeURIComponent(environment?.id ?? "")}`;
-  const filter = status ? `&status=${status}` : "";
+  const [page, accounts] = environment
+    ? await Promise.all([
+        readList<ListPage<Payment>>(
+          `/api/admin/v1/environments/${environment.id}/operations/payments?${new URLSearchParams([
+            ...filters, ["limit", "25"], ...(query.after ? [["after", query.after]] : []),
+          ])}`,
+          login,
+        ),
+        readMerchantAccounts(environment.id, login),
+      ])
+    : [{ data: [], nextCursor: null }, null];
+
+  const scope = `environment=${environment?.id ?? ""}`;
+  const view = `/payments?${scope}${filtered ? `&${filters}` : ""}`;
 
   return (
     <ConsoleShell session={session}>
@@ -74,7 +84,7 @@ export default async function PaymentsWorkspace({
             <div>
               <h2 id="payments-title">Payment intents</h2>
             </div>
-            <form className="environment-picker" method="get" aria-label="Filter payments by status">
+            <form className="environment-picker" method="get" aria-label="Filter payments">
               {environment ? <input type="hidden" name="environment" value={environment.id} /> : null}
               <label htmlFor="status">Status</label>
               <select id="status" name="status" defaultValue={status ?? ""}>
@@ -85,24 +95,37 @@ export default async function PaymentsWorkspace({
                   </option>
                 ))}
               </select>
+              <AccountFilter accounts={accounts} selected={query.merchantAccountId} />
               <button className="button button-secondary" type="submit">Apply filter</button>
             </form>
-            <span className="record-count">{page.data.length} payments on this page</span>
+            {page ? (
+              <span className="record-count">
+                {page.data.length} {page.data.length === 1 ? "payment" : "payments"} on this page
+              </span>
+            ) : null}
           </div>
-          {error ? <div className="callout callout-danger" role="alert">{error}</div> : null}
+          {page === null ? (
+            <div className="callout callout-danger" role="alert">Payments are temporarily unavailable.</div>
+          ) : null}
           {!environment ? (
             <div className="resource-empty" role="status">
               <h3>No active environments</h3>
               <p>Create an organisation environment before opening payments.</p>
             </div>
           ) : null}
-          {environment && !error && page.data.length === 0 ? (
+          {environment && page?.data.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No payments</h3>
-              <p>No payment intents match this scope and status filter.</p>
+              <p>
+                {filtered ? (
+                  <>None match this filter. <Link href={`/payments?${scope}`}>Show all</Link></>
+                ) : (
+                  "This environment has none yet."
+                )}
+              </p>
             </div>
           ) : null}
-          {page.data.length > 0 ? (
+          {page?.data.length ? (
             <div className="table-scroll" tabIndex={0} aria-label="Scrollable payments table">
               <table className="operations-table">
                 <caption>Payment intents, newest first</caption>
@@ -140,16 +163,16 @@ export default async function PaymentsWorkspace({
           ) : null}
           <div className="pagination-actions">
             {query.after ? (
-              <Link className="button button-secondary" href={`/payments?${scope}${filter}`}>
+              <Link className="button button-secondary" href={view}>
                 First page
               </Link>
             ) : (
               <span />
             )}
-            {page.nextCursor ? (
+            {page?.nextCursor ? (
               <Link
                 className="button button-primary"
-                href={`/payments?${scope}${filter}&after=${encodeURIComponent(page.nextCursor)}`}
+                href={`${view}&after=${encodeURIComponent(page.nextCursor)}`}
               >
                 Next page
               </Link>

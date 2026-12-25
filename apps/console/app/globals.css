@@ -474,6 +474,7 @@ code {
 
 .back-link {
   justify-self: start;
+  min-height: 1.5rem;
   padding-block: 0.125rem;
   color: var(--pencil);
   font-size: var(--step--1);
@@ -1231,14 +1232,13 @@ td.severity {
 
 .fee-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
-  justify-items: start;
   margin-top: 1rem;
 }
 
-.fee-form > .field-grid,
-.fee-form > .table-scroll {
-  width: 100%;
+.fee-form > .button {
+  justify-self: start;
 }
 
 .settlement-examples {

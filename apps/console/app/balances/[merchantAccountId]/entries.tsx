@@ -66,12 +66,12 @@ export function BalanceEntries({
           <table className="operations-table">
             <thead>
               <tr>
-                <th scope="col">Journal</th>
-                <th scope="col">Posted</th>
+                <th scope="col">Entry</th>
                 <th scope="col" className="numeric">Pending</th>
                 <th scope="col" className="numeric">Available</th>
                 <th scope="col" className="numeric">Receivable</th>
                 <th scope="col" className="numeric">Payout clearing</th>
+                <th scope="col">Journal</th>
               </tr>
             </thead>
             <tbody>
@@ -79,17 +79,17 @@ export function BalanceEntries({
                 <tr key={entry.id}>
                   <th scope="row">
                     {entry.type.replaceAll("_", " ")}
-                    <div>
-                      <Link href={withEnvironment(`/ledger/${entry.journalId}`, environmentId)}>
-                        <code>{entry.journalId}</code>
-                      </Link>
-                    </div>
+                    <div><Timestamp value={entry.createdAt} /></div>
                   </th>
-                  <td><Timestamp value={entry.createdAt} /></td>
                   <Delta paise={entry.pendingDelta} />
                   <Delta paise={entry.availableDelta} />
                   <Delta paise={entry.receivableDelta} />
                   <Delta paise={entry.payoutClearingDelta} />
+                  <td>
+                    <Link href={withEnvironment(`/ledger/${entry.journalId}`, environmentId)}>
+                      <code>{entry.journalId}</code>
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>

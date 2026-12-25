@@ -28,7 +28,11 @@ export default async function BalancesPage({
   const rows = await Promise.all(
     shown.map(async (account) => ({
       account,
-      balances: environment ? await readBalances(environment.id, account.id, login) : null,
+      // The API has no balance for an account that is not active: it answers "not found".
+      balances:
+        environment && account.status === "ACTIVE"
+          ? await readBalances(environment.id, account.id, login)
+          : null,
     })),
   );
   const pageHref = (page: number) => `/balances?environment=${environment?.id}&page=${page}`;
@@ -73,12 +77,13 @@ export default async function BalancesPage({
                 <thead>
                   <tr>
                     <th scope="col">Merchant account</th>
-                    <th scope="col">Status</th>
                     <th scope="col" className="numeric">Pending</th>
                     <th scope="col" className="numeric">Available</th>
                     <th scope="col" className="numeric">Reserved</th>
                     <th scope="col" className="numeric">Receivable</th>
                     <th scope="col" className="numeric">Payout eligible</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Identifier</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -86,12 +91,8 @@ export default async function BalancesPage({
                     <tr key={account.id}>
                       <th scope="row">
                         <Link href={withEnvironment(`/balances/${account.id}`, environment?.id)}>{account.name}</Link>
-                        <div><code>{account.id}</code></div>
-                      </th>
-                      <td>
-                        <StateBadge state={account.status} />
                         {account.isDefault ? <div>Default</div> : null}
-                      </td>
+                      </th>
                       {balances ? (
                         <>
                           <td className="numeric"><Money paise={balances.pending} /></td>
@@ -101,8 +102,12 @@ export default async function BalancesPage({
                           <td className="numeric"><Money paise={balances.payoutEligible} /></td>
                         </>
                       ) : (
-                        <td colSpan={5}>Its balance is temporarily unavailable.</td>
+                        <td colSpan={5}>
+                          {account.status === "ACTIVE" ? "Its balance is temporarily unavailable." : "Not active."}
+                        </td>
                       )}
+                      <td><StateBadge state={account.status} /></td>
+                      <td><code>{account.id}</code></td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AccountFilter } from "@/components/account-filter";
 import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
 import { ReviewNotice } from "@/components/review-notice";
@@ -102,17 +103,7 @@ export default async function OperationsWorkspace({
                       </select>
                     </>
                   ) : null}
-                  {accounts ? (
-                    <>
-                      <label htmlFor="merchant-account">Merchant account</label>
-                      <select id="merchant-account" name="merchantAccountId" defaultValue={account ?? ""}>
-                        <option value="">All accounts</option>
-                        {accounts.map((item) => (
-                          <option value={item.id} key={item.id}>{item.name}</option>
-                        ))}
-                      </select>
-                    </>
-                  ) : null}
+                  {byAccount ? <AccountFilter accounts={accounts} selected={account} /> : null}
                   <button className="button button-secondary" type="submit">Apply filter</button>
                 </form>
               ) : null}

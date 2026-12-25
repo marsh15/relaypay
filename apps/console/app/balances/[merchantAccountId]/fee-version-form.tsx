@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FeeLimits, FeeRate } from "@/components/evidence/fee-terms";
-import { Timestamp } from "@/components/evidence/shared";
+import { FeeRate } from "@/components/evidence/fee-terms";
+import { Money, Timestamp } from "@/components/evidence/shared";
 import { sendCommand } from "@/lib/console-command";
 import { formatHundredths, formatPercent, parseHundredths, type FeeTerms, type FeeVersion } from "@/lib/fees";
 import { formatUtc } from "@/lib/format-time";
@@ -152,10 +152,11 @@ export function FeeVersionForm({
         onConfirm={() => void add()}
       >
         <p>
-          Captures will pay <FeeRate terms={terms} /> plus {formatPercent(terms.gstBps)} GST on that fee, from{" "}
-          {starts ? <Timestamp value={starts} /> : "now"}.
+          Captures will pay <FeeRate terms={terms} />
+          {terms.minFeePaise === null ? null : <>, at least <Money paise={terms.minFeePaise} /></>}
+          {terms.maxFeePaise === null ? null : <>, at most <Money paise={terms.maxFeePaise} /></>}, plus{" "}
+          {formatPercent(terms.gstBps)} GST on that fee, from {starts ? <Timestamp value={starts} /> : "now"}.
         </p>
-        {terms.minFeePaise === null && terms.maxFeePaise === null ? null : <FeeLimits terms={terms} />}
         <p>A version cannot be edited or removed. Only a later one can replace it.</p>
       </ConfirmDialog>
     </form>
