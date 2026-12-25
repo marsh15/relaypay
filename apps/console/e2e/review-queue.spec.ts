@@ -1,17 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type APIRequestContext } from "@playwright/test";
-import { Merchant, signIn, type Operator } from "./support";
+import { expect, test } from "@playwright/test";
+import { Merchant, provider, signIn, type Operator } from "./support";
 
 let operator: Operator;
-
-/** Tells the provider simulator how to misbehave. */
-async function provider(request: APIRequestContext, control: "chaos" | "faults", data: object) {
-  const response = await request.post(`http://localhost:8001/control/${control}`, {
-    headers: { "X-Provider-Control": process.env.PROVIDER_CONTROL_SECRET ?? "dev-provider-control-secret-change-me" },
-    data: { accountId: "acct_relaypay_demo", ...data },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-}
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(150_000);
@@ -25,10 +16,7 @@ test.afterEach(({ request }) => provider(request, "chaos", { enabled: false }));
 test("administrator clears an operation the provider answered badly", async ({ page }) => {
   const merchant = await Merchant.create(page.request, operator);
   const payment = await merchant.authorised(54_321);
-  // Without its webhook, one unreadable answer leaves the capture for a person to look up.
-  await provider(page.request, "chaos", { webhookDropBps: 10_000 });
-  await provider(page.request, "faults", { stableKey: `capture:${payment}`, faultType: "MALFORMED" });
-  await merchant.capture(payment);
+  await merchant.captureWithoutAnAnswer(payment);
 
   await page.goto(`/operations?environment=${operator.environment}`);
   await page.getByRole("complementary", { name: "Waiting for review" }).getByRole("link").click();

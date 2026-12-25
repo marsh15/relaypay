@@ -24,7 +24,10 @@ export function contradiction({ action, details }: Contradiction): { label: stri
         meaning: "RelayPay had settled this charge or message as never sent.",
       };
     case "INVOICE_PAID_TWICE":
-      return { label: "The invoice was paid twice", meaning: "Two attempts succeeded. Refund one of them." };
+      return {
+        label: "The invoice was paid twice",
+        meaning: "Two attempts succeeded. Refund one of them at the recurring-payment provider; RelayPay cannot.",
+      };
     default:
       return { label: action, meaning: "" };
   }

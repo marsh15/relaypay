@@ -879,6 +879,7 @@ def record_bank_observation(
                     details={
                         "attemptNumber": attempt.attempt_number,
                         "recordedStatus": attempt.status,
+                        "amount": payout.amount,
                     },
                 )
                 logger.error(

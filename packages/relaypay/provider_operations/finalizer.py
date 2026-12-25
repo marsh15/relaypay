@@ -162,7 +162,7 @@ def finalize_verified_attempt(
         if operation.status in {"SUCCEEDED", "FAILED"}:
             contradicted = operation.status != terminal_status
             if contradicted:
-                _report_contradiction(session, operation, payment)
+                _report_contradiction(session, operation, payment, resource.amount)
             return _terminal_result(operation, already=True, contradicted=contradicted)
 
         now = datetime.now(UTC)
@@ -319,7 +319,7 @@ def finalize_verified_attempt(
 
 
 def _report_contradiction(
-    session: Session, operation: ProviderOperation, payment: PaymentIntent
+    session: Session, operation: ProviderOperation, payment: PaymentIntent, amount: int
 ) -> None:
     """Tell the operator that signed evidence disagrees with a finished operation.
 
@@ -338,6 +338,7 @@ def _report_contradiction(
             "kind": operation.kind,
             "recordedStatus": operation.status,
             "paymentIntentId": payment.public_id,
+            "amount": amount,
         },
     )
     logger.error(

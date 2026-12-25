@@ -10,6 +10,7 @@ import { contradiction, evidencePath } from "@/lib/contradictions";
 import { countOf, readContradictions, readReviewQueue } from "@/lib/review-queue";
 import { reviewReason } from "@/lib/review-reasons";
 import { requireSession, selectEnvironment } from "@/lib/server-reads";
+import { ResolveContradiction } from "./resolve-contradiction";
 
 export const metadata: Metadata = { title: "Review queue" };
 
@@ -29,7 +30,7 @@ export default async function ReviewQueuePage({
   const session = await requireSession("/review", query.environment);
   const login = consoleLoginPath("/review", query.environment);
   const { environments, environment } = await selectEnvironment(query.environment, login);
-  const canAdminister = permissionsFor(session.organisationRole).administer;
+  const canOperate = permissionsFor(session.organisationRole).operate;
   const [[operations, payouts], contradictions] = environment
     ? await Promise.all([
         readReviewQueue(environment.id, login, query.after),
@@ -69,8 +70,8 @@ export default async function ReviewQueuePage({
                 <span className="record-count">{countOf(operations, "operation")}</span>
               ) : null}
             </div>
-            {canAdminister ? null : (
-              <p className="supporting-copy">Retrying a status lookup {needsRole.administer}</p>
+            {canOperate ? null : (
+              <p className="supporting-copy">Retrying a status lookup {needsRole.operate}</p>
             )}
             {operations === null ? (
               <div className="callout callout-danger" role="alert">
@@ -119,7 +120,7 @@ export default async function ReviewQueuePage({
                           </div>
                         </dl>
                       </div>
-                      {canAdminister ? (
+                      {canOperate ? (
                         <RetryLookupButton
                           operationId={operation.id}
                           status={operation.status}
@@ -221,7 +222,10 @@ export default async function ReviewQueuePage({
                 <h2 id="review-contradictions-title">Contradicted results</h2>
                 <p className="resource-note">
                   Finished here before the evidence said otherwise. RelayPay changes nothing by itself: settle
-                  each one with the provider or the bank. Entries stay as a record.
+                  each one with the provider or the bank, then record here what was done.{" "}
+                  <Link href={`/operations?environment=${environment.id}&resource=contradictions&status=RESOLVED`}>
+                    See the resolved ones
+                  </Link>
                 </p>
               </div>
               {contradictions ? (
@@ -235,7 +239,7 @@ export default async function ReviewQueuePage({
             ) : null}
             {contradictions?.data.length === 0 ? (
               <div className="resource-empty" role="status">
-                <h3>No result has been contradicted</h3>
+                <h3>No contradicted result is open</h3>
                 <p>An entry appears here when signed evidence disagrees with a finished result.</p>
               </div>
             ) : null}
@@ -264,17 +268,32 @@ export default async function ReviewQueuePage({
                             <dt>Found</dt>
                             <dd><Timestamp value={entry.createdAt} /></dd>
                           </div>
+                          {entry.details.amount ? (
+                            <div>
+                              <dt>Amount</dt>
+                              <dd><Money paise={entry.details.amount} /></dd>
+                            </div>
+                          ) : null}
                         </dl>
+                        {canOperate ? (
+                          <ResolveContradiction
+                            path={`/api/admin/v1/environments/${environment.id}/contradictions/${entry.id}/resolve`}
+                            csrfToken={session.csrfToken}
+                          />
+                        ) : null}
                       </div>
                     </li>
                   );
                 })}
               </ul>
             ) : null}
+            {!canOperate && contradictions?.data.length ? (
+              <p className="supporting-copy">Recording what was done {needsRole.operate}</p>
+            ) : null}
             {contradictions?.nextCursor ? (
               <p className="supporting-copy">
                 These are the newest.{" "}
-                <Link href={`/operations?environment=${environment.id}&resource=contradictions`}>
+                <Link href={`/operations?environment=${environment.id}&resource=contradictions&status=OPEN`}>
                   See every contradicted result
                 </Link>
               </p>

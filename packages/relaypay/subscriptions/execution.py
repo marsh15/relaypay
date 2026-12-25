@@ -158,6 +158,9 @@ def _report_contradiction(
     observation: RecoveryNetworkObservation,
 ) -> None:
     """Tell the operator that a finished action took effect after all; finished rows are frozen."""
+    charged = {}
+    if action.action_type == "PAYMENT_RETRY":
+        charged["amount"] = session.get_one(SubscriptionInvoice, case.invoice_id).amount
     append_system_audit(
         session,
         organisation_id=action.organisation_id,
@@ -171,6 +174,7 @@ def _report_contradiction(
             "recordedStatus": action.status,
             "recordedCode": action.response_code,
             "answeredCode": observation.code,
+            **charged,
         },
     )
     logger.error("recovery network contradicts finished action %s", action.public_id)

@@ -10,7 +10,7 @@ export function AccountFilter({
 }) {
   const listed = accounts?.some((account) => account.id === selected) ?? false;
   return (
-    <>
+    <span className="filter-field">
       <label htmlFor="merchant-account">Merchant account</label>
       <select id="merchant-account" name="merchantAccountId" defaultValue={selected ?? ""}>
         <option value="">All accounts</option>
@@ -19,6 +19,6 @@ export function AccountFilter({
           <option value={account.id} key={account.id}>{account.name}</option>
         ))}
       </select>
-    </>
+    </span>
   );
 }

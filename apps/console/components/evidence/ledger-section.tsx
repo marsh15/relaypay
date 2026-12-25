@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { withEnvironment } from "@/lib/console-redirect";
 import type { Evidence } from "@/lib/evidence-types";
 import { CheckMark, EvidenceSection, Money, Timestamp } from "./shared";
 
@@ -26,7 +28,10 @@ export function LedgerSection({ evidence }: { evidence: Evidence }) {
           </div>
           <div className="table-scroll" tabIndex={0} aria-label="Scrollable ledger postings table">
             <table>
-              <caption>Immutable postings for {evidence.ledger.journals.length} journal</caption>
+              <caption>
+                Immutable postings of {evidence.ledger.journals.length}{" "}
+                {evidence.ledger.journals.length === 1 ? "journal" : "journals"}
+              </caption>
               <thead>
                 <tr>
                   <th scope="col">Journal</th>
@@ -41,7 +46,9 @@ export function LedgerSection({ evidence }: { evidence: Evidence }) {
                 {evidence.ledger.postings.map((posting, index) => (
                   <tr key={`${posting.journalId}-${posting.accountCode}-${index}`}>
                     <td>
-                      <code>{posting.journalId}</code>
+                      <Link href={withEnvironment(`/ledger/${posting.journalId}`, evidence.paymentIntent.environmentId)}>
+                        <code>{posting.journalId}</code>
+                      </Link>
                       <div><Timestamp value={postedAt.get(posting.journalId) ?? ""} /></div>
                     </td>
                     <td>{posting.accountCode.replaceAll("_", " ")}</td>

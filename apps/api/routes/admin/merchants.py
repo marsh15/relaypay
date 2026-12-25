@@ -15,7 +15,6 @@ from relaypay.identity.service import (
     append_audit,
     require_organisation_admin,
 )
-from relaypay.ledger.models import Journal
 from relaypay.merchant_balances.service import (
     create_admin_merchant_account,
     list_admin_merchant_accounts,
@@ -23,6 +22,7 @@ from relaypay.merchant_balances.service import (
     read_admin_balances,
     run_settlement,
 )
+from relaypay.operations.service import journal_subjects
 from relaypay.payouts.service import (
     create_beneficiary,
     create_payout,
@@ -30,7 +30,6 @@ from relaypay.payouts.service import (
     list_beneficiaries,
     list_payouts,
 )
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apps.api.routes.admin.common import AdminDeps, IdempotencyKey, resolve_merchant_account
@@ -170,19 +169,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 environment_public_id=environment_id,
                 merchant_public_id=merchant_account_id,
             )
-            journal_ids = dict(
-                session.execute(
-                    select(Journal.id, Journal.public_id).where(
-                        Journal.id.in_([item.journal_id for item in items])
-                    )
-                )
-                .tuples()
-                .all()
-            )
+            journals = journal_subjects(session, [item.journal_id for item in items])
             return [
                 {
                     "id": item.public_id,
-                    "journalId": journal_ids[item.journal_id],
+                    **journals[item.journal_id],
                     "type": item.transaction_type,
                     "pendingDelta": item.pending_delta,
                     "availableDelta": item.available_delta,

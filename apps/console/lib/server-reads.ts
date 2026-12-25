@@ -1,7 +1,7 @@
 import "server-only";
 
 import { notFound, redirect } from "next/navigation";
-import { consoleLoginPath, isEnvironmentId, type QueryValue } from "@/lib/console-redirect";
+import { consoleLoginPath, isEnvironmentId, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { backendFetch, getSession } from "@/lib/server-api";
 import type { Environment, Session } from "@/lib/types";
 
@@ -9,6 +9,24 @@ export async function requireSession(path: string, environment?: QueryValue): Pr
   const session = await getSession();
   if (!session) redirect(consoleLoginPath(path, environment));
   return session;
+}
+
+/**
+ * The environment that holds a record. A link without one, typed from an id, is completed: each of the
+ * organisation's environments is asked in turn, and the page opens under the one that has it.
+ */
+export async function locateEnvironment(
+  requested: QueryValue,
+  path: string,
+  apiPath: (environmentId: string) => string,
+): Promise<string> {
+  if (requested) return requireEnvironmentId(requested);
+  const login = consoleLoginPath(path);
+  for (const { id } of await readRecord<Environment[]>("/api/admin/v1/environments", login)) {
+    const response = await backendFetch(apiPath(id));
+    if (response.ok) redirect(withEnvironment(path, id));
+  }
+  notFound();
 }
 
 /** The environment a detail page needs. Checked before it is placed in a backend path. */

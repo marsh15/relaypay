@@ -63,7 +63,7 @@ export function MismatchActions({
       >
         Record current evidence
       </button>
-      {permitted ? null : <p className="supporting-copy">Working on this mismatch {needsRole.administer}</p>}
+      {permitted ? null : <p className="supporting-copy">Working on this mismatch {needsRole.operate}</p>}
       {message ? <p role="status" aria-live="polite">{message}</p> : null}
     </div>
   );

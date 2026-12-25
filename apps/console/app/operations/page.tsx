@@ -6,6 +6,7 @@ import { EnvironmentPicker } from "@/components/environment-picker";
 import { ReviewNotice } from "@/components/review-notice";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { accountName, readMerchantAccounts } from "@/lib/merchant-accounts";
+import { permissionsFor } from "@/lib/permissions";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 import type { ListPage } from "@/lib/types";
 import { resources, type ResourceKey } from "./resources";
@@ -32,7 +33,7 @@ export default async function OperationsWorkspace({
   // "usage" was a second name for the same request log; keep its old links working.
   const requested = query.resource === "usage" ? "operational-metrics" : query.resource;
   const key = keys.find((item) => item === requested) ?? keys[0];
-  const { label, Records, statuses = [], byAccount = false } = resources[key];
+  const { label, Records, statuses = [], byAccount = false, note } = resources[key];
   const status = statuses.find((item) => item === query.status);
   const account = byAccount ? query.merchantAccountId : undefined;
 
@@ -87,6 +88,7 @@ export default async function OperationsWorkspace({
               <div>
                 <h2 id="resource-title">{label}</h2>
                 <p className="resource-note">Newest first</p>
+                {note ? <p className="supporting-copy">{note}</p> : null}
               </div>
               {statuses.length || byAccount ? (
                 <form className="environment-picker" method="get" aria-label={`Filter ${label.toLowerCase()}`}>
@@ -138,6 +140,8 @@ export default async function OperationsWorkspace({
               <Records
                 rows={page.data}
                 scope={{
+                  environmentId: environment.id,
+                  csrfToken: permissionsFor(session.organisationRole).administer ? session.csrfToken : null,
                   href: (path) => withEnvironment(path, environment.id),
                   accountName: (id) => accountName(accounts, id),
                 }}

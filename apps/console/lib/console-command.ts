@@ -5,6 +5,9 @@ export type CommandResult<T> = { ok: true; value: T } | { ok: false; message: st
 // A lost response does not mean the command was lost, so never call this a failure.
 const unknownOutcome = "RelayPay did not confirm this request, and it may have been recorded.";
 
+const signedOut =
+  "Your session has ended, so nothing was sent. Sign in again in another tab, then repeat this here: what you typed is kept.";
+
 /** Keys of commands whose answer was lost, so that sending the same one again reuses its key. */
 const unanswered = new Map<string, string>();
 
@@ -41,6 +44,7 @@ export async function sendCommand<T>(
     const answer: unknown = await response.json();
     if (response.status < 500) unanswered.delete(command);
     if (response.ok) return { ok: true, value: answer as T };
+    if (response.status === 401) return { ok: false, message: signedOut };
     const message = (answer as ApiError).error?.message;
     return message ? { ok: false, message } : unknown;
   } catch {

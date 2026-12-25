@@ -4,8 +4,8 @@ export type ReviewReason = { label: string; meaning: string };
 const reasons = new Map<string, ReviewReason>([
   // Provider operations
   ["PROVIDER_INDETERMINATE", {
-    label: "No verified answer",
-    meaning: "Five lookups brought no answer RelayPay could verify. It keeps asking, at most 15 minutes apart, and settles the operation on the first final answer.",
+    label: "No final answer",
+    meaning: "Five lookups brought no final answer. RelayPay keeps asking, at most 15 minutes apart, and settles the operation on the first one.",
   }],
   ["PENDING_DEADLINE_EXCEEDED", {
     label: "Customer did not answer",

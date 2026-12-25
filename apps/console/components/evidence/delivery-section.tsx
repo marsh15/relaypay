@@ -60,7 +60,8 @@ export function DeliverySection({
             <article key={delivery.id}>
               <header>
                 <div>
-                  <h3>{delivery.id}</h3>
+                  <h3>{delivery.eventType ?? "Unknown event"}</h3>
+                  <p><code>{delivery.id}</code></p>
                   <p>
                     {delivery.attemptCount} {delivery.attemptCount === 1 ? "delivery attempt" : "delivery attempts"}
                     {delivery.deliveredAt ? <>, acknowledged <Timestamp value={delivery.deliveredAt} /></> : null}
@@ -69,12 +70,15 @@ export function DeliverySection({
                 <StateBadge state={delivery.status} />
               </header>
               {attempts.length ? (
-                <ol className="attempt-list" aria-label={`Delivery attempts for ${delivery.id}`}>
+                <ol className="attempt-list" aria-label={`Attempts to deliver ${delivery.eventType} (${delivery.id})`}>
                   {attempts.map((attempt) => (
                     <li key={`${delivery.id}-${attempt.sequence}`}>
                       <span>Attempt {attempt.sequence}</span>
                       <AttemptTime from={attempt.startedAt} to={attempt.completedAt} />
-                      <strong>{attempt.result}</strong>
+                      <strong>
+                        {attempt.safeErrorCode ?? attempt.result}
+                        {attempt.httpStatus ? `, HTTP ${attempt.httpStatus}` : null}
+                      </strong>
                       <code>{attempt.eventSha256}</code>
                     </li>
                   ))}
@@ -85,6 +89,7 @@ export function DeliverySection({
               {canAdminister ? (
                 <ReplayDeliveryButton
                   deliveryId={delivery.id}
+                  eventType={delivery.eventType}
                   status={delivery.status}
                   csrfToken={csrfToken}
                 />

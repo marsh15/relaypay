@@ -41,7 +41,7 @@ test("the selected environment follows the operator through the console", async 
   }
   await expect(page.getByLabel("Environment")).toHaveValue(live);
 
-  await page.getByLabel("Open record by ID").getByRole("textbox").fill(`pay_${"0".repeat(32)}`);
+  await page.getByLabel("Find a record", { exact: true }).getByRole("textbox").fill(`pay_${"0".repeat(32)}`);
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(`/payments/pay_${"0".repeat(32)}?environment=${live}`);
   await expect(page.getByRole("heading", { name: "Resource not found" })).toBeVisible();
@@ -116,7 +116,7 @@ test("one replay confirmation sends one request and shows the refusal", async ({
       json: { error: { code: "DELIVERY_NOT_TERMINAL", message: "Only a terminal webhook delivery can be replayed" } },
     });
   });
-  await page.getByRole("button", { name: "Replay delivery" }).first().click();
+  await page.getByRole("button", { name: /^Replay / }).first().click();
   await page.getByRole("button", { name: "Confirm replay" }).dblclick();
   await expect(page.getByRole("button", { name: "Scheduling…" })).toBeDisabled();
   release();
@@ -135,7 +135,7 @@ test("a member of several organisations can name the one to sign in to", async (
     });
   });
   await page.goto("/login");
-  await page.getByLabel("Administrator email").fill(credentials.email);
+  await page.getByLabel("Email").fill(credentials.email);
   await page.getByLabel("Password").fill(credentials.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByLabel("Organisation ID").fill(organisationId);

@@ -3,20 +3,37 @@ import type { ReactNode } from "react";
 import { FeeLimits, FeeRate } from "@/components/evidence/fee-terms";
 import { SafeJson } from "@/components/evidence/safe-json";
 import { Digest, Money, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { SubjectLink, type Subject } from "@/components/subject-link";
 import { fieldLabel } from "@/lib/field-label";
 import { formatPercent, type FeeTerms } from "@/lib/fees";
 import { reviewReason } from "@/lib/review-reasons";
 import { contradiction, evidencePath } from "@/lib/contradictions";
 import type { Contradiction, Payout, ProviderOperation } from "@/lib/types";
+import { RetryPayout, RevokeKey } from "./row-actions";
 
 /** What a cell needs besides its own row. */
 export type Scope = {
+  environmentId: string;
   href: (path: string) => string;
   accountName: (id: string | null) => string;
+  /** Null for a role that may not move money or change keys. */
+  csrfToken: string | null;
 };
 type Column<Row> = [label: string, cell: (row: Row, scope: Scope) => ReactNode, align?: "numeric" | "count"];
-type Filters = { statuses?: readonly string[]; byAccount?: boolean };
+type Filters = {
+  statuses?: readonly string[];
+  byAccount?: boolean;
+  /** What a person can do about these records that this page does not offer. */
+  note?: ReactNode;
+};
 type Recorded = { id: string; createdAt: string };
+type Delivery = Recorded & Subject & {
+  eventType: string;
+  status: string;
+  lastErrorCode: string | null;
+  attemptCount: number;
+  replayStatus: string | null;
+};
 
 /** The columns an operator needs from one resource, and the filters its API route accepts. */
 function resource<Row extends Recorded>(label: string, columns: Column<Row>[], filters: Filters = {}) {
@@ -126,42 +143,72 @@ export const resources = {
   ),
   beneficiaries: resource<
     Recorded & { displayName: string; reference: string; bankAccountReference: string; status: string }
-  >("Beneficiaries", [
-    ["Beneficiary", (row) => <Named id={row.id}>{row.displayName}</Named>],
-    ["Reference", (row) => <code>{row.reference}</code>],
-    ["Bank account", (row) => row.bankAccountReference],
-    ["Status", (row) => <StateBadge state={row.status} />],
-    ["Created", (row) => <Timestamp value={row.createdAt} />],
-  ]),
+  >(
+    "Beneficiaries",
+    [
+      ["Beneficiary", (row) => <Named id={row.id}>{row.displayName}</Named>],
+      ["Reference", (row) => <code>{row.reference}</code>],
+      ["Bank account", (row) => row.bankAccountReference],
+      ["Status", (row) => <StateBadge state={row.status} />],
+      ["Created", (row) => <Timestamp value={row.createdAt} />],
+    ],
+    { note: <>An administrator adds one through the API: <code>POST /beneficiaries</code>.</> },
+  ),
   payouts: resource<Payout>(
     "Payouts",
     [
       ["Payout", (row) => <Named id={row.id}>To {row.beneficiaryName}</Named>],
-      ["Merchant account", (row, scope) => <AccountLink id={row.merchantAccountId} scope={scope} />],
-      ["Status", (row) => (
-        <StatusCell status={row.status} reason={row.reviewReason} failure={row.failureCode} />
+      ["Status", (row, scope) => (
+        <>
+          <StatusCell status={row.status} reason={row.reviewReason} failure={row.failureCode} />
+          {scope.csrfToken ? (
+            <RetryPayout
+              path={`/api/admin/v1/environments/${scope.environmentId}/payouts/${row.id}/attempts`}
+              csrfToken={scope.csrfToken}
+              amount={row.amount}
+              beneficiary={row.beneficiaryName}
+              status={row.status}
+            />
+          ) : null}
+        </>
       )],
+      ["Amount", (row) => <Money paise={row.amount} />, "numeric"],
+      ["Merchant account", (row, scope) => <AccountLink id={row.merchantAccountId} scope={scope} />],
       ["Attempt", (row) => row.attemptNumber, "count"],
       ["Created", (row) => <Timestamp value={row.createdAt} />],
-      ["Amount", (row) => <Money paise={row.amount} />, "numeric"],
     ],
-    { statuses: settling, byAccount: true },
+    {
+      statuses: settling,
+      byAccount: true,
+      note: (
+        <>
+          An administrator pays out an account&apos;s eligible balance through the API: <code>POST /payouts</code>. A
+          failed payout can be retried here.
+        </>
+      ),
+    },
   ),
   "provider-operations": resource<ProviderOperation>(
     "Provider operations",
     [
       ["Operation", (row) => <Named id={row.id}>{row.kind}</Named>],
+      ["Status", (row) => <StatusCell status={row.status} reason={row.reviewReason} />],
+      ["Amount", (row) => <Money paise={row.amount} />, "numeric"],
       ["Payment", (row, scope) => (
         <Link href={scope.href(`/payments/${row.paymentIntentId}`)}><code>{row.paymentIntentId}</code></Link>
       )],
-      ["Status", (row) => <StatusCell status={row.status} reason={row.reviewReason} />],
       ["Attempts", (row) => row.attemptCount, "count"],
       ["Sent", (row) => <Time value={row.lastSentAt} />],
-      ["Amount", (row) => <Money paise={row.amount} />, "numeric"],
     ],
     { statuses: settling },
   ),
   contradictions: resource<Contradiction>("Contradicted results", [
+    ["Status", (row) => (
+      <>
+        <StateBadge state={row.status} />
+        {row.resolvedAt ? <div>{row.resolvedBy}, <Timestamp value={row.resolvedAt} /></div> : null}
+      </>
+    )],
     ["What later evidence says", (row) => contradiction(row).label],
     ["Record", (row, scope) => {
       const path = evidencePath(row);
@@ -170,7 +217,8 @@ export const resources = {
     }],
     ["Recorded as", (row) => (row.details.recordedStatus ? <StateBadge state={row.details.recordedStatus} /> : "—")],
     ["Found", (row) => <Timestamp value={row.createdAt} />],
-  ]),
+    ["What was done", (row) => row.resolutionNote ?? "—"],
+  ], { statuses: ["OPEN", "RESOLVED"] }),
   connectors: resource<
     Recorded & { reference: string; kind: string; status: string; circuitState: string; consecutiveFailures: number }
   >("Connectors", [
@@ -180,7 +228,7 @@ export const resources = {
     ["Circuit", (row) => row.circuitState.replaceAll("_", " ")],
     ["Failures in a row", (row) => row.consecutiveFailures, "count"],
     ["Created", (row) => <Timestamp value={row.createdAt} />],
-  ]),
+  ], { note: <>An administrator adds and activates one through the API: <code>POST /connector-versions</code>.</> }),
   "inbound-webhooks": resource<
     Recorded & { providerEventId: string; status: string; attemptCount: number; payloadSha256: string }
   >("Inbound webhooks", [
@@ -190,11 +238,10 @@ export const resources = {
     ["Payload digest", (row) => <Digest value={row.payloadSha256} />],
     ["Received", (row) => <Timestamp value={row.createdAt} />],
   ]),
-  "outbound-webhooks": resource<
-    Recorded & { status: string; attemptCount: number; nextAttemptAt: string | null; deliveredAt: string | null }
-  >("Outbound webhooks", [
-    ["Delivery", (row) => <code>{row.id}</code>],
-    ["Status", (row) => <StateBadge state={row.status} />],
+  "outbound-webhooks": resource<Delivery & { nextAttemptAt: string | null; deliveredAt: string | null }>("Outbound webhooks", [
+    ["Event", (row) => <Named id={row.id}>{row.eventType}</Named>],
+    ["For", (row, scope) => <SubjectLink subject={row} environmentId={scope.environmentId} />],
+    ["Status", (row) => <StatusCell status={row.status} failure={row.lastErrorCode} />],
     ["Attempts", (row) => row.attemptCount, "count"],
     ["Created", (row) => <Timestamp value={row.createdAt} />],
     ["Delivered", (row) => <Time value={row.deliveredAt} />],
@@ -203,15 +250,17 @@ export const resources = {
       <Time value={["DELIVERED", "DEAD_LETTER"].includes(row.status) ? null : row.nextAttemptAt} />
     )],
   ]),
-  "dead-letters": resource<Recorded & { kind: string; attemptCount: number; deadLetteredAt: string | null }>(
+  "dead-letters": resource<Delivery & { deadLetteredAt: string | null }>(
     "Dead letters",
     [
-      ["Delivery", (row) => <code>{row.id}</code>],
-      ["Kind", (row) => row.kind.replaceAll("_", " ")],
+      ["Event", (row) => <Named id={row.id}>{row.eventType}</Named>],
+      ["For", (row, scope) => <SubjectLink subject={row} environmentId={scope.environmentId} />],
+      ["Why", (row) => <code>{row.lastErrorCode ?? "—"}</code>],
+      ["Replay", (row) => (row.replayStatus ? <StateBadge state={row.replayStatus} /> : "Not replayed")],
       ["Attempts", (row) => row.attemptCount, "count"],
-      ["Created", (row) => <Timestamp value={row.createdAt} />],
       ["Given up", (row) => <Time value={row.deadLetteredAt} />],
     ],
+    { note: "The merchant never received these. Fix what refused them, then replay each one on its payment's page." },
   ),
   reconciliation: resource<
     Recorded & { type: string; status: string; acknowledgementNote: string | null; resolutionNote: string | null }
@@ -236,10 +285,18 @@ export const resources = {
     }
   >("API keys", [
     ["Key", (row) => <Named id={row.id}>{row.name}</Named>],
-    ["Status", (row) => (
+    ["Status", (row, scope) => (
       <>
         <StateBadge state={row.status} />
         {row.revokedAt ? <div><Timestamp value={row.revokedAt} /></div> : null}
+        {scope.csrfToken ? (
+          <RevokeKey
+            path={`/api/admin/v1/environments/${scope.environmentId}/api-keys/${row.id}/revoke`}
+            csrfToken={scope.csrfToken}
+            name={row.name}
+            status={row.status}
+          />
+        ) : null}
       </>
     )],
     ["Versions by prefix", (row) => (
@@ -260,11 +317,19 @@ export const resources = {
     )],
     ["Rate limit", (row) =>
       row.rateLimitRps === null ? "Default" : `${row.rateLimitRps} a second, burst ${row.rateLimitBurst ?? "default"}`],
-  ]),
+  ], {
+    note: (
+      <>
+        For a leaked key, find its prefix below and revoke it. An administrator creates and rotates keys through the API:{" "}
+        <code>POST /api-keys</code>, <code>POST /api-keys/{"{id}"}/rotate</code>.
+      </>
+    ),
+  }),
   "audit-logs": resource<
     Recorded & {
       scope: "ORGANISATION" | "ENVIRONMENT";
       actorType: string;
+      actorName: string | null;
       action: string;
       targetType: string;
       targetId: string;
@@ -274,19 +339,24 @@ export const resources = {
     ["Action", (row) => (
       <>
         {row.action.replaceAll("_", " ")}
-        <div>
-          {row.scope === "ORGANISATION" ? "Whole organisation" : "This environment"}, by{" "}
-          {row.actorType.replaceAll("_", " ").toLowerCase()}
-        </div>
+        {row.scope === "ORGANISATION" ? <div>Whole organisation</div> : null}
       </>
     )],
+    ["By", (row) => row.actorName ?? row.actorType.replaceAll("_", " ").toLowerCase()],
     ["Recorded", (row) => <Timestamp value={row.createdAt} />],
     ["Target", (row) => <Named id={row.targetId}>{row.targetType.replaceAll("_", " ")}</Named>],
     ["Details", (row) => (
       <ul className="cell-list cell-details">
         {Object.entries(row.details).map(([field, value]) => (
           <li key={field}>
-            {fieldLabel(field)}: {typeof value === "object" ? JSON.stringify(value) : String(value)}
+            {fieldLabel(field)}:{" "}
+            {typeof value === "number" && /amount$/i.test(field) ? (
+              <Money paise={value} />
+            ) : typeof value === "object" ? (
+              JSON.stringify(value)
+            ) : (
+              String(value)
+            )}
           </li>
         ))}
       </ul>
