@@ -5,9 +5,12 @@ from datetime import UTC, datetime
 from relaypay.config import Settings, get_settings
 from relaypay.contracts import EmptyCommand, PaymentIntentCreate
 from relaypay.database import build_engine, build_session_factory
+from relaypay.demo_scenarios.service import (
+    deliver_operation_event,
+    ensure_operation_succeeded,
+)
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
-from relaypay.event_delivery.delivery import DeliveryResponse, claim_delivery, deliver_claim
-from relaypay.event_delivery.materializer import materialize_deliveries
+from relaypay.event_delivery.delivery import DeliveryResponse
 from relaypay.event_delivery.models import (
     EventRecipient,
     MerchantEvent,
@@ -230,6 +233,7 @@ def run(settings: Settings) -> dict[str, object]:
             )
             assert operation is not None
             stable_key = operation.stable_provider_key
+            environment_id = operation.environment_id
         configure_fault(
             provider,
             account_public_id=settings.PROVIDER_ACCOUNT_ID,
@@ -253,12 +257,20 @@ def run(settings: Settings) -> dict[str, object]:
             transport=transport,
             organisation_id=organisation_id,
         )
-        materialize_deliveries(relay, organisation_id=organisation_id)
-        claim = claim_delivery(relay, organisation_id=organisation_id)
-        assert claim is not None
-        deliver_claim(
+        # A running poller may have taken the lookup from the batch above.
+        ensure_operation_succeeded(
             relay,
-            claim,
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            operation_public_id=capture_ids[0],
+            provider_account_id=settings.PROVIDER_ACCOUNT_ID,
+            provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
+            transport=transport,
+        )
+        deliver_operation_event(
+            relay,
+            organisation_id=organisation_id,
+            operation_public_id=capture_ids[0],
             encryption_key=settings.WEBHOOK_SECRET_ENCRYPTION_KEY.get_secret_value(),
             transport=LocalReceiverTransport(
                 receiver,

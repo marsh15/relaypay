@@ -48,7 +48,7 @@ test("administrator settles what is pending", async ({ page }) => {
   await expect(amountOf(page, "Pending")).toHaveText("₹0.00");
 
   const settled = page.getByLabel("Scrollable balance entries table").getByRole("row", { name: /SETTLEMENT/ }).first();
-  await settled.getByRole("link").click();
+  await settled.getByRole("link", { name: /^jrn_/ }).click();
   await expect(page).toHaveURL(/\/ledger\/jrn_/);
 });
 

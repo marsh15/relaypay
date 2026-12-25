@@ -1,5 +1,6 @@
 import hashlib
 import json
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
@@ -13,6 +14,7 @@ from relaypay.database import build_engine, build_session_factory
 from relaypay.demo_scenarios import service as scenarios
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse
+from relaypay.event_delivery.materializer import materialize_deliveries, materialize_delivery_batch
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
 from relaypay.identity.models import Organisation, OrganisationMembership, User
 from relaypay.identity.security import hash_password
@@ -382,3 +384,35 @@ def test_lost_response_scenario_requires_both_terminal_replays_to_match(
     assert response.status_code == 201, response.text
     assert len(set(terminal_keys)) == 2
     assert response.json()["status"] == "NEEDS_INSPECTION"
+
+
+@pytest.mark.parametrize("scenario_client", [(False, False)], indirect=True)
+def test_the_scenario_waits_for_a_delivery_the_poller_is_creating(
+    scenario_client: tuple[TestClient, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The poller creates deliveries too. While its transaction is open the scenario's own attempt
+    skips the locked event and sees no delivery, which must not read as a failed proof."""
+    client, email, password = scenario_client
+    login = client.post("/api/session/login", json={"email": email, "password": password})
+    commits: list[threading.Timer] = []
+
+    def poller_gets_there_first(factory: sessionmaker[Session], **kwargs: Any) -> int:
+        if not commits:
+            poller = factory()
+            transaction = poller.begin()
+            assert materialize_delivery_batch(poller, **kwargs) == 1
+            commits.append(threading.Timer(1.0, transaction.commit))
+            commits[0].start()
+        return materialize_deliveries(factory, **kwargs)
+
+    monkeypatch.setattr(scenarios, "materialize_deliveries", poller_gets_there_first)
+    response = client.post(
+        "/api/demo/scenarios",
+        headers={"X-CSRF-Token": login.json()["csrfToken"]},
+        json={"scenarioType": "LOST_CAPTURE_RESPONSE"},
+    )
+    commits[0].join()
+
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "SUCCEEDED"
+    assert response.json()["assertions"]["deliveries"] == 1
