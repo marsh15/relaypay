@@ -95,6 +95,10 @@
   the later ones move so that the policy's gaps count from the late send, and one that would fall
   after the recovery window is cancelled as `POLICY_EXPIRED`. A long stop therefore means fewer
   attempts, never a burst.
+- An opt-out ends one recovery case, not contact with the customer. If a later invoice is declined, a
+  new case writes to the customer on the channels the subscription was recorded with. That consent
+  cannot be changed: a subscription sent again with other channels answers `409`
+  `SUBSCRIPTION_SOURCE_CONFLICT`.
 
 ## Events and messaging
 
