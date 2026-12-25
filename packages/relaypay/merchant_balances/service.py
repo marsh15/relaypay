@@ -302,7 +302,12 @@ def list_admin_merchant_accounts(
                 MerchantAccount.organisation_id == principal.organisation_id,
                 MerchantAccount.environment_id == environment.id,
             )
-            .order_by(MerchantAccount.is_default.desc(), MerchantAccount.created_at)
+            # The default account, then newest first, so the cap drops the oldest others.
+            .order_by(
+                MerchantAccount.is_default.desc(),
+                MerchantAccount.created_at.desc(),
+                MerchantAccount.id.desc(),
+            )
             .limit(limit)
         )
     )

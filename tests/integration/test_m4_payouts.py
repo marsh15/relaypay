@@ -10,8 +10,12 @@ from pydantic import BaseModel
 from relaypay.contracts import EmptyCommand
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
-from relaypay.idempotency import Fingerprint, build_fingerprint
-from relaypay.merchant_balances.service import derive_balances
+from relaypay.idempotency import Fingerprint, build_fingerprint, digest_secret
+from relaypay.merchant_balances.service import (
+    create_merchant_account,
+    derive_balances,
+    list_admin_merchant_accounts,
+)
 from relaypay.mock_bank.models import BankAccount, BankEffect
 from relaypay.mock_bank.service import (
     apply_transfer,
@@ -33,6 +37,8 @@ from relaypay.payouts.service import (
     create_payout,
     create_retry,
     dispatch_payout_attempt,
+    list_beneficiaries,
+    list_payouts,
 )
 from relaypay.provider_operations.service_types import ProviderObservation
 from sqlalchemy import func, select, update
@@ -47,8 +53,10 @@ from tests.integration.test_m3_merchant_balances import (
 from tests.support import world as proof_world
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
+from tests.support.overlap import overlapping
 from tests.support.world import (
     build_world,
+    fund_available,
     make_beneficiary,
     paid_payment,
     refund,
@@ -561,3 +569,87 @@ def test_one_retry_key_on_two_failed_payouts_and_a_duplicate_beneficiary_conflic
         assert outcomes == ["CREATED", "IDEMPOTENCY_KEY_REUSED"]
     finally:
         engine.dispose()
+
+
+def test_a_duplicate_payout_request_that_waited_for_the_first_is_replayed() -> None:
+    """Both spend the whole balance under one key; the second used to be told it was too little."""
+    require_postgres()
+    application_name = "m4-duplicate-payout"
+    with relaypay_factory(application_name) as factory:
+        world = build_world(factory, label=application_name)
+        fund_available(factory, world, FakeProvider(), 100_000)
+        beneficiary = make_beneficiary(factory, world)
+        key = f"payout-{uuid.uuid4().hex}"
+        first: list[payout_service.CommandResult] = []
+
+        def reserve(session: Session) -> None:
+            # The first request, held open between its reservation and its commit.
+            first.append(
+                payout_service._create_payout_transaction(
+                    session,
+                    principal=world.admin_principal,
+                    environment_public_id=world.environment_public_id,
+                    merchant_public_id=world.merchant_public_id,
+                    beneficiary_public_id=beneficiary,
+                    amount=100_000,
+                    key_digest=digest_secret(key, world.key_pepper),
+                    fingerprint=_fingerprint(
+                        world.environment_public_id,
+                        PayoutBody(
+                            merchant_account_id=world.merchant_public_id,
+                            beneficiary_id=beneficiary,
+                            amount=100_000,
+                        ),
+                    ),
+                )
+            )
+
+        second = overlapping(
+            factory,
+            application_name,
+            reserve,
+            lambda: request_payout(factory, world, beneficiary, 100_000, key=key),
+        )
+
+    assert second.replayed
+    assert (second.status_code, second.body) == (first[0].status_code, first[0].body)
+
+
+def test_capped_payout_lists_keep_the_newest_records() -> None:
+    """Oldest first, a full list never showed another new payout, beneficiary or account."""
+    require_postgres()
+    with relaypay_factory("m4-newest-first") as factory:
+        world = build_world(factory, label="m4-newest-first")
+        fund_available(factory, world, FakeProvider(), 100_000)
+        beneficiaries = [make_beneficiary(factory, world) for _ in range(3)]
+        payouts = [
+            json.loads(request_payout(factory, world, beneficiaries[0], 1_000).body)["id"]
+            for _ in range(3)
+        ]
+        accounts = []
+        for number in range(3):
+            with factory() as session, session.begin():
+                account = create_merchant_account(
+                    session,
+                    organisation_id=world.organisation_id,
+                    environment_id=world.environment_id,
+                    reference=f"account-{number}",
+                    name=f"Synthetic account {number}",
+                    is_default=False,
+                )
+                accounts.append(account.public_id)
+        scope: dict[str, Any] = {
+            "principal": world.admin_principal,
+            "environment_public_id": world.environment_public_id,
+            "limit": 2,
+        }
+        with factory() as session, session.begin():
+            assert [item.public_id for item in list_payouts(session, **scope)] == payouts[:0:-1]
+            assert [
+                item.public_id for item in list_beneficiaries(session, **scope)
+            ] == beneficiaries[:0:-1]
+            # The default account stays first: callers without a choice of account use it.
+            assert [item.public_id for item in list_admin_merchant_accounts(session, **scope)] == [
+                world.merchant_public_id,
+                accounts[-1],
+            ]
