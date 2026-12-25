@@ -6,6 +6,9 @@ export type FeeTerms = {
   maxFeePaise: number | null;
 };
 
+/** One appended version of an account's fee terms. The API decides its status. */
+export type FeeVersion = FeeTerms & { id: string; version: number; status: string; effectiveFrom: string };
+
 const wholeRate = 10_000;
 
 /** The nearest whole number, exact halves upward, computed in integers only. */
@@ -27,6 +30,12 @@ export function captureFee(amount: number, terms: FeeTerms): { fee: number; gst:
 export function parseHundredths(text: string): number | null {
   const match = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(text.replaceAll(",", "").trim());
   return match ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0")) : null;
+}
+
+/** The text parseHundredths reads back as the same number. */
+export function formatHundredths(value: number): string {
+  const fraction = value % 100;
+  return `${(value - fraction) / 100}.${String(fraction).padStart(2, "0")}`;
 }
 
 export function formatPercent(bps: number): string {

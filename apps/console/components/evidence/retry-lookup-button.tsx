@@ -1,9 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ConfirmedAction } from "@/components/confirmed-action";
 import { sendCommand } from "@/lib/console-command";
 import { reviewReason } from "@/lib/review-reasons";
 
@@ -30,51 +28,27 @@ export function RetryLookupButton({
   refresh?: boolean;
 }) {
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const openerRef = useRef<HTMLButtonElement>(null);
-  const messageRef = useRef<HTMLParagraphElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [settled, setSettled] = useState(false);
-  const [message, setMessage] = useState("");
-  const reviewable = status === "REQUIRES_REVIEW" && !settled;
-  // A lookup that settles the operation removes the button; keep its confirmation on screen.
-  if (!reviewable && !message) return null;
 
   async function retry() {
-    setBusy(true);
-    setMessage("");
     const result = await sendCommand<LookupAnswer>(
       `/api/v1/operations/${operationId}/retry_lookup`,
       csrfToken,
     );
-    dialogRef.current?.close();
-    flushSync(() => {
-      setBusy(false);
-      setMessage(result.ok ? outcomeMessage(result.value) : result.message);
-      setSettled(result.ok && result.value.status !== "REQUIRES_REVIEW");
-    });
-    (openerRef.current ?? messageRef.current)?.focus();
-    if (result.ok && refresh) router.refresh();
+    if (!result.ok) return { done: false, message: result.message };
+    if (refresh) router.refresh();
+    return { done: result.value.status !== "REQUIRES_REVIEW", message: outcomeMessage(result.value) };
   }
 
   return (
-    <div className="admin-action">
-      {reviewable ? (
-        <button ref={openerRef} className="button button-secondary" type="button" onClick={() => dialogRef.current?.showModal()}>
-          Retry status lookup
-        </button>
-      ) : null}
-      <p ref={messageRef} role="status" tabIndex={-1}>{message}</p>
-      <ConfirmDialog
-        dialogRef={dialogRef}
-        title="Query provider status?"
-        confirmLabel="Confirm lookup"
-        busyLabel="Querying…"
-        busy={busy}
-        onConfirm={() => void retry()}
-      >
-        <p>This action performs a status-only lookup using the stable key. It never repeats the provider mutation.</p>
-      </ConfirmDialog>
-    </div>
+    <ConfirmedAction
+      label="Retry status lookup"
+      title="Query provider status?"
+      confirmLabel="Confirm lookup"
+      busyLabel="Querying…"
+      offered={status === "REQUIRES_REVIEW"}
+      send={retry}
+    >
+      <p>This action performs a status-only lookup using the stable key. It never repeats the provider mutation.</p>
+    </ConfirmedAction>
   );
 }

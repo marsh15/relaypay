@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatRupees } from "@/lib/format-money";
 import { formatUtc } from "@/lib/format-time";
 
 const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded", "processed", "resolved", "executed", "in_effect", "paid"]);
@@ -48,7 +49,7 @@ export function EvidenceSection({
 export function Money({ paise }: { paise: number }) {
   return (
     <span className="money" aria-label={`${paise} paise, Indian rupees ${(paise / 100).toFixed(2)}`}>
-      {paise < 0 ? "−" : ""}₹{(Math.abs(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+      {formatRupees(paise)}
     </span>
   );
 }

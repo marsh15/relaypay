@@ -626,6 +626,15 @@ select {
   background-size: 0.75rem;
 }
 
+input[aria-invalid="true"] {
+  border-color: var(--madder);
+}
+
+.field-error {
+  color: var(--madder);
+  font-size: var(--step--1);
+}
+
 textarea {
   width: 100%;
   min-height: 4.5rem;
@@ -1199,6 +1208,39 @@ td.severity {
   margin-top: 0.5rem;
 }
 
+.field-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  max-width: 46rem;
+}
+
+.field-grid > div {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+}
+
+.field-grid input:not([type="file"]) {
+  width: 100%;
+}
+
+.fee-editor {
+  margin-top: 1rem;
+}
+
+.fee-form {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+  margin-top: 1rem;
+}
+
+.fee-form > .field-grid,
+.fee-form > .table-scroll {
+  width: 100%;
+}
+
 .settlement-examples {
   display: flex;
   flex-wrap: wrap;
@@ -1608,7 +1650,8 @@ td .safe-json > summary {
   font-size: var(--step-0);
 }
 
-.equation-result .money {
+.equation-result .money,
+.table-total .money {
   padding-bottom: 0.125rem;
   border-bottom: 3px double var(--ink);
   font-weight: 600;
