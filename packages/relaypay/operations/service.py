@@ -398,7 +398,7 @@ _PAYMENT_RECORDS: dict[str, Any] = {
     "auth": Authorization,
     "cap": Capture,
     "vod": Void,
-    "rfd": Refund,
+    "ref": Refund,
     "evt": MerchantEvent,
 }
 

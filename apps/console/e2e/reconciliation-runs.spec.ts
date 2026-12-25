@@ -67,8 +67,8 @@ test("a late statement item shows both times and the gap", async ({ page }) => {
 
   await expect(async () => {
     await page.goto(`/mismatches?environment=${operator.environment}&status=OPEN`);
-    await page.getByRole("row", { name: /TIMING/ }).first().getByRole("link").click({ timeout: 2_000 });
-    await expect(page.getByText(reference, { exact: true })).toBeVisible({ timeout: 2_000 });
+    await page.getByRole("link", { name: "TIMING" }).first().click({ timeout: 2_000 });
+    await expect(page.getByRole("link", { name: reference, exact: true })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
 
   await expect(page.getByText("The provider dates it 1 day 2 hours after RelayPay recorded it.")).toBeVisible();

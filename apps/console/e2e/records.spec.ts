@@ -89,7 +89,7 @@ test("an administrator revokes a leaked key found by its prefix", async ({ page 
   expect((await merchantCall()).status()).toBe(200);
   await row.getByRole("button", { name: "Revoke key" }).click();
   await row.getByRole("button", { name: "Revoke now" }).click();
-  await expect(row).toContainText("revoked");
+  await expect(row.getByText("Revoked. The key is refused from now on.")).toBeVisible();
   expect((await merchantCall()).status()).toBe(401);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

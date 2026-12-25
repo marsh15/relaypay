@@ -37,6 +37,7 @@ from tests.support.world import (
     paid_payment,
     refund,
     request_payout,
+    void,
 )
 
 pytestmark = pytest.mark.integration
@@ -104,6 +105,29 @@ def test_a_payment_is_found_by_the_reference_the_merchant_knows(
     reference = _reference(factory, wanted)
     found = _list(analyst, world, "payments", merchantReference=reference)
     assert [row["id"] for row in found] == [wanted]
+
+
+def test_every_record_of_a_payment_leads_to_it(
+    factory: sessionmaker[Session], world: World, analyst: TestClient
+) -> None:
+    provider = FakeProvider()
+    refunded = paid_payment(factory, world, provider).payment_id
+    refund(factory, world, refunded, 40_000, provider)
+    released = create_payment(factory, world)
+    authorize(factory, world, released, provider)
+    void(factory, world, released, provider)
+
+    prefixes = set()
+    for payment in (refunded, released):
+        evidence = analyst.get(f"/api/v1/payment_intents/{payment}/evidence").json()
+        for part in ("resources", "providerOperations", "events"):
+            for item in evidence[part]:
+                answer = analyst.get(f"{_base(world)}/records/{item['id']}")
+                assert answer.json() == {"id": item["id"], "paymentIntentId": payment}
+                prefixes.add(item["id"].partition("_")[0])
+    assert prefixes == {"op", "auth", "cap", "vod", "ref", "evt"}
+    unknown = analyst.get(f"{_base(world)}/records/ref_{'0' * 32}")
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (404, "RESOURCE_NOT_FOUND")
 
 
 @pytest.mark.parametrize(
@@ -190,6 +214,8 @@ def test_a_dead_letter_names_its_payment_event_and_cause_and_shows_its_replay(
     assert (letter["eventType"], letter["paymentIntentId"]) == ("payment.authorized.v1", payment)
     assert letter["lastErrorCode"] == "HTTP_404"
     assert letter["replayStatus"] is None
+    found = analyst.get(f"{_base(world)}/records/{letter['id']}")
+    assert found.json() == {"id": letter["id"], "paymentIntentId": payment}
 
     with admin_client(console_user(factory, world, role="ORGANISATION_ADMIN")) as admin:
         replay = admin.post(f"/api/v1/webhook_deliveries/{letter['id']}/replay")
