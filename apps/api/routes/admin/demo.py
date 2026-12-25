@@ -11,9 +11,7 @@ from relaypay.demo_scenarios.service import (
     run_lost_capture_scenario,
 )
 from relaypay.identity.security import Principal
-from relaypay.identity.service import (
-    require_organisation_admin,
-)
+from relaypay.identity.service import require_organisation_admin
 
 from apps.api.routes.admin.common import AdminDeps
 

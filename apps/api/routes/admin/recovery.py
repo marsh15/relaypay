@@ -6,9 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import AwareDatetime, Field
-from relaypay.agent_runtime.workflows import (
-    resolve_admin_scope,
-)
+from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.contracts import StrictRequest
 from relaypay.errors import not_found
 from relaypay.idempotency import canonical_json_bytes

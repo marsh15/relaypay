@@ -2,23 +2,19 @@
 
 import hashlib
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import Field
-from relaypay.agent_runtime.workflows import (
-    resolve_admin_scope,
-)
+from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.contracts import EmptyCommand, StrictRequest
 from relaypay.errors import not_found
 from relaypay.identity.security import Principal
-from relaypay.identity.service import (
-    append_audit,
-)
-from relaypay.merchant_balances.models import (
-    MerchantAccount,
-)
+from relaypay.identity.service import append_audit
+from relaypay.merchant_balances.models import MerchantAccount
+from relaypay.payments.models import Capture, Refund
 from relaypay.settlement_intelligence.models import (
     SettlementForecast,
     SettlementForecastItem,
@@ -28,6 +24,7 @@ from relaypay.settlement_intelligence.models import (
 from relaypay.settlement_intelligence.service import (
     answer_question,
     create_policy,
+    ensure_default_policy,
     policy_window,
     record_pre_cutoff_forecast,
 )
@@ -55,71 +52,19 @@ class SettlementQuestionCreate(StrictRequest):
 
 
 def _account_public_id(session: Session, account_id: uuid.UUID) -> str | None:
-    value = session.scalar(
-        select(MerchantAccount.public_id).where(MerchantAccount.id == account_id)
-    )
-    return value
+    return session.scalar(select(MerchantAccount.public_id).where(MerchantAccount.id == account_id))
 
 
-def _account_public_ids(
-    session: Session, account_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, str | None]:
-    unique_ids = list(dict.fromkeys(account_ids))
-    if not unique_ids:
-        return {}
-    found = {
-        row_id: public_id
-        for row_id, public_id in session.execute(
+def _account_public_ids(session: Session, account_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
+    return dict(
+        session.execute(
             select(MerchantAccount.id, MerchantAccount.public_id).where(
-                MerchantAccount.id.in_(unique_ids)
+                MerchantAccount.id.in_(set(account_ids))
             )
-        ).all()
-    }
-    return {row_id: found.get(row_id) for row_id in unique_ids}
-
-
-def _capture_public_id(session: Session, capture_id: uuid.UUID | None) -> str | None:
-    if capture_id is None:
-        return None
-    from relaypay.payments.models import Capture
-
-    return session.scalar(select(Capture.public_id).where(Capture.id == capture_id))
-
-
-def _refund_public_id(session: Session, refund_id: uuid.UUID | None) -> str | None:
-    if refund_id is None:
-        return None
-    from relaypay.payments.models import Refund
-
-    return session.scalar(select(Refund.public_id).where(Refund.id == refund_id))
-
-
-def _active_policy_for(
-    session: Session,
-    organisation_id: uuid.UUID,
-    environment_id: uuid.UUID,
-    merchant_account_id: uuid.UUID,
-) -> SettlementPolicy:
-    from relaypay.settlement_intelligence.service import (
-        active_policy,
-        ensure_default_policy,
+        )
+        .tuples()
+        .all()
     )
-
-    policy = active_policy(
-        session,
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        merchant_account_id=merchant_account_id,
-    )
-    if policy is not None:
-        return policy
-    created = ensure_default_policy(
-        session,
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        merchant_account_id=merchant_account_id,
-    )
-    return created
 
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
@@ -245,8 +190,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             account = resolve_merchant_account(
                 session, organisation_id, resolved_environment_id, account_id
             )
-            policy = _active_policy_for(
-                session, organisation_id, resolved_environment_id, account.id
+            policy = ensure_default_policy(
+                session,
+                organisation_id=organisation_id,
+                environment_id=resolved_environment_id,
+                merchant_account_id=account.id,
             )
             item = record_pre_cutoff_forecast(
                 session,
@@ -337,13 +285,13 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             )
             if item is None:
                 raise not_found("Settlement forecast")
-            items = list(
-                session.scalars(
-                    select(SettlementForecastItem)
-                    .where(SettlementForecastItem.forecast_id == item.id)
-                    .order_by(SettlementForecastItem.item_type, SettlementForecastItem.created_at)
-                ).all()
-            )
+            items = session.execute(
+                select(SettlementForecastItem, Capture.public_id, Refund.public_id)
+                .outerjoin(Capture, Capture.id == SettlementForecastItem.capture_id)
+                .outerjoin(Refund, Refund.id == SettlementForecastItem.refund_id)
+                .where(SettlementForecastItem.forecast_id == item.id)
+                .order_by(SettlementForecastItem.item_type, SettlementForecastItem.created_at)
+            ).all()
             policy = session.get(SettlementPolicy, item.policy_id)
             window = policy_window(policy) if policy is not None else PolicyWindow.default()
             return {
@@ -371,11 +319,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                     {
                         "id": entry.public_id,
                         "type": entry.item_type,
-                        "captureId": _capture_public_id(session, entry.capture_id),
-                        "refundId": _refund_public_id(session, entry.refund_id),
+                        "captureId": capture_id,
+                        "refundId": refund_id,
                         "amount": entry.amount,
                     }
-                    for entry in items
+                    for entry, capture_id, refund_id in items
                 ],
             }
 

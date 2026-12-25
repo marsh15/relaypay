@@ -17,9 +17,7 @@ from relaypay.disputes.service import (
 )
 from relaypay.errors import RelayPayError
 from relaypay.identity.security import Principal
-from relaypay.identity.service import (
-    append_audit,
-)
+from relaypay.identity.service import append_audit
 from sqlalchemy import select
 
 from apps.api.routes.admin.common import AdminDeps

@@ -4,15 +4,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import JSONResponse
-from relaypay.agent_runtime.workflows import (
-    resolve_admin_scope,
-)
+from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.analytics.service import portfolio_analytics, refresh_portfolio_metrics
 from relaypay.event_delivery.admin import read_delivery, replay_delivery
 from relaypay.identity.security import Principal
-from relaypay.identity.service import (
-    require_organisation_admin,
-)
+from relaypay.identity.service import require_organisation_admin
 from relaypay.observability.metrics import operations_metrics
 from relaypay.operations.service import get_journal_detail, list_operations_resource
 from relaypay.pagination import derive_cursor_secret
