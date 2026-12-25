@@ -14,14 +14,20 @@ from ..types import UNSET, Unset
 
 
 
-T = TypeVar("T", bound="ResponsePostSettlementForecastApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsAccountIdSettlementForecastsPost")
+T = TypeVar("T", bound="VoidView")
 
 
 
 @_attrs_define
-class ResponsePostSettlementForecastApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsAccountIdSettlementForecastsPost:
-    
+class VoidView:
+    """ 
+        Attributes:
+            id (str):
+            status (str):
+     """
 
+    id: str
+    status: str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
 
@@ -29,9 +35,17 @@ class ResponsePostSettlementForecastApiAdminV1EnvironmentsEnvironmentIdMerchantA
 
 
     def to_dict(self) -> dict[str, Any]:
-        
+        id = self.id
+
+        status = self.status
+
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
+        field_dict.update({
+            "id": id,
+            "status": status,
+        })
 
         return field_dict
 
@@ -40,12 +54,18 @@ class ResponsePostSettlementForecastApiAdminV1EnvironmentsEnvironmentIdMerchantA
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        response_post_settlement_forecast_api_admin_v1_environments_environment_id_merchant_accounts_account_id_settlement_forecasts_post = cls(
+        id = d.pop("id")
+
+        status = d.pop("status")
+
+        void_view = cls(
+            id=id,
+            status=status,
         )
 
 
-        response_post_settlement_forecast_api_admin_v1_environments_environment_id_merchant_accounts_account_id_settlement_forecasts_post.additional_properties = d
-        return response_post_settlement_forecast_api_admin_v1_environments_environment_id_merchant_accounts_account_id_settlement_forecasts_post
+        void_view.additional_properties = d
+        return void_view
 
     @property
     def additional_keys(self) -> list[str]:

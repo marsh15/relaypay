@@ -2,7 +2,7 @@ import json
 import logging
 import time
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Cookie, Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from relaypay.body_limit import install_request_body_limit, safe_request_id
 from relaypay.config import Settings, get_settings
-from relaypay.contracts import EmptyCommand, StrictRequest
+from relaypay.contracts import EmptyCommand, ErrorResponse, StrictRequest
 from relaypay.database import build_engine, build_session_factory
 from relaypay.demo_scenarios.service import HTTPScenarioFaultController, ScenarioFaultController
 from relaypay.disputes.network import HTTPDisputeNetwork
@@ -39,6 +39,7 @@ from relaypay.reconciliation.scale import MAX_STREAMED_BYTES
 from relaypay.subscriptions.network import HTTPCommunicationNetwork, HTTPRecurringPaymentNetwork
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from apps.api.routes.admin import build_admin_router
@@ -49,6 +50,11 @@ from apps.api.routes.payments_v2 import build_payments_v2_router
 from apps.api.routes.seller_reconciliation import MAX_PREVIEW_BODY_BYTES, PREVIEW_PATH
 
 logger = logging.getLogger("relaypay.api")
+
+_FRAMEWORK_ERRORS = {
+    404: ("NOT_FOUND", "Resource not found"),
+    405: ("METHOD_NOT_ALLOWED", "The resource does not support this method"),
+}
 
 
 class LoginRequest(StrictRequest):
@@ -109,6 +115,8 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(
+        # Replaces FastAPI's own 422 schema in the contract: every error has our envelope.
+        responses={422: {"model": ErrorResponse}},
         title="RelayPay API",
         version="2.0.0",
         description=(
@@ -182,6 +190,18 @@ def create_app(
             },
         )
 
+    @app.exception_handler(HTTPException)
+    async def handle_framework_error(_: Request, error: HTTPException) -> JSONResponse:
+        """Unknown routes, wrong methods and unreadable bodies, which the framework refuses."""
+        code, message = _FRAMEWORK_ERRORS.get(
+            error.status_code, ("MALFORMED_REQUEST", "The request could not be read")
+        )
+        response = _error_response(
+            RelayPayError(code=code, message=message, http_status=error.status_code)
+        )
+        response.headers.update(error.headers or {})  # Allow, on a 405
+        return response
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         request_id = safe_request_id(request.headers.get("X-Request-ID"))
@@ -199,9 +219,14 @@ def create_app(
                 await record_outcome(request, request_id, started, 499)
                 raise
             except Exception:
-                # The client gets a 500 from the outer error handler; count and log it too.
-                await record_outcome(request, request_id, started, 500)
-                raise
+                logger.exception("unhandled_error request_id=%s", request_id)
+                response = _error_response(
+                    RelayPayError(
+                        code="INTERNAL_ERROR",
+                        message="The request failed. Quote its X-Request-ID when reporting it",
+                        http_status=500,
+                    )
+                )
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -487,5 +512,18 @@ def create_app(
         )
         return Response(content=result.body, status_code=result.status_code, headers=result.headers)
 
+    document = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        """The key is read as optional only so that a missing one gets its own error code."""
+        schema = document()
+        for operations in schema["paths"].values():
+            for operation in operations.values():
+                for parameter in operation.get("parameters", []):
+                    if parameter["name"] == "Idempotency-Key":
+                        parameter["required"] = True
+        return schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
     instrument_fastapi(app, resolved, service_name="relaypay-api", engine=engine)
     return app

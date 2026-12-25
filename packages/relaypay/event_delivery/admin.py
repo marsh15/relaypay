@@ -66,7 +66,11 @@ def read_delivery(
                 "id": endpoint_version.public_id,
                 "url": endpoint_version.url,
             },
-            "replayOfDeliveryId": str(delivery.replay_of_delivery_id)
+            "replayOfDeliveryId": session.scalar(
+                select(WebhookDelivery.public_id).where(
+                    WebhookDelivery.id == delivery.replay_of_delivery_id
+                )
+            )
             if delivery.replay_of_delivery_id
             else None,
             "deliveredAt": delivery.delivered_at.isoformat() if delivery.delivered_at else None,

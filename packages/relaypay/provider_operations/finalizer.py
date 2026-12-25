@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from relaypay.event_delivery.service import append_merchant_event
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.identity.service import append_system_audit
 from relaypay.ledger.service import post_capture_journal, post_refund_journal
 from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
@@ -310,12 +311,21 @@ def finalize_verified_attempt(
     return _terminal_result(operation, already=False)
 
 
-def report_contradiction(operation: ProviderOperation) -> None:
+def report_contradiction(session: Session, operation: ProviderOperation) -> None:
     """Tell the operator that signed evidence disagrees with a finished operation.
 
-    A finished operation never changes, so the evidence is kept and a person settles it with the
-    provider. The operations list marks such an operation as contradicted.
+    A finished operation never changes, so the evidence is kept and a person settles the
+    difference with the provider. They find it in the audit log.
     """
+    append_system_audit(
+        session,
+        organisation_id=operation.organisation_id,
+        environment_id=operation.environment_id,
+        action="PROVIDER_EVIDENCE_CONTRADICTS_RESULT",
+        target_type="PROVIDER_OPERATION",
+        target_id=operation.public_id,
+        details={"kind": operation.kind, "recordedStatus": operation.status},
+    )
     logger.error(
         "signed provider evidence contradicts %s operation %s",
         operation.status,

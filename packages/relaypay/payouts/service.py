@@ -19,7 +19,11 @@ from relaypay.event_delivery.service import append_payout_event
 from relaypay.idempotency import Fingerprint, canonical_json_bytes, digest_secret
 from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
-from relaypay.identity.service import append_audit, require_organisation_admin
+from relaypay.identity.service import (
+    append_audit,
+    append_system_audit,
+    require_organisation_admin,
+)
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.service import account, add_balance_transaction, post_journal
 from relaypay.merchant_balances.models import MerchantAccount
@@ -846,6 +850,18 @@ def record_bank_observation(
                     lookup_only=prepared.lookup_only,
                     observation=observation,
                     classification=classification,
+                )
+                append_system_audit(
+                    session,
+                    organisation_id=payout.organisation_id,
+                    environment_id=payout.environment_id,
+                    action="BANK_EVIDENCE_CONTRADICTS_RESULT",
+                    target_type="PAYOUT",
+                    target_id=payout.public_id,
+                    details={
+                        "attemptNumber": attempt.attempt_number,
+                        "recordedStatus": attempt.status,
+                    },
                 )
                 logger.error(
                     "bank answer contradicts finished payout attempt %s", attempt.public_id

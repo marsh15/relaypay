@@ -8,28 +8,29 @@ from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
-from ..types import UNSET, Unset
 from typing import cast
 
 if TYPE_CHECKING:
-  from ..models.validation_error import ValidationError
+  from ..models.refund_view import RefundView
 
 
 
 
 
-T = TypeVar("T", bound="HTTPValidationError")
+T = TypeVar("T", bound="RefundPage")
 
 
 
 @_attrs_define
-class HTTPValidationError:
+class RefundPage:
     """ 
         Attributes:
-            detail (list[ValidationError] | Unset):
+            data (list[RefundView]):
+            next_cursor (None | str):
      """
 
-    detail: list[ValidationError] | Unset = UNSET
+    data: list[RefundView]
+    next_cursor: None | str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
 
@@ -37,23 +38,24 @@ class HTTPValidationError:
 
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.validation_error import ValidationError # noqa: PLC0415
-        detail: list[dict[str, Any]] | Unset = UNSET
-        if not isinstance(self.detail, Unset):
-            detail = []
-            for detail_item_data in self.detail:
-                detail_item = detail_item_data.to_dict()
-                detail.append(detail_item)
+        from ..models.refund_view import RefundView # noqa: PLC0415
+        data = []
+        for data_item_data in self.data:
+            data_item = data_item_data.to_dict()
+            data.append(data_item)
 
 
+
+        next_cursor: None | str
+        next_cursor = self.next_cursor
 
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({
+            "data": data,
+            "nextCursor": next_cursor,
         })
-        if detail is not UNSET:
-            field_dict["detail"] = detail
 
         return field_dict
 
@@ -61,27 +63,34 @@ class HTTPValidationError:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.validation_error import ValidationError # noqa: PLC0415
+        from ..models.refund_view import RefundView # noqa: PLC0415
         d = dict(src_dict)
-        _detail = d.pop("detail", UNSET)
-        detail: list[ValidationError] | Unset = UNSET
-        if _detail is not UNSET:
-            detail = []
-            for detail_item_data in _detail:
-                detail_item = ValidationError.from_dict(detail_item_data)
+        data = []
+        _data = d.pop("data")
+        for data_item_data in (_data):
+            data_item = RefundView.from_dict(data_item_data)
 
 
 
-                detail.append(detail_item)
+            data.append(data_item)
 
 
-        http_validation_error = cls(
-            detail=detail,
+        def _parse_next_cursor(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        next_cursor = _parse_next_cursor(d.pop("nextCursor"))
+
+
+        refund_page = cls(
+            data=data,
+            next_cursor=next_cursor,
         )
 
 
-        http_validation_error.additional_properties = d
-        return http_validation_error
+        refund_page.additional_properties = d
+        return refund_page
 
     @property
     def additional_keys(self) -> list[str]:

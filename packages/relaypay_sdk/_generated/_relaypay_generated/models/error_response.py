@@ -8,20 +8,28 @@ from attrs import field as _attrs_field
 
 from ..types import UNSET, Unset
 
+from typing import cast
+
+if TYPE_CHECKING:
+  from ..models.error_detail import ErrorDetail
 
 
 
 
 
-
-T = TypeVar("T", bound="Context")
+T = TypeVar("T", bound="ErrorResponse")
 
 
 
 @_attrs_define
-class Context:
-    
+class ErrorResponse:
+    """ The body of every refused request.
 
+        Attributes:
+            error (ErrorDetail):
+     """
+
+    error: ErrorDetail
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
 
@@ -29,9 +37,15 @@ class Context:
 
 
     def to_dict(self) -> dict[str, Any]:
-        
+        from ..models.error_detail import ErrorDetail # noqa: PLC0415
+        error = self.error.to_dict()
+
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
+        field_dict.update({
+            "error": error,
+        })
 
         return field_dict
 
@@ -39,13 +53,20 @@ class Context:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.error_detail import ErrorDetail # noqa: PLC0415
         d = dict(src_dict)
-        context = cls(
+        error = ErrorDetail.from_dict(d.pop("error"))
+
+
+
+
+        error_response = cls(
+            error=error,
         )
 
 
-        context.additional_properties = d
-        return context
+        error_response.additional_properties = d
+        return error_response
 
     @property
     def additional_keys(self) -> list[str]:

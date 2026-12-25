@@ -15,11 +15,12 @@ def retry_guidance(
     idempotency_key: str | None = None,
     retry_after: int | None = None,
 ) -> RetryGuidance:
+    """Whether to repeat a request. Pass ``status_code=None`` when no response arrived."""
     normalized_method = method.upper()
     safe_request = normalized_method in {"GET", "HEAD", "OPTIONS"} or bool(idempotency_key)
     if not safe_request:
         return RetryGuidance(False, "Mutation retries require the original Idempotency-Key")
-    if status_code in {429, 502, 503, 504}:
+    if status_code is None or status_code in {429, 502, 503, 504}:
         return RetryGuidance(
             True,
             "Retry with exponential backoff and reuse the original Idempotency-Key",

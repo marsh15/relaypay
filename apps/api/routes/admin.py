@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from relaypay.agent_runtime.contracts import StructuredModelProvider
 from relaypay.agent_runtime.models import ApprovalRequest
 from relaypay.agent_runtime.workflows import (
@@ -57,7 +57,9 @@ from relaypay.disputes.service import (
 from relaypay.errors import RelayPayError, not_found
 from relaypay.event_delivery.admin import read_delivery, replay_delivery
 from relaypay.event_delivery.delivery import WebhookTransport
+from relaypay.fees.service import create_fee_schedule_version
 from relaypay.idempotency import build_fingerprint, canonical_json_bytes
+from relaypay.identity.admin_commands import run_admin_command
 from relaypay.identity.security import APIKeyScope, Principal, verify_csrf
 from relaypay.identity.service import (
     activate_api_key_version,
@@ -72,6 +74,7 @@ from relaypay.identity.service import (
     set_api_key_scopes,
     set_membership,
 )
+from relaypay.ledger.models import Journal
 from relaypay.merchant_balances.models import (
     MerchantAccount,
 )
@@ -85,6 +88,7 @@ from relaypay.merchant_balances.service import (
 from relaypay.observability.metrics import operations_metrics
 from relaypay.operations.service import get_journal_detail, list_operations_resource
 from relaypay.pagination import derive_cursor_secret
+from relaypay.payments.service import MAX_PAYMENT_AMOUNT
 from relaypay.payouts.service import (
     create_beneficiary,
     create_payout,
@@ -251,7 +255,7 @@ class SubscriptionCreate(StrictRequest):
     customer_id: str = Field(alias="customerId", pattern=r"^cus_[0-9a-f]{32}$")
     external_id: str = Field(alias="externalId", min_length=1, max_length=128)
     plan_reference: str = Field(alias="planReference", min_length=1, max_length=128)
-    amount: int = Field(gt=0)
+    amount: int = Field(gt=0, le=MAX_PAYMENT_AMOUNT)
     consent: SubscriptionConsent
 
 
@@ -274,6 +278,9 @@ class RecoveryOptOutCreate(StrictRequest):
     channel: Literal["ALL", "EMAIL", "WHATSAPP", "IN_APP"] = "ALL"
 
 
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)]
+
+
 class SettlementPolicyCreate(StrictRequest):
     merchant_account_id: str = Field(alias="merchantAccountId", min_length=1, max_length=64)
     timezone: str = Field(min_length=1, max_length=64)
@@ -283,22 +290,35 @@ class SettlementPolicyCreate(StrictRequest):
     weekend_handling: Literal["INCLUDE", "SKIP"] = Field(alias="weekendHandling")
 
 
+MAX_FEE_PAISE = 10_000_000  # INR 1 lakh, far above any per-payment platform fee
+
+
+class FeeScheduleCreate(StrictRequest):
+    """The platform fee on captures from now on, or from ``effectiveFrom``."""
+
+    mdr_bps: int = Field(alias="mdrBps", ge=0, le=10_000)
+    fixed_paise: int = Field(alias="fixedPaise", ge=0, le=MAX_FEE_PAISE, default=0)
+    gst_bps: int = Field(alias="gstBps", ge=0, le=10_000, default=1_800)
+    min_fee_paise: int | None = Field(alias="minFeePaise", ge=0, le=MAX_FEE_PAISE, default=None)
+    max_fee_paise: int | None = Field(alias="maxFeePaise", ge=0, le=MAX_FEE_PAISE, default=None)
+    effective_from: AwareDatetime | None = Field(alias="effectiveFrom", strict=False, default=None)
+
+    @model_validator(mode="after")
+    def _bounds_are_ordered(self) -> "FeeScheduleCreate":
+        if (
+            self.min_fee_paise is not None
+            and self.max_fee_paise is not None
+            and self.min_fee_paise > self.max_fee_paise
+        ):
+            raise ValueError("minFeePaise must not exceed maxFeePaise")
+        return self
+
+
 class SettlementQuestionCreate(StrictRequest):
     question: str = Field(min_length=1, max_length=2000)
     merchant_account_id: str | None = Field(
         default=None, alias="merchantAccountId", min_length=1, max_length=64
     )
-
-
-class RiskSnapshotCreate(StrictRequest):
-    site_ref: Literal[
-        "COMPLETE_CLEAN",
-        "MISSING_POLICIES",
-        "YOUNG_DOMAIN",
-        "PRICE_OUTLIER",
-        "SUSPICIOUS_CLAIMS",
-        "PROHIBITED_CATEGORY",
-    ] = Field(alias="siteRef")
 
 
 class RiskReviewCreate(StrictRequest):
@@ -416,6 +436,42 @@ def build_admin_router(
 
     resolved_risk_provider = risk_findings_provider or RiskFindingsFakeProvider()
     operations_metrics_instance = operations_metrics()
+
+    def run_once(
+        principal: Principal,
+        environment_id: str,
+        idempotency_key: str,
+        route: str,
+        path_params: dict[str, str],
+        body: BaseModel,
+        command: Callable[[Session, uuid.UUID, uuid.UUID], dict[str, object]],
+    ) -> Response:
+        """Answer a command, and every repeat of its key, with the same stored bytes."""
+        answer, repeated = run_admin_command(
+            session_factory,
+            scope=lambda session: resolve_admin_scope(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                permission="workflows:write",
+            ),
+            idempotency_key=idempotency_key,
+            key_pepper=settings.IDEMPOTENCY_KEY_PEPPER.get_secret_value(),
+            fingerprint=build_fingerprint(
+                api_version="admin-v1",
+                method="POST",
+                route_template=f"/environments/{{environment_id}}{route}",
+                path_params={"environment_id": environment_id, **path_params},
+                body=body,
+            ),
+            command=command,
+        )
+        return Response(
+            content=answer,
+            status_code=201,
+            media_type="application/json",
+            headers={"Idempotency-Replayed": "true"} if repeated else None,
+        )
 
     def require_csrf(principal: Principal, csrf_token: str | None) -> None:
         with session_factory() as session, session.begin():
@@ -557,10 +613,25 @@ def build_admin_router(
         principal: PrincipalDep,
     ) -> list[dict[str, object]]:
         with session_factory() as session, session.begin():
+            items = list_balance_transactions(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                merchant_public_id=merchant_account_id,
+            )
+            journal_ids = dict(
+                session.execute(
+                    select(Journal.id, Journal.public_id).where(
+                        Journal.id.in_([item.journal_id for item in items])
+                    )
+                )
+                .tuples()
+                .all()
+            )
             return [
                 {
                     "id": item.public_id,
-                    "journalId": str(item.journal_id),
+                    "journalId": journal_ids[item.journal_id],
                     "type": item.transaction_type,
                     "pendingDelta": item.pending_delta,
                     "availableDelta": item.available_delta,
@@ -569,13 +640,81 @@ def build_admin_router(
                     "currency": item.currency,
                     "createdAt": item.created_at.isoformat(),
                 }
-                for item in list_balance_transactions(
-                    session,
-                    principal=principal,
-                    environment_public_id=environment_id,
-                    merchant_public_id=merchant_account_id,
-                )
+                for item in items
             ]
+
+    @router.post(
+        "/admin/v1/environments/{environment_id}/merchant-accounts/"
+        "{merchant_account_id}/fee-schedules",
+        status_code=201,
+    )
+    def post_fee_schedule(
+        environment_id: str,
+        merchant_account_id: str,
+        payload: FeeScheduleCreate,
+        principal: PrincipalDep,
+        idempotency_key: IdempotencyKey,
+        csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    ) -> Response:
+        """Append the account's next fee version. Versions are never edited or removed."""
+        require_csrf(principal, csrf_token)
+        require_organisation_admin(principal)
+
+        def append_version(
+            session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
+        ) -> dict[str, object]:
+            now = datetime.now(UTC)
+            starts = payload.effective_from or now
+            if starts < now:
+                raise RelayPayError(
+                    code="FEE_SCHEDULE_IN_THE_PAST",
+                    message="A fee schedule cannot start before it is created",
+                    http_status=422,
+                )
+            account = _resolve_settlement_account(
+                session, organisation_id, resolved_environment_id, merchant_account_id
+            )
+            version = create_fee_schedule_version(
+                session,
+                merchant_account_id=account.id,
+                effective_from=starts,
+                mdr_bps=payload.mdr_bps,
+                fixed_paise=payload.fixed_paise,
+                gst_bps=payload.gst_bps,
+                min_fee_paise=payload.min_fee_paise,
+                max_fee_paise=payload.max_fee_paise,
+            )
+            append_audit(
+                session,
+                principal=principal,
+                environment_id=resolved_environment_id,
+                action="FEE_SCHEDULE_CREATED",
+                target_type="FEE_SCHEDULE",
+                target_id=version.public_id,
+                details={"merchantAccountId": account.public_id, "version": version.version},
+            )
+            return {
+                "id": version.public_id,
+                "merchantAccountId": account.public_id,
+                "version": version.version,
+                "effectiveFrom": version.effective_from.isoformat(),
+                "mdrBps": version.mdr_bps,
+                "fixedPaise": version.fixed_paise,
+                "gstBps": version.gst_bps,
+                "minFeePaise": version.min_fee_paise,
+                "maxFeePaise": version.max_fee_paise,
+                "refundFeePolicy": version.refund_fee_policy,
+            }
+
+        return run_once(
+            principal,
+            environment_id,
+            idempotency_key,
+            "/merchant-accounts/{merchant_account_id}/fee-schedules",
+            {"merchant_account_id": merchant_account_id},
+            payload,
+            append_version,
+        )
 
     @router.post(
         "/admin/v1/environments/{environment_id}/merchant-accounts/"
@@ -2138,20 +2277,14 @@ def build_admin_router(
         environment_id: str,
         payload: SettlementPolicyCreate,
         principal: PrincipalDep,
-        idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1, max_length=255)
-        ],
+        idempotency_key: IdempotencyKey,
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
-    ) -> dict[str, object]:
-        del idempotency_key
+    ) -> Response:
         require_csrf(principal, csrf_token)
-        with session_factory() as session, session.begin():
-            organisation_id, resolved_environment_id = resolve_admin_scope(
-                session,
-                principal=principal,
-                environment_public_id=environment_id,
-                permission="workflows:write",
-            )
+
+        def activate_policy(
+            session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
+        ) -> dict[str, object]:
             account = _resolve_settlement_account(
                 session, organisation_id, resolved_environment_id, payload.merchant_account_id
             )
@@ -2168,12 +2301,31 @@ def build_admin_router(
                     weekend_handling=payload.weekend_handling,
                 ),
             )
+            append_audit(
+                session,
+                principal=principal,
+                environment_id=resolved_environment_id,
+                action="SETTLEMENT_POLICY_ACTIVATED",
+                target_type="SETTLEMENT_POLICY",
+                target_id=item.public_id,
+                details={"merchantAccountId": account.public_id, "version": item.version},
+            )
             return {
                 "id": item.public_id,
                 "version": item.version,
                 "status": item.status,
                 "policySha256": item.policy_sha256.hex(),
             }
+
+        return run_once(
+            principal,
+            environment_id,
+            idempotency_key,
+            "/settlement-policies",
+            {},
+            payload,
+            activate_policy,
+        )
 
     @router.post(
         "/admin/v1/environments/{environment_id}/merchant-accounts/{account_id}"
@@ -2184,20 +2336,14 @@ def build_admin_router(
         environment_id: str,
         account_id: str,
         principal: PrincipalDep,
-        idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1, max_length=255)
-        ],
+        idempotency_key: IdempotencyKey,
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
-    ) -> dict[str, object]:
-        del idempotency_key
+    ) -> Response:
         require_csrf(principal, csrf_token)
-        with session_factory() as session, session.begin():
-            organisation_id, resolved_environment_id = resolve_admin_scope(
-                session,
-                principal=principal,
-                environment_public_id=environment_id,
-                permission="workflows:write",
-            )
+
+        def record_forecast(
+            session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
+        ) -> dict[str, object]:
             account = _resolve_settlement_account(
                 session, organisation_id, resolved_environment_id, account_id
             )
@@ -2224,6 +2370,16 @@ def build_admin_router(
                 "expectedArrivalDate": item.expected_arrival_date.isoformat(),
                 "snapshotSha256": item.snapshot_sha256.hex(),
             }
+
+        return run_once(
+            principal,
+            environment_id,
+            idempotency_key,
+            "/merchant-accounts/{account_id}/settlement-forecasts",
+            {"account_id": account_id},
+            EmptyCommand(),
+            record_forecast,
+        )
 
     @router.get("/admin/v1/environments/{environment_id}/settlement-forecasts")
     def get_settlement_forecasts(
@@ -2524,20 +2680,14 @@ def build_admin_router(
         review_id: str,
         payload: RiskAnnotationCreate,
         principal: PrincipalDep,
-        idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1, max_length=255)
-        ],
+        idempotency_key: IdempotencyKey,
         csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
-    ) -> dict[str, object]:
-        del idempotency_key
+    ) -> Response:
         require_csrf(principal, csrf_token)
-        with session_factory() as session, session.begin():
-            organisation_id, resolved_environment_id = resolve_admin_scope(
-                session,
-                principal=principal,
-                environment_public_id=environment_id,
-                permission="workflows:write",
-            )
+
+        def annotate(
+            session: Session, organisation_id: uuid.UUID, resolved_environment_id: uuid.UUID
+        ) -> dict[str, object]:
             review = session.scalar(
                 select(RiskReview).where(
                     RiskReview.organisation_id == organisation_id,
@@ -2556,6 +2706,16 @@ def build_admin_router(
                 note=payload.note,
             )
             return {"id": item.public_id, "note": item.note}
+
+        return run_once(
+            principal,
+            environment_id,
+            idempotency_key,
+            "/risk-reviews/{review_id}/annotations",
+            {"review_id": review_id},
+            payload,
+            annotate,
+        )
 
     @router.post(
         "/admin/v1/environments/{environment_id}/risk-reviews/{review_id}/escalation/disposition"

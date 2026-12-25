@@ -288,7 +288,7 @@ def _complete_mutation(
             (classified.action == "FINALIZE_SUCCESS") != (operation.status == "SUCCEEDED")
         ):
             # A lookup or webhook finished the operation while this reply was on its way.
-            report_contradiction(operation)
+            report_contradiction(session, operation)
         return RecordedOutcome(
             attempt.id,
             classified.action,

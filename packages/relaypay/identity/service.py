@@ -66,27 +66,59 @@ def append_audit(
     environment_id: uuid.UUID | None = None,
     details: dict[str, object] | None = None,
 ) -> None:
-    audit = AuditRecord(
-        public_id=new_public_id("aud"),
-        organisation_id=principal.organisation_id,
-        environment_id=environment_id,
-        actor_type="API_KEY" if principal.kind == "API_KEY" else "USER",
-        actor_id=principal.api_key_id if principal.kind == "API_KEY" else principal.user_id,
-        action=action,
-        target_type=target_type,
-        target_id=target_id,
-        details=details or {},
+    _record_audit(
+        session,
+        AuditRecord(
+            public_id=new_public_id("aud"),
+            organisation_id=principal.organisation_id,
+            environment_id=environment_id,
+            actor_type="API_KEY" if principal.kind == "API_KEY" else "USER",
+            actor_id=principal.api_key_id if principal.kind == "API_KEY" else principal.user_id,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details or {},
+        ),
     )
+
+
+def append_system_audit(
+    session: Session,
+    *,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    action: str,
+    target_type: str,
+    target_id: str,
+    details: dict[str, object],
+) -> None:
+    """Record something RelayPay noticed by itself and a person has to act on."""
+    _record_audit(
+        session,
+        AuditRecord(
+            public_id=new_public_id("aud"),
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            actor_type="SYSTEM",
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details,
+        ),
+    )
+
+
+def _record_audit(session: Session, audit: AuditRecord) -> None:
     session.add(audit)
     emit_structured_audit(
         audit_id=audit.public_id,
-        action=action,
+        action=audit.action,
         actor_type=audit.actor_type,
         actor_id=audit.actor_id,
         organisation_id=audit.organisation_id,
-        environment_id=environment_id,
-        target_type=target_type,
-        target_id=target_id,
+        environment_id=audit.environment_id,
+        target_type=audit.target_type,
+        target_id=audit.target_id,
     )
 
 

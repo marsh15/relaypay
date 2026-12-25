@@ -14,12 +14,12 @@ from ..types import UNSET, Unset
 
 
 
-T = TypeVar("T", bound="ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost")
+T = TypeVar("T", bound="AuthorizationViewNextActionType0")
 
 
 
 @_attrs_define
-class ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost:
+class AuthorizationViewNextActionType0:
     
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -40,12 +40,12 @@ class ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsRe
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        response_post_risk_annotation_api_admin_v1_environments_environment_id_risk_reviews_review_id_annotations_post = cls(
+        authorization_view_next_action_type_0 = cls(
         )
 
 
-        response_post_risk_annotation_api_admin_v1_environments_environment_id_risk_reviews_review_id_annotations_post.additional_properties = d
-        return response_post_risk_annotation_api_admin_v1_environments_environment_id_risk_reviews_review_id_annotations_post
+        authorization_view_next_action_type_0.additional_properties = d
+        return authorization_view_next_action_type_0
 
     @property
     def additional_keys(self) -> list[str]:

@@ -8,6 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
+from ...models.error_response import ErrorResponse
 from ...models.response_live_health_live_get import ResponseLiveHealthLiveGet
 from typing import cast
 
@@ -32,7 +33,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ResponseLiveHealthLiveGet | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponseLiveHealthLiveGet | None:
     if response.status_code == 200:
         response_200 = ResponseLiveHealthLiveGet.from_dict(response.json())
 
@@ -40,13 +41,20 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
 
         return response_200
 
+    if response.status_code == 422:
+        response_422 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_422
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ResponseLiveHealthLiveGet]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponseLiveHealthLiveGet]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -59,7 +67,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient | Client,
 
-) -> Response[ResponseLiveHealthLiveGet]:
+) -> Response[ErrorResponse | ResponseLiveHealthLiveGet]:
     """ Live
 
     Raises:
@@ -67,7 +75,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[ResponseLiveHealthLiveGet]
+        Response[ErrorResponse | ResponseLiveHealthLiveGet]
      """
 
 
@@ -85,7 +93,7 @@ def sync(
     *,
     client: AuthenticatedClient | Client,
 
-) -> ResponseLiveHealthLiveGet | None:
+) -> ErrorResponse | ResponseLiveHealthLiveGet | None:
     """ Live
 
     Raises:
@@ -93,7 +101,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        ResponseLiveHealthLiveGet
+        ErrorResponse | ResponseLiveHealthLiveGet
      """
 
 
@@ -106,7 +114,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient | Client,
 
-) -> Response[ResponseLiveHealthLiveGet]:
+) -> Response[ErrorResponse | ResponseLiveHealthLiveGet]:
     """ Live
 
     Raises:
@@ -114,7 +122,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[ResponseLiveHealthLiveGet]
+        Response[ErrorResponse | ResponseLiveHealthLiveGet]
      """
 
 
@@ -132,7 +140,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient | Client,
 
-) -> ResponseLiveHealthLiveGet | None:
+) -> ErrorResponse | ResponseLiveHealthLiveGet | None:
     """ Live
 
     Raises:
@@ -140,7 +148,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        ResponseLiveHealthLiveGet
+        ErrorResponse | ResponseLiveHealthLiveGet
      """
 
 

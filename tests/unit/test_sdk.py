@@ -1,5 +1,7 @@
+import copy
 import hashlib
 import hmac
+import pickle
 
 import httpx
 import pytest
@@ -165,3 +167,23 @@ def test_a_payment_id_cannot_change_the_request_path() -> None:
     ) as client:
         client.get_payment_intent_v2("../v1/customers?x=1")
     assert paths == [b"/api/v2/payment_intents/..%2Fv1%2Fcustomers%3Fx%3D1"]
+
+
+def test_a_lost_response_may_be_retried_only_with_the_original_key() -> None:
+    """No status means no response arrived, the very case the key exists for."""
+    assert retry_guidance(method="POST", status_code=None, idempotency_key="same-key").retryable
+    assert retry_guidance(method="GET", status_code=None).retryable
+    assert not retry_guidance(method="POST", status_code=None).retryable
+
+
+def test_an_api_error_survives_copying_and_process_boundaries() -> None:
+    error = RelayPayAPIError(429, "RATE_LIMITED", "Slow down", request_id="req", retry_after=3)
+
+    for twin in (copy.copy(error), pickle.loads(pickle.dumps(error))):  # noqa: S301
+        assert (twin.code, twin.request_id, twin.retry_after, twin.details) == (
+            "RATE_LIMITED",
+            "req",
+            3,
+            {},
+        )
+    assert {error}  # traceback and concurrency tools put exceptions in sets

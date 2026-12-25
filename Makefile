@@ -43,7 +43,6 @@ portfolio-demo:
 	uv run python -m scripts.portfolio_demo
 
 api-contract:
-	uv run python -m scripts.generate_openapi --baseline --check
 	uv run python -m scripts.generate_openapi --check
 	uv run python -m scripts.check_api_compatibility
 

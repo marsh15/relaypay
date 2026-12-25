@@ -3,11 +3,12 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from relaypay.contracts import PaymentStatus
 from relaypay.errors import RelayPayError, not_found
 from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
@@ -15,21 +16,8 @@ from relaypay.ledger.models import Journal, LedgerAccount, Posting
 from relaypay.pagination import CursorPosition, decode_cursor, encode_cursor
 from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 
-# Mirrors the CHECK constraint on payment_intents.status (payments/models.py).
-PAYMENT_STATUSES = frozenset(
-    {
-        "created",
-        "requires_action",
-        "authorised",
-        "captured",
-        "partially_refunded",
-        "refunded",
-        "failed",
-        "expired",
-        "cancelled",
-    }
-)
-_STATUS_FILTER_RESOURCES = frozenset({"payments"})
+PAYMENT_STATUSES = frozenset(get_args(PaymentStatus))
+SETTLING_STATUSES = frozenset({"PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED", "FAILED"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +31,7 @@ class ResourceQuery:
     source: str
     fields: str
     predicate: str = ""
+    statuses: frozenset[str] = frozenset()  # what ?status= accepts; empty: no such filter
 
 
 _RESOURCES: dict[str, ResourceQuery] = {
@@ -62,9 +51,30 @@ _RESOURCES: dict[str, ResourceQuery] = {
         "currency, status",
     ),
     "payouts": ResourceQuery(
-        "payouts",
+        "(SELECT p.*, m.public_id AS merchant_public_id, b.public_id AS beneficiary_public_id, "
+        "b.display_name, (SELECT max(t.attempt_number) FROM payout_attempts t "
+        "WHERE t.payout_id = p.id) AS attempt_number FROM payouts p "
+        "JOIN merchant_accounts m ON m.id = p.merchant_account_id "
+        "JOIN beneficiaries b ON b.id = p.beneficiary_id) AS payout_rows",
         'public_id AS "id", amount, currency, status, failure_code AS "failureCode", '
-        'review_reason AS "reviewReason"',
+        'review_reason AS "reviewReason", attempt_number AS "attemptNumber", '
+        'merchant_public_id AS "merchantAccountId", beneficiary_public_id AS "beneficiaryId", '
+        'display_name AS "beneficiaryName", completed_at AS "completedAt"',
+        statuses=SETTLING_STATUSES,
+    ),
+    # ``REQUIRES_REVIEW`` is the queue an administrator works through with retry_lookup.
+    "provider-operations": ResourceQuery(
+        "(SELECT o.*, p.public_id AS payment_public_id, "
+        "COALESCE(a.amount, c.amount, r.amount, v.amount) AS amount FROM provider_operations o "
+        "JOIN payment_intents p ON p.id = o.payment_intent_id "
+        "LEFT JOIN authorizations a ON a.provider_operation_id = o.id "
+        "LEFT JOIN captures c ON c.provider_operation_id = o.id "
+        "LEFT JOIN refunds r ON r.provider_operation_id = o.id "
+        "LEFT JOIN voids v ON v.provider_operation_id = o.id) AS operation_rows",
+        'public_id AS "id", kind, status, review_reason AS "reviewReason", amount, '
+        'payment_public_id AS "paymentIntentId", attempt_count AS "attemptCount", '
+        'last_sent_at AS "lastSentAt", finalized_at AS "finalizedAt"',
+        statuses=SETTLING_STATUSES,
     ),
     "connectors": ResourceQuery(
         "connectors",
@@ -93,14 +103,24 @@ _RESOURCES: dict[str, ResourceQuery] = {
         'acknowledgement_note AS "acknowledgementNote", resolution_note AS "resolutionNote"',
         f"AND {VISIBLE_MISMATCH_SQL}",
     ),
+    # The prefixes trace a leaked key to the key that has to be revoked.
     "api-keys": ResourceQuery(
-        "api_keys",
-        'public_id AS "id", name, scopes, status, revoked_at AS "revokedAt"',
+        "(SELECT k.*, (SELECT json_agg(json_build_object('version', v.version, "
+        "'prefix', v.public_prefix, 'status', v.status, 'lastUsedAt', v.last_used_at) "
+        "ORDER BY v.version DESC) FROM api_key_versions v WHERE v.api_key_id = k.id) AS versions "
+        "FROM api_keys k) AS key_rows",
+        'public_id AS "id", name, scopes, status, revoked_at AS "revokedAt", versions, '
+        'rate_limit_rps AS "rateLimitRps", rate_limit_burst AS "rateLimitBurst"',
     ),
+    # Sign-ins and membership changes belong to the organisation, so every environment lists them.
     "audit-logs": ResourceQuery(
-        "audit_records",
-        'public_id AS "id", actor_type AS "actorType", action, target_type AS "targetType", '
-        'target_id AS "targetId", details',
+        "(SELECT r.id, r.public_id, r.created_at, r.actor_type, r.action, r.target_type, "
+        "r.target_id, r.details, r.organisation_id, e.id AS environment_id, "
+        "CASE WHEN r.environment_id IS NULL THEN 'ORGANISATION' ELSE 'ENVIRONMENT' END AS scope "
+        "FROM audit_records r JOIN environments e ON e.organisation_id = r.organisation_id "
+        "AND (r.environment_id = e.id OR r.environment_id IS NULL)) AS audit_rows",
+        'public_id AS "id", scope, actor_type AS "actorType", action, '
+        'target_type AS "targetType", target_id AS "targetId", details',
     ),
     "usage": ResourceQuery(
         "request_logs",
@@ -115,6 +135,7 @@ _RESOURCES: dict[str, ResourceQuery] = {
     "payments": ResourceQuery(
         "payment_intents",
         'public_id AS "id", merchant_reference AS "merchantReference", amount, currency, status',
+        statuses=PAYMENT_STATUSES,
     ),
     "journals": ResourceQuery(
         "journals",
@@ -193,10 +214,10 @@ def list_operations_resource(
             http_status=404,
         )
     if status is not None:
-        if resource not in _STATUS_FILTER_RESOURCES:
+        if not definition.statuses:
             raise _invalid_status_filter(f"{resource} cannot be filtered by status")
-        if status not in PAYMENT_STATUSES:
-            raise _invalid_status_filter("Unknown payment status")
+        if status not in definition.statuses:
+            raise _invalid_status_filter(f"Unknown status for {resource}")
     environment = _environment_scope(
         session, principal=principal, environment_public_id=environment_public_id
     )

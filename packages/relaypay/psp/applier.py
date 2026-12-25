@@ -238,7 +238,7 @@ def _prepare(
             _finish(event, "IGNORED", decision.reason)
             return _Prepared(operation.id, finished_status="IGNORED")
         if not isinstance(decision, Apply):
-            report_contradiction(operation)
+            report_contradiction(session, operation)
             return _Prepared(operation.id, review_reason=decision.reason)
 
         sequence = (
@@ -354,7 +354,7 @@ def process_psp_event(
                     _finish(event, "IGNORED", "DUPLICATE")
                 else:
                     _finish(event, "REVIEW", "CONTRADICTS_TERMINAL_STATE")
-                    report_contradiction(operation)
+                    report_contradiction(session, operation)
                 return event.status
         _finish(event, "APPLIED")
         return event.status

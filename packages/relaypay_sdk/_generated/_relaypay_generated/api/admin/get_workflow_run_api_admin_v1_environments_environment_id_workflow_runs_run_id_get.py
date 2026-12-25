@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.response_get_workflow_run_api_admin_v1_environments_environment_id_workflow_runs_run_id_get import ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet
 from ...types import UNSET, Unset
 from typing import cast
@@ -49,7 +49,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet | None:
     if response.status_code == 200:
         response_200 = ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet.from_dict(response.json())
 
@@ -58,7 +58,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -70,7 +70,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -87,7 +87,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]:
+) -> Response[ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]:
     """ Get Workflow Run
 
     Args:
@@ -101,7 +101,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]
+        Response[ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]
      """
 
 
@@ -127,7 +127,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet | None:
+) -> ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet | None:
     """ Get Workflow Run
 
     Args:
@@ -141,7 +141,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet
+        ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet
      """
 
 
@@ -162,7 +162,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]:
+) -> Response[ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]:
     """ Get Workflow Run
 
     Args:
@@ -176,7 +176,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]
+        Response[ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet]
      """
 
 
@@ -202,7 +202,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet | None:
+) -> ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet | None:
     """ Get Workflow Run
 
     Args:
@@ -216,7 +216,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet
+        ErrorResponse | ResponseGetWorkflowRunApiAdminV1EnvironmentsEnvironmentIdWorkflowRunsRunIdGet
      """
 
 

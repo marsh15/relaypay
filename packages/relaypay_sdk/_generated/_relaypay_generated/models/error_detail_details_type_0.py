@@ -14,12 +14,12 @@ from ..types import UNSET, Unset
 
 
 
-T = TypeVar("T", bound="ResponsePostSettlementPolicyApiAdminV1EnvironmentsEnvironmentIdSettlementPoliciesPost")
+T = TypeVar("T", bound="ErrorDetailDetailsType0")
 
 
 
 @_attrs_define
-class ResponsePostSettlementPolicyApiAdminV1EnvironmentsEnvironmentIdSettlementPoliciesPost:
+class ErrorDetailDetailsType0:
     
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -40,12 +40,12 @@ class ResponsePostSettlementPolicyApiAdminV1EnvironmentsEnvironmentIdSettlementP
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        response_post_settlement_policy_api_admin_v1_environments_environment_id_settlement_policies_post = cls(
+        error_detail_details_type_0 = cls(
         )
 
 
-        response_post_settlement_policy_api_admin_v1_environments_environment_id_settlement_policies_post.additional_properties = d
-        return response_post_settlement_policy_api_admin_v1_environments_environment_id_settlement_policies_post
+        error_detail_details_type_0.additional_properties = d
+        return error_detail_details_type_0
 
     @property
     def additional_keys(self) -> list[str]:

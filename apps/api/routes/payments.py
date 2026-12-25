@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import Response
 from relaypay.config import Settings
 from relaypay.contracts import (
+    CreatedCustomer,
+    CreatedPaymentIntent,
     CustomerCreate,
     EmptyCommand,
     PaymentIntentCreate,
     PaymentIntentPage,
+    PaymentIntentView,
     RefundCreate,
 )
 from relaypay.errors import RelayPayError
@@ -31,6 +34,8 @@ from relaypay.payments.service import (
 )
 from relaypay.provider_operations.service import ProviderTransport, dispatch_operation
 from sqlalchemy.orm import Session, sessionmaker
+
+from apps.api.routes.responses import COMMAND, OUTCOME, READ_ERRORS, WRITE_ERRORS
 
 
 def _http_response(result: HTTPResult) -> Response:
@@ -156,7 +161,11 @@ def build_payments_router(
     IdempotencyKeyDep = Annotated[str, Depends(deps.idempotency_key)]
     dispatch_after_commit = deps.dispatch_after_commit
 
-    @router.post("/customers", status_code=201)
+    @router.post(
+        "/customers",
+        status_code=201,
+        responses={201: {"model": CreatedCustomer}, **WRITE_ERRORS},
+    )
     def post_customer(payload: CustomerCreate, principal: PrincipalDep) -> Response:
         require_scopes(principal, "customers:write")
         customer = create_customer(
@@ -177,7 +186,11 @@ def build_payments_router(
             media_type="application/json",
         )
 
-    @router.post("/payment_intents", status_code=201)
+    @router.post(
+        "/payment_intents",
+        status_code=201,
+        responses={201: {"model": CreatedPaymentIntent}, **WRITE_ERRORS},
+    )
     def post_payment_intent(
         payload: PaymentIntentCreate,
         principal: PrincipalDep,
@@ -203,7 +216,7 @@ def build_payments_router(
             )
         )
 
-    @router.get("/payment_intents", response_model=PaymentIntentPage)
+    @router.get("/payment_intents", response_model=PaymentIntentPage, responses=READ_ERRORS)
     def get_payment_intents(
         principal: PrincipalDep,
         limit: Annotated[int, Query(ge=1, le=100)] = 25,
@@ -224,7 +237,10 @@ def build_payments_router(
         )
         return PaymentIntentPage(data=page.data, nextCursor=page.next_cursor)
 
-    @router.get("/payment_intents/{payment_intent_id}")
+    @router.get(
+        "/payment_intents/{payment_intent_id}",
+        responses={200: {"model": PaymentIntentView}, **READ_ERRORS},
+    )
     def get_payment_intent(payment_intent_id: str, principal: PrincipalDep) -> Response:
         require_scopes(principal, "payments:read")
         return _http_response(
@@ -236,7 +252,9 @@ def build_payments_router(
             )
         )
 
-    @router.post("/payment_intents/{payment_intent_id}/authorize", status_code=202)
+    @router.post(
+        "/payment_intents/{payment_intent_id}/authorize", status_code=202, responses=COMMAND
+    )
     def post_authorize(
         payment_intent_id: str,
         payload: EmptyCommand,
@@ -260,13 +278,13 @@ def build_payments_router(
                         body=payload,
                     ),
                     key_pepper=settings.IDEMPOTENCY_KEY_PEPPER.get_secret_value(),
-                    hold_seconds=settings.AUTH_HOLD_SECONDS,
+                    default_hold_seconds=settings.AUTH_HOLD_SECONDS,
                 ),
                 principal,
             )
         )
 
-    @router.post("/payment_intents/{payment_intent_id}/capture", status_code=202)
+    @router.post("/payment_intents/{payment_intent_id}/capture", status_code=202, responses=COMMAND)
     def post_capture(
         payment_intent_id: str,
         payload: EmptyCommand,
@@ -295,7 +313,7 @@ def build_payments_router(
             )
         )
 
-    @router.post("/payment_intents/{payment_intent_id}/refunds", status_code=202)
+    @router.post("/payment_intents/{payment_intent_id}/refunds", status_code=202, responses=COMMAND)
     def post_refund(
         payment_intent_id: str,
         payload: RefundCreate,
@@ -325,7 +343,10 @@ def build_payments_router(
             )
         )
 
-    @router.get("/operations/{operation_id}")
+    @router.get(
+        "/operations/{operation_id}",
+        responses={**READ_ERRORS, **OUTCOME},
+    )
     def get_operation(operation_id: str, principal: PrincipalDep) -> Response:
         require_scopes(principal, "payments:read")
         return _http_response(
