@@ -7,6 +7,7 @@ Most tests inject fixed deciders: they test the applier's plumbing, not the orde
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 import pytest
 from relaypay.provider_operations.models import (
     OperationHistory,
@@ -27,7 +28,7 @@ from relaypay.psp.types import Apply, Decision, Ignore, NormalizedPspEvent, Oper
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import database_error, relaypay_factory, require_postgres
 from tests.support.fake_provider import ACCOUNT_ID, FakeProvider, Outcome
 from tests.support.psp import WEBHOOK_SECRET, signed_event
 from tests.support.world import (
@@ -283,6 +284,28 @@ def test_a_webhook_that_contradicts_a_finished_operation_is_reported(
     assert reported_contradictions(factory, world) == [
         ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation.public_id)
     ]
+
+
+@pytest.mark.parametrize(
+    ("fault", "counted"),
+    [(psycopg.errors.DeadlockDetected("deadlock"), 0), (psycopg.errors.CheckViolation("no"), 1)],
+)
+def test_a_database_fault_does_not_count_against_the_operation(
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    fault: psycopg.Error,
+    counted: int,
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-apply-fault")
+    _deliver(factory, _effect(provider, operation))
+
+    def finalize(*args: object, **kwargs: object) -> None:
+        raise database_error(fault)
+
+    monkeypatch.setattr(applier, "finalize_verified_attempt", finalize)
+    _run(factory, world, _apply)
+
+    assert _operation(factory, operation.public_id).apply_failure_count == counted
 
 
 def test_a_repeatedly_failing_event_is_dead_lettered(factory: sessionmaker[Session]) -> None:

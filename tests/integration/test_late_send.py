@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import partial
 
+import psycopg
 import pytest
 from relaypay.contracts import EmptyCommand
 from relaypay.errors import RelayPayError
@@ -28,7 +29,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from scripts.chaos.driver import BANK_ACCOUNT, BANK_SECRET, LocalBankTransport, bank_factory
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import database_error, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome, ProviderEffectRecord
 from tests.support.operator_http import admin_client, console_user
 from tests.support.snapshots import fake_provider_effects
@@ -45,6 +46,7 @@ from tests.support.world import (
     operation_status,
     paid_payment,
     payment_row,
+    recover,
     refund,
     reported_contradictions,
     request_payout,
@@ -407,6 +409,42 @@ def test_a_success_that_loses_the_race_to_finish_the_operation_is_reported(
     assert reported_contradictions(factory, world) == [
         ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation)
     ]
+
+
+@pytest.mark.parametrize(
+    ("fault", "after_three_tries"),
+    [
+        (psycopg.errors.DeadlockDetected("deadlock"), ("PROCESSING", None, 0)),
+        (psycopg.errors.CheckViolation("no"), ("REQUIRES_REVIEW", "APPLY_FAILURE", 3)),
+    ],
+)
+def test_only_the_operation_s_own_failures_send_it_to_review(
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    fault: psycopg.Error,
+    after_three_tries: tuple[str, str | None, int],
+) -> None:
+    """The answer is recorded each time; what fails is writing its consequences."""
+    world, provider = build_world(factory, label="apply-failures"), FakeProvider()
+    operation = authorize(factory, world, create_payment(factory, world))
+
+    def finalize(*args: object, **kwargs: object) -> None:
+        raise database_error(fault)
+
+    monkeypatch.setattr(operations, "finalize_verified_attempt", finalize)
+    dispatch(factory, world, operation, provider)
+    for _ in range(2):
+        recover(factory, world, operation, provider)
+
+    with factory() as session, session.begin():
+        state = session.execute(
+            select(
+                ProviderOperation.status,
+                ProviderOperation.review_reason,
+                ProviderOperation.apply_failure_count,
+            ).where(ProviderOperation.public_id == operation)
+        ).one()
+    assert tuple(state) == after_three_tries
 
 
 def test_a_provider_success_recorded_here_as_failed_breaks_an_invariant(

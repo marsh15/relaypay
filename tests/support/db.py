@@ -9,10 +9,11 @@ import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+import psycopg
 import pytest
 from relaypay.database import build_engine, build_session_factory
 from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -151,3 +152,11 @@ def require_postgres(url: str | None = None) -> None:
         pytest.skip(f"PostgreSQL is unreachable: {type(error).__name__}")
     finally:
         engine.dispose()
+
+
+def database_error(original: psycopg.Error, *, invalidated: bool = False) -> DBAPIError:
+    """``original`` as SQLAlchemy raises it."""
+    error = DBAPIError.instance("SELECT 1", {}, original, psycopg.Error)
+    assert isinstance(error, DBAPIError)
+    error.connection_invalidated = invalidated
+    return error
