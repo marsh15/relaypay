@@ -9,7 +9,7 @@ import { Digest, Money, StateBadge, Timestamp } from "@/components/evidence/shar
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { fieldLabel } from "@/lib/field-label";
 import { needsRole, permissionsFor, type Permissions } from "@/lib/permissions";
-import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
+import { locateEnvironment, readRecord, requireSession } from "@/lib/server-reads";
 import { DisputeActions, type Draft } from "./dispute-actions";
 
 export const metadata: Metadata = { title: "Dispute case" };
@@ -156,12 +156,10 @@ export default async function DisputeCasePage({
   const [{ caseId }, query] = await Promise.all([params, searchParams]);
   const path = `/disputes/${encodeURIComponent(caseId)}`;
   const session = await requireSession(path, query.environment);
-  const environmentId = requireEnvironmentId(query.environment);
+  const record = (id: string) => `/api/admin/v1/environments/${id}/disputes/${encodeURIComponent(caseId)}`;
+  const environmentId = await locateEnvironment(query.environment, path, record);
   const environmentPath = `/api/admin/v1/environments/${environmentId}`;
-  const item = await readRecord<DisputeCase>(
-    `${environmentPath}/disputes/${encodeURIComponent(caseId)}`,
-    consoleLoginPath(path, environmentId),
-  );
+  const item = await readRecord<DisputeCase>(record(environmentId), consoleLoginPath(path, environmentId));
   const permissions = permissionsFor(session.organisationRole);
   const draft = item.drafts[0] ?? null;
   // A new draft invalidates every package before it, so any other package holds the newest draft.

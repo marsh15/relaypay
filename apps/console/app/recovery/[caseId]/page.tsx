@@ -16,7 +16,7 @@ import { SafeJson } from "@/components/evidence/safe-json";
 import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { needsRole, permissionsFor } from "@/lib/permissions";
-import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
+import { locateEnvironment, readRecord, requireSession } from "@/lib/server-reads";
 import { StartAction, StartCharge, StopRecovery } from "./recovery-actions";
 
 export const metadata: Metadata = { title: "Recovery case" };
@@ -86,12 +86,10 @@ export default async function RecoveryCasePage({
   const [{ caseId }, query] = await Promise.all([params, searchParams]);
   const path = `/recovery/${encodeURIComponent(caseId)}`;
   const session = await requireSession(path, query.environment);
-  const environmentId = requireEnvironmentId(query.environment);
+  const record = (id: string) => `/api/admin/v1/environments/${id}/recovery-cases/${encodeURIComponent(caseId)}`;
+  const environmentId = await locateEnvironment(query.environment, path, record);
   const environmentPath = `/api/admin/v1/environments/${environmentId}`;
-  const item = await readRecord<RecoveryCase>(
-    `${environmentPath}/recovery-cases/${encodeURIComponent(caseId)}`,
-    consoleLoginPath(path, environmentId),
-  );
+  const item = await readRecord<RecoveryCase>(record(environmentId), consoleLoginPath(path, environmentId));
   const { customer, failedAttempt, invoice, subscription } = item;
   const operate = permissionsFor(session.organisationRole).operate;
   const name = customer.displayName ?? customer.merchantCustomerReference;
