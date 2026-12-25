@@ -1,8 +1,9 @@
-"""Prove that RelayPay 0042 and 0043 and commerce 0002 keep every row, both ways.
+"""Prove that RelayPay 0042 to 0044 and commerce 0002 keep every row, both ways.
 
 In isolated schemas at the releases before them:
 
-1. The upgrades change no existing row.
+1. The upgrades change no attempt and no link. Of the operations in review, only those that wait for
+   the provider's answer get a next lookup, because the release before them had stopped asking.
 2. An unknown attempt then takes one verified outcome, a stored command answer cannot be changed,
    and a failed payment link can be kept.
 3. The RelayPay downgrade is clean while nothing uses the new room, and refused, changing nothing,
@@ -22,6 +23,7 @@ from alembic import command
 from alembic.config import Config
 from relaypay.identity.models import AdminCommandAnswer
 from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder, CommercePaymentLink
+from relaypay.provider_operations.models import ProviderOperation
 from relaypay.subscriptions.models import RecurringPaymentAttempt
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -89,13 +91,33 @@ def _attempt(provider_attempt_id: str, number: int, outcome: str) -> RecurringPa
     )
 
 
+def _in_review(reason: str) -> ProviderOperation:
+    """An operation in review as the previous release left it: sent, and with no next lookup."""
+    return ProviderOperation(
+        public_id=f"op_{uuid.uuid4().hex}",
+        organisation_id=uuid.uuid4(),
+        environment_id=uuid.uuid4(),
+        payment_intent_id=uuid.uuid4(),
+        resource_type="CAPTURE",
+        resource_id=uuid.uuid4(),
+        kind="CAPTURE",
+        stable_provider_key=f"capture:{uuid.uuid4().hex}",
+        status="REQUIRES_REVIEW",
+        review_reason=reason,
+        provider_request_bytes=b"{}",
+        provider_request_sha256=bytes(32),
+        attempt_count=6,
+        last_sent_at=datetime.now(UTC),
+    )
+
+
 def _add(engine: Engine, row: object) -> None:
     with Session(engine) as session, session.begin():
         session.add(row)
 
 
 def _verify_relaypay() -> None:
-    before, after = "0041_one_active_connector", "0043_resolve_unknown_attempts"
+    before, after = "0041_one_active_connector", "0044_ask_again_in_review"
     attempts, answers = "recurring_payment_attempts", "admin_command_answers"
     with _isolated(RELAYPAY_CONFIG_PATH, "RELAYPAY_MIGRATION_DATABASE_URL") as (config, engine):
         command.upgrade(config, before)
@@ -104,9 +126,19 @@ def _verify_relaypay() -> None:
             _add(engine, _attempt(name, 1, "TRANSPORT_UNKNOWN"))
         original = _rows(engine, attempts)
         _refused(lambda: _add(engine, _attempt("first", 2, "VERIFIED_FAILED")), IntegrityError)
+        _without_foreign_keys(engine, "provider_operations")
+        # Nor do these need the resource that a trigger looks for.
+        _run(engine, "ALTER TABLE provider_operations DISABLE TRIGGER USER")
+        for reason in ("PROVIDER_INDETERMINATE", "PENDING_DEADLINE_EXCEEDED", "INVALID_EVIDENCE"):
+            _add(engine, _in_review(reason))
 
         command.upgrade(config, after)
         assert _rows(engine, attempts) == original, "the upgrade changed an attempt"
+        with engine.connect() as connection:
+            asked_again = connection.scalars(
+                text("SELECT review_reason FROM provider_operations WHERE next_lookup_at <= now()")
+            ).all()
+        assert set(asked_again) == {"PROVIDER_INDETERMINATE", "PENDING_DEADLINE_EXCEEDED"}
         command.downgrade(config, before)
         assert _rows(engine, attempts) == original, "the downgrade changed an attempt"
 
@@ -198,7 +230,9 @@ def _verify_commerce() -> None:
 def main() -> None:
     _verify_relaypay()
     _verify_commerce()
-    print("0042/0043 and commerce 0002: rows kept, new room used, downgrades as documented: PASS")
+    print(
+        "0042 to 0044 and commerce 0002: rows kept, new room used, downgrades as documented: PASS"
+    )
 
 
 if __name__ == "__main__":

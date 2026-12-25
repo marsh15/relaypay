@@ -1,6 +1,9 @@
 import type { ApiError } from "@/lib/types";
 
-export type CommandResult<T> = { ok: true; value: T } | { ok: false; message: string };
+/** `refusal` is what the API said when it refused; without it the outcome is unknown or nothing was sent. */
+export type CommandResult<T> =
+  | { ok: true; value: T; status: number }
+  | { ok: false; message: string; refusal?: ApiError["error"] };
 
 // A lost response does not mean the command was lost, so never call this a failure.
 const unknownOutcome = "RelayPay did not confirm this request, and it may have been recorded.";
@@ -13,7 +16,7 @@ const unanswered = new Map<string, string>();
 
 /**
  * Sends one operator command. Never throws, so callers always leave their busy state.
- * Set `repeatable` only for a route that honours the Idempotency-Key.
+ * Set `repeatable` only for a route that recognises a repeat, by the Idempotency-Key or a reference in the body.
  */
 export async function sendCommand<T>(
   path: string,
@@ -43,10 +46,10 @@ export async function sendCommand<T>(
     });
     const answer: unknown = await response.json();
     if (response.status < 500) unanswered.delete(command);
-    if (response.ok) return { ok: true, value: answer as T };
+    if (response.ok) return { ok: true, value: answer as T, status: response.status };
     if (response.status === 401) return { ok: false, message: signedOut };
-    const message = (answer as ApiError).error?.message;
-    return message ? { ok: false, message } : unknown;
+    const refusal = (answer as ApiError).error;
+    return refusal?.message ? { ok: false, message: refusal.message, refusal } : unknown;
   } catch {
     return unknown;
   }

@@ -28,19 +28,32 @@ const statuses = ["OPEN", "ACKNOWLEDGED", "RESOLVED"] as const;
 const mismatchLimit = 500;
 
 /** An empty list is good news only when every run finished, so say which case this is. */
-function emptiness(runs: Run[] | null, status: string | undefined): [title: string, detail: string] {
+function emptiness(
+  runs: Run[] | null,
+  status: string | undefined,
+  statement: string | undefined,
+): [title: string, detail: string] {
   if (runs === null) {
     return ["No mismatches to show", "The runs could not be read, so this does not mean that everything matched."];
   }
   if (runs.length === 0) {
     return ["Nothing has been compared", "No statement has been imported into this environment."];
   }
-  const pending = pendingWork(runs);
+  const chosen = statement ? runs.filter((run) => run.id === statement) : runs;
+  if (chosen.length === 0) {
+    return ["This statement is not in the list above", "It may belong to another environment."];
+  }
+  const pending = pendingWork(chosen);
   if (pending) return ["No mismatches so far", `${pending}, so this does not mean that everything matched.`];
   if (status) {
-    return [`No ${status.toLowerCase()} mismatches`, "Every run finished. Mismatches with another status may exist."];
+    return [
+      `No ${status.toLowerCase()} mismatches`,
+      `${statement ? "The run" : "Every run"} finished. Mismatches with another status may exist.`,
+    ];
   }
-  return ["Everything matched", "Every run finished, and each statement agrees with the RelayPay records."];
+  return statement
+    ? ["This statement matched", "Its run finished, and every item agrees with the RelayPay records."]
+    : ["Everything matched", "Every run finished, and each statement agrees with the RelayPay records."];
 }
 
 function Amount({ paise }: { paise: number | null }) {
@@ -66,7 +79,7 @@ export default async function MismatchesPage({
       ])
     : [[], []];
   const pending = runs ? pendingWork(runs) : null;
-  const [emptyTitle, emptyDetail] = emptiness(runs, status);
+  const [emptyTitle, emptyDetail] = emptiness(runs, status, query.run);
   const operate = permissionsFor(session.organisationRole).operate;
 
   return (

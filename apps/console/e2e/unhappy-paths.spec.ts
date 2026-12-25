@@ -1,23 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Cookie, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { type Operator, signIn } from "./support";
 
-const credentials = { email: "admin@northstar.test", password: "RelayPay-Northstar-2026!" };
-let session: Cookie[] = [];
+let operator: Operator;
 
-// One sign-in for the whole file: the API allows ten a minute and the other journeys use them.
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(150_000);
-  const context = await browser.newContext();
-  await expect(async () => {
-    const response = await context.request.post("/backend/api/session/login", { data: credentials });
-    expect(response.status()).toBe(200);
-  }).toPass({ intervals: [15_000], timeout: 120_000 });
-  session = await context.cookies();
-  await context.close();
+  operator = await signIn(browser);
 });
 
 async function open(page: Page, path: string) {
-  await page.context().addCookies(session);
+  await page.context().addCookies(operator.cookies);
   await page.goto(path);
 }
 
@@ -135,8 +128,8 @@ test("a member of several organisations can name the one to sign in to", async (
     });
   });
   await page.goto("/login");
-  await page.getByLabel("Email").fill(credentials.email);
-  await page.getByLabel("Password").fill(credentials.password);
+  await page.getByLabel("Email").fill("admin@northstar.test");
+  await page.getByLabel("Password").fill("any password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByLabel("Organisation ID").fill(organisationId);
   await page.getByRole("button", { name: "Sign in" }).click();

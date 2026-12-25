@@ -88,7 +88,7 @@ invoice succeeds. Refund the second payment with the recurring-payment provider.
    `STATUS_MISMATCH` for a provider operation.
 3. Settle the difference with the counterparty: a refund, or recovering a second payment. RelayPay posts no
    correcting journal ([limitations](../limitations.md)).
-4. Write down what was done. *Resolve* in the review queue, or `POST {E}/contradictions/{id}/resolve` with a
+4. Write down what was done. *Record what was done* in the review queue, or `POST {E}/contradictions/{id}/resolve` with a
    note (administrator or analyst), closes the entry and keeps both; the note cannot be changed later. If a
    statement also shows a mismatch, close that with its own note.
 5. Find the cause. The usual ones are a counterparty that answered "not found" for something it had

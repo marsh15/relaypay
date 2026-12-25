@@ -40,7 +40,8 @@ Compose checks the last one as the poller's health check (`apps/worker/health.py
 `docker compose ps` shows a poller that hangs as `unhealthy`.
 
 The API and the poller write their log lines to standard error from `LOG_LEVEL` up. The API writes one
-JSON line per request with the fields listed above, except for successful health checks and scrapes.
+line per request, except for successful health checks and scrapes: the time, then a JSON object with the
+request ID, method, route template, status and duration.
 Every audit entry is also logged, with its ids and without its details.
 
 `/metrics` on the API and the poller port are unauthenticated and expose route shapes, latencies,

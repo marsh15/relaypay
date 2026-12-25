@@ -70,6 +70,7 @@ MAX_EVENT_ATTEMPTS = 5
 @dataclass(frozen=True, slots=True)
 class EventClaim:
     event_id: uuid.UUID
+    public_id: str
     lease_token: uuid.UUID
 
 
@@ -121,7 +122,7 @@ def claim_psp_events(
             event.status = "PROCESSING"
             event.lease_token = token
             event.lease_expires_at = now + timedelta(seconds=lease_seconds)
-            claims.append(EventClaim(event.id, token))
+            claims.append(EventClaim(event.id, event.public_id, token))
     return claims
 
 
@@ -366,5 +367,5 @@ def run_psp_event_batch(
                 factory, claim, provider_account_id=provider_account_id, decider=decider
             )
         except Exception:  # one bad event must not stall the rest
-            logger.exception("psp_event_apply_failed", extra={"psp_event_id": str(claim.event_id)})
+            logger.exception("psp_event_apply_failed event=%s", claim.public_id)
     return len(claims)

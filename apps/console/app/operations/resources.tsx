@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { FeeLimits, FeeRate } from "@/components/evidence/fee-terms";
+import { ReplayDeliveryButton } from "@/components/evidence/replay-delivery-button";
 import { SafeJson } from "@/components/evidence/safe-json";
 import { Digest, Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { SubjectLink, type Subject } from "@/components/subject-link";
@@ -256,11 +257,23 @@ export const resources = {
       ["Event", (row) => <Named id={row.id}>{row.eventType}</Named>],
       ["For", (row, scope) => <SubjectLink subject={row} environmentId={scope.environmentId} />],
       ["Why", (row) => <code>{row.lastErrorCode ?? "—"}</code>],
-      ["Replay", (row) => (row.replayStatus ? <StateBadge state={row.replayStatus} /> : "Not replayed")],
+      ["Replay", (row, scope) => (
+        <>
+          {row.replayStatus ? <StateBadge state={row.replayStatus} /> : "Not replayed"}
+          {scope.csrfToken ? (
+            <ReplayDeliveryButton
+              deliveryId={row.id}
+              eventType={row.eventType}
+              status={row.status}
+              csrfToken={scope.csrfToken}
+            />
+          ) : null}
+        </>
+      )],
       ["Attempts", (row) => row.attemptCount, "count"],
       ["Given up", (row) => <Time value={row.deadLetteredAt} />],
     ],
-    { note: "The merchant never received these. Fix what refused them, then replay each one on its payment's page." },
+    { note: "The merchant never received these. Fix what refused them, then an administrator can replay each one." },
   ),
   reconciliation: resource<
     Recorded & { type: string; status: string; acknowledgementNote: string | null; resolutionNote: string | null }

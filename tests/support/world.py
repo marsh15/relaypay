@@ -47,7 +47,12 @@ from relaypay.payments.service import (
     initiate_refund,
     initiate_void,
 )
-from relaypay.payouts.service import CommandResult, create_beneficiary, create_payout
+from relaypay.payouts.service import (
+    CommandResult,
+    create_beneficiary,
+    create_payout,
+    create_retry,
+)
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.provider_operations.recovery import claim_specific_operation, recover_claim
 from relaypay.provider_operations.service import ProviderTransport, dispatch_operation
@@ -550,6 +555,25 @@ def request_payout(
             route_template="/environments/{environment_id}/payouts",
             path_params={"environment_id": world.environment_public_id},
             body=body,
+        ),
+        key_pepper=world.key_pepper,
+    )
+
+
+def retry_payout(factory: sessionmaker[Session], world: World, payout_id: str) -> CommandResult:
+    """Repeat a failed payout via the real ``create_retry``."""
+    return create_retry(
+        factory,
+        principal=world.admin_principal,
+        environment_public_id=world.environment_public_id,
+        payout_public_id=payout_id,
+        idempotency_key=f"retry-{uuid.uuid4().hex}",
+        fingerprint=build_fingerprint(
+            api_version="admin-v1",
+            method="POST",
+            route_template="/environments/{environment_id}/payouts/{payout_id}/attempts",
+            path_params={"environment_id": world.environment_public_id, "payout_id": payout_id},
+            body=EmptyCommand(),
         ),
         key_pepper=world.key_pepper,
     )

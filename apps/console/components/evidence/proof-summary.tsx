@@ -1,4 +1,5 @@
 import type { Evidence } from "@/lib/evidence-types";
+import { keepsAsking, requestNames } from "@/lib/review-reasons";
 import { Money, StateBadge } from "./shared";
 
 /** What the customer may see while the result of a request is unknown. */
@@ -8,9 +9,6 @@ const consequences: Record<string, string> = {
   REFUND: "may already be back with the customer",
   VOID: "may already be released to the customer",
 };
-const requests: Record<string, string> = {
-  AUTHORIZE: "Authorization", CAPTURE: "Capture", REFUND: "Refund", VOID: "Void",
-};
 
 export function ProofSummary({ evidence }: { evidence: Evidence }) {
   const { amount, status, refundAvailability } = evidence.paymentIntent;
@@ -19,6 +17,9 @@ export function ProofSummary({ evidence }: { evidence: Evidence }) {
   // The payment's own status says nothing about a request whose result is unknown.
   const open = evidence.providerOperations.findLast((item) =>
     ["PROCESSING", "REQUIRES_REVIEW"].includes(item.status),
+  );
+  const asking = open?.status === "PROCESSING" || keepsAsking(
+    evidence.operationHistory.findLast((item) => item.operationId === open?.id && item.to === "REQUIRES_REVIEW")?.reason,
   );
   const atStake = evidence.resources.find((item) => item.operationId === open?.id)?.amount ?? amount;
   const captureEvents = evidence.events.filter((item) => item.type === "payment.captured.v1");
@@ -45,7 +46,7 @@ export function ProofSummary({ evidence }: { evidence: Evidence }) {
           {waiting
             ? "Waiting for the customer to approve"
             : open
-              ? `${requests[open.kind] ?? open.kind} result not verified`
+              ? `${requestNames[open.kind] ?? open.kind} result not verified`
               : captured
                 ? "Capture finalized"
                 : "Payment summary"}
@@ -74,8 +75,11 @@ export function ProofSummary({ evidence }: { evidence: Evidence }) {
       {open && !waiting ? (
         <div className="callout callout-waiting">
           <p>
-            <Money paise={atStake} /> {consequences[open.kind] ?? "may have moved"}. RelayPay keeps asking the
-            provider. <a href={`#${open.id}`}>See what was sent</a>
+            <Money paise={atStake} /> {consequences[open.kind] ?? "may have moved"}.{" "}
+            {asking
+              ? "RelayPay keeps asking the provider."
+              : "RelayPay does not ask again by itself, so a person has to ask the provider."}{" "}
+            <a href={`#${open.id}`}>See what was sent</a>
           </p>
         </div>
       ) : null}

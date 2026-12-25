@@ -6,6 +6,7 @@ import { EnvironmentPicker } from "@/components/environment-picker";
 import { Money, StateBadge, stateLabel, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readMerchantAccounts } from "@/lib/merchant-accounts";
+import { requestNames } from "@/lib/review-reasons";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 import type { ListPage } from "@/lib/types";
 
@@ -22,9 +23,6 @@ type Payment = {
   createdAt: string;
 };
 
-const unverified: Record<string, string> = {
-  AUTHORIZE: "Authorization", CAPTURE: "Capture", REFUND: "Refund", VOID: "Void",
-};
 const statuses = [
   "created",
   "requires_action",
@@ -174,7 +172,7 @@ export default async function PaymentsWorkspace({
                       <td>
                         <StateBadge state={payment.status} />
                         {payment.unverified && payment.status !== "requires_action" ? (
-                          <div>{unverified[payment.unverified] ?? payment.unverified} result not verified</div>
+                          <div>{requestNames[payment.unverified] ?? payment.unverified} result not verified</div>
                         ) : null}
                       </td>
                       <td className="numeric">

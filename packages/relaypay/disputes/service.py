@@ -552,6 +552,11 @@ def mark_package_approved(
     return package
 
 
+def mark_package_rejected(session: Session, package: DisputePackageVersion) -> None:
+    """Give the case back to whoever drafts. The package stays, as a record of what was refused."""
+    session.get_one(DisputeCase, package.dispute_case_id).status = "DRAFTED"
+
+
 def submit_approved_package(
     factory: sessionmaker[Session],
     *,

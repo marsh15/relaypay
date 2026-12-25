@@ -37,5 +37,5 @@ export function useCommand(csrfToken: string) {
   }
 
   const answer: ReactNode = <p ref={answerRef} role="status" tabIndex={-1}>{message}</p>;
-  return { busy, say, send, answer };
+  return { busy, say, send, message, answer };
 }

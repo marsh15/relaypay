@@ -6,10 +6,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { disputeReasons } from "@/components/casework/disputes";
 import { tooLong } from "@/components/casework/limits";
+import { sendCommand } from "@/lib/console-command";
 import { withEnvironment } from "@/lib/console-redirect";
 import { parseHundredths } from "@/lib/fees";
 import { fieldLabel } from "@/lib/field-label";
 import { formatRupees } from "@/lib/format-money";
+import type { ApiError } from "@/lib/types";
 
 /** What each kind of evidence can look like. */
 const examples: Record<string, string> = {
@@ -25,54 +27,25 @@ const examples: Record<string, string> = {
 
 /** Messages by field. `evidence` is about the evidence as a whole. */
 type Problems = Record<string, string>;
-type Refusal = { code: string; message: string; details?: Record<string, unknown> | null };
-type Outcome = { id: string; created: boolean } | Refusal;
-
-const unconfirmed: Refusal = {
-  code: "",
-  message:
-    "RelayPay did not confirm this request, and it may have been recorded. Send it again unchanged: it cannot be recorded twice.",
-};
-
-/** Like sendCommand, but keeps the code and the details of a refusal, which name the field it is about. */
-async function record(path: string, csrfToken: string, body: unknown): Promise<Outcome> {
-  try {
-    const response = await fetch(`/backend${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-      body: JSON.stringify(body),
-    });
-    const answer = (await response.json()) as { id: string; error?: Refusal };
-    if (response.ok) return { id: answer.id, created: response.status === 201 };
-    if (response.status === 401) {
-      return {
-        code: "",
-        message: "Your session has ended, so nothing was recorded. Sign in again in another tab, then send this again.",
-      };
-    }
-    return answer.error ?? unconfirmed;
-  } catch {
-    return unconfirmed;
-  }
-}
 
 /** Puts a refusal at the field it is about. Empty when it is about none of them. */
-function placed({ code, message, details }: Refusal): Problems {
+function placed({ code, message, details }: NonNullable<ApiError["error"]>): Problems {
   switch (code) {
     case "RESOURCE_NOT_FOUND":
       return { paymentIntentId: "This environment has no payment with this ID." };
     case "DISPUTE_REFERENCE_REUSED":
-      return { networkDisputeId: `${message}. Check the reference, the payment, the reason and the amount.` };
+      return { networkDisputeId: `${message}. A recorded dispute cannot be changed: check the reference, or open the case.` };
     case "DISPUTE_AMOUNT_EXCEEDS_CAPTURED":
       return details?.capturedAmount
         ? { amount: `${message}. This payment captured ${formatRupees(Number(details.capturedAmount))}.` }
         : { paymentIntentId: "Nothing was captured on this payment, so there is nothing to dispute." };
     case "EVENT_CONTAINS_PII":
       return {
-        evidence: "Take out what identifies a person: an email address, a phone number or an account number.",
+        evidence:
+          "Take out what identifies a person: an email address, a phone number or an account number. A ten-digit number that starts with 6 to 9 counts as a phone number.",
       };
     case "DISPUTE_EVIDENCE_NOT_ASKED":
-      return { evidence: message };
+      return { evidence: message ?? "" };
     case "VALIDATION_ERROR": {
       const errors = (details?.errors ?? []) as Array<{ loc: Array<string | number>; msg: string }>;
       return Object.fromEntries(errors.map(({ loc, msg }) => [loc.at(-1), `${msg}.`]));
@@ -172,7 +145,7 @@ export function RecordDispute({
     show(found, form, "");
     if (Object.keys(found).length) return;
     setBusy(true);
-    const outcome = await record(`/api/admin/v1/environments/${environmentId}/disputes`, csrfToken, {
+    const sent = await sendCommand<{ id: string }>(`/api/admin/v1/environments/${environmentId}/disputes`, csrfToken, {
       paymentIntentId: values.paymentIntentId.trim(),
       networkDisputeId: values.networkDisputeId.trim(),
       reasonCode: values.reasonCode,
@@ -181,15 +154,15 @@ export function RecordDispute({
       evidence: Object.fromEntries(
         asked.map((field) => [field, (values[field] ?? "").trim()]).filter(([, text]) => text),
       ),
-    });
-    if ("code" in outcome) {
+    }, { repeatable: true });
+    if (!sent.ok) {
       setBusy(false);
-      show(placed(outcome), form, "Nothing was recorded.");
-      if (!form.querySelector('[aria-invalid="true"]')) setMessage(outcome.message);
+      show(sent.refusal ? placed(sent.refusal) : {}, form, "Nothing was recorded.");
+      if (!form.querySelector('[aria-invalid="true"]')) setMessage(sent.message);
       return;
     }
-    const path = withEnvironment(`/disputes/${outcome.id}`, environmentId);
-    if (outcome.created) {
+    const path = withEnvironment(`/disputes/${sent.value.id}`, environmentId);
+    if (sent.status === 201) {
       router.push(path);
       return;
     }

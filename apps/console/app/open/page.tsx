@@ -58,7 +58,8 @@ export default async function OpenRecord({
         <p>
           The search opens payments, operations, captures, refunds, events, deliveries, journals, merchant accounts,
           mismatches, settlement questions, recovery cases, disputes, risk reviews and agent runs by their ID, and
-          payments by the merchant&apos;s own reference. It looks in one environment at a time.
+          payments by the merchant&apos;s own reference. Payouts and their webhooks are listed under Operations. It
+          looks in one environment at a time.
         </p>
         <p><Link href={withEnvironment("/payments", environment?.id)}>All payments</Link></p>
       </main>

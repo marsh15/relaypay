@@ -323,7 +323,9 @@ def test_a_repeatedly_failing_event_is_dead_lettered(factory: sessionmaker[Sessi
     assert _operation(factory, operation.public_id).status == "PROCESSING"
 
 
-def test_one_failing_event_does_not_stall_the_batch(factory: sessionmaker[Session]) -> None:
+def test_one_failing_event_does_not_stall_the_batch(
+    factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
     world, first, first_provider = _lost_authorization(factory, "psp-apply-poison")
     poison = _deliver(factory, _effect(first_provider, first))
     second_payment = create_payment(factory, world)
@@ -343,6 +345,7 @@ def test_one_failing_event_does_not_stall_the_batch(factory: sessionmaker[Sessio
 
     assert _event(factory, poison).status == "PROCESSING"  # retried after the lease lapses
     assert _event(factory, poison).attempt_count == 1
+    assert f"psp_event_apply_failed event={_event(factory, poison).public_id}" in caplog.text
     assert _event(factory, healthy).status == "APPLIED"
     assert _operation(factory, second_id).status == "SUCCEEDED"
 

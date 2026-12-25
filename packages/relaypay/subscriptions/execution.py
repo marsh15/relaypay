@@ -640,9 +640,7 @@ def run_recovery_action_batch(
             # One action's failure (an unexpected network answer, a constraint violation) is
             # that action's alone: its transaction rolled back, so record the failure and let
             # every other tenant's due actions run. It is retried on a later batch.
-            logger.exception(
-                "subscription_recovery_action_failed", extra={"action_public_id": public_id}
-            )
+            logger.exception("subscription_recovery_action_failed action=%s", public_id)
             _rotate_failed_lookup(factory, action.id)
             processed += 1
             continue

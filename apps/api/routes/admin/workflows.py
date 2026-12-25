@@ -15,6 +15,7 @@ from relaypay.disputes.models import DisputeCase, DisputePackageVersion
 from relaypay.disputes.service import (
     lock_case_for_approval,
     mark_package_approved,
+    mark_package_rejected,
 )
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit
@@ -174,10 +175,12 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                     DisputePackageVersion.workflow_artifact_id == approval.artifact_id
                 )
             )
-            if package is not None and package.status == "FROZEN" and item.decision == "APPROVED":
+            if package is not None and item.decision == "APPROVED":
                 mark_package_approved(
                     session, package_public_id=package.public_id, approval=approval
                 )
+            elif package is not None:
+                mark_package_rejected(session, package)
             append_audit(
                 session,
                 principal=principal,

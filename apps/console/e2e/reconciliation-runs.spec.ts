@@ -60,6 +60,11 @@ test("the runs say what an empty list of mismatches means", async ({ page }) => 
   await expect(run.getByRole("cell").nth(3)).toHaveText("1");
   await expect(run.getByRole("cell").nth(4)).toHaveText("0");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // Other statements may not have matched, so the answer is about this one.
+  await page.getByLabel("Statement", { exact: true }).selectOption({ label: reference });
+  await page.getByRole("button", { name: "Apply filter" }).click();
+  await expect(page.getByRole("heading", { name: "This statement matched" })).toBeVisible();
 });
 
 test("a late statement item shows both times and the gap", async ({ page }) => {

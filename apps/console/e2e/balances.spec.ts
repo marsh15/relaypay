@@ -79,10 +79,11 @@ test("administrator adds a fee version and the next capture pays it", async ({ p
     await expect(fees.getByRole("row", { name: /IN EFFECT/i })).toContainText("2.50% + ₹3.00");
 
     const merchant = await Merchant.create(page.request, operator);
-    await merchant.capture(await merchant.authorised(100_000));
+    const reference = `fee-${crypto.randomUUID()}`;
+    await merchant.capture(await merchant.authorised(100_000, reference));
     await page.reload();
-    const newest = page.getByLabel("Scrollable balance entries table").getByRole("row").nth(1);
-    await expect(newest).toContainText("+₹966.96");
+    const entries = page.getByLabel("Scrollable balance entries table");
+    await expect(entries.getByRole("row", { name: reference })).toContainText("+₹966.96");
     await page.setViewportSize({ width: 320, height: 900 });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   } finally {

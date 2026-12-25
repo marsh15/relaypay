@@ -45,7 +45,7 @@ in v2 and the operator API.
 - **Reconciliation runs:** status, counts and retry, and an honest answer to what an empty mismatch list means.
 - Settlement questions name their merchant account, and a timing mismatch shows both times.
 - An operations analyst can ask the provider again, work on mismatches, retry a reconciliation run and resolve a
-  contradicted result. These used to need an administrator.
+  contradicted result. The first two used to need an administrator; the other two are new.
 - The audit log also records dispute, recovery, risk and approval commands, and names who acted.
 - The Scenario Lab and `make demo` no longer report a failed proof when the running poller delivers their event first.
 - Development stacks seed an analyst, an approver and a viewer beside the Northstar administrator.
@@ -58,7 +58,8 @@ in v2 and the operator API.
 
 ## Upgrading
 
-1. Back up PostgreSQL and apply the migrations: RelayPay `0042` and `0043`, commerce `0002`. Downgrading `0043` is
+1. Back up PostgreSQL and apply the migrations: RelayPay `0042` to `0044`, commerce `0002`. `0044` makes the poller
+   ask again about operations that an earlier outage left in review. Downgrading `0043` is
    refused once an unknown attempt has been resolved. Downgrading commerce `0002` deletes the links of failed payments.
 2. `PROVIDER_NOT_FOUND_GRACE_SECONDS` below 60 now stops the service at start.
 3. A repeated `merchant_refund_reference` answers `MERCHANT_REFUND_REFERENCE_CONFLICT` with the refund's id, not

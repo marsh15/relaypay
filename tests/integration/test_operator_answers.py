@@ -307,6 +307,22 @@ def _dispute(payment: str, **changes: object) -> dict[str, object]:
     }
 
 
+def _frozen_answer(maker: TestClient, base: str, payment: str) -> tuple[str, dict[str, str]]:
+    """Record a dispute and freeze the agent's draft. Returns the case's path and its package."""
+    opened = maker.post(f"{base}/disputes", json=_dispute(payment)).json()
+    case = f"{base}/disputes/{opened['id']}"
+    assert maker.post(f"{case}/agent-drafts").status_code == 201
+    return case, maker.post(f"{case}/packages").json()
+
+
+def _decide(checker: TestClient, base: str, package: dict[str, str], decision: str) -> None:
+    decided = checker.post(
+        f"{base}/approval-requests/{package['approvalRequestId']}/decisions",
+        json={"decision": decision, "note": "Read and compared"},
+    )
+    assert decided.status_code == 201, decided.text
+
+
 def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_evidence(
     factory: sessionmaker[Session],
     world: World,
@@ -388,25 +404,14 @@ def test_a_refund_while_the_answer_waits_does_not_let_two_answers_out(
         admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as maker,
         admin_client(console_user(factory, world, role="APPROVER")) as checker,
     ):
-
-        def approve(package: dict[str, str]) -> None:
-            decided = checker.post(
-                f"{base}/approval-requests/{package['approvalRequestId']}/decisions",
-                json={"decision": "APPROVED"},
-            )
-            assert decided.status_code == 201, decided.text
-
-        opened = maker.post(f"{base}/disputes", json=_dispute(paid.payment_id)).json()
-        case = f"{base}/disputes/{opened['id']}"
-        assert maker.post(f"{case}/agent-drafts").status_code == 201
-        first = maker.post(f"{case}/packages").json()
-        approve(first)
+        case, first = _frozen_answer(maker, base, paid.payment_id)
+        _decide(checker, base, first, "APPROVED")
         refund(factory, world, paid.payment_id, 20_000, provider)
         second = maker.post(f"{case}/packages").json()
 
         withdrawn = maker.post(f"{base}/dispute-packages/{first['id']}/submit")
         assert withdrawn.json()["error"]["code"] == "PACKAGE_NOT_APPROVED"
-        approve(second)
+        _decide(checker, base, second, "APPROVED")
         assert maker.post(f"{base}/dispute-packages/{second['id']}/submit").status_code == 202
         view = maker.get(case).json()
 
@@ -415,6 +420,18 @@ def test_a_refund_while_the_answer_waits_does_not_let_two_answers_out(
         (2, "SUBMITTED"),
         (1, "INVALIDATED"),
     ]
+
+
+def test_a_rejected_answer_goes_back_to_whoever_drafts(
+    factory: sessionmaker[Session], world: World, analyst: TestClient
+) -> None:
+    paid, base = paid_payment(factory, world, FakeProvider()), _base(world)
+    _, package = _frozen_answer(analyst, base, paid.payment_id)
+    with admin_client(console_user(factory, world, role="APPROVER")) as checker:
+        [waiting] = checker.get(f"{base}/disputes").json()
+        _decide(checker, base, package, "REJECTED")
+        [returned] = checker.get(f"{base}/disputes").json()
+    assert (waiting["status"], returned["status"]) == ("WAITING_FOR_APPROVAL", "DRAFTED")
 
 
 def test_the_package_quotes_the_answer_that_finished_the_charge(
@@ -439,10 +456,8 @@ def test_the_package_quotes_the_answer_that_finished_the_charge(
     authorize(factory, world, payment, provider)
     charge = capture(factory, world, payment, provider)
     base = _base(world)
-    case = analyst.post(f"{base}/disputes", json=_dispute(payment)).json()["id"]
-    assert analyst.post(f"{base}/disputes/{case}/agent-drafts").status_code == 201
-    package = analyst.post(f"{base}/disputes/{case}/packages").json()["id"]
-    content = analyst.get(f"{base}/dispute-packages/{package}/download").content
+    _, package = _frozen_answer(analyst, base, payment)
+    content = analyst.get(f"{base}/dispute-packages/{package['id']}/download").content
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         operations = json.loads(archive.read("payment-evidence.json"))["operations"]
 

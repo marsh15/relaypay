@@ -70,6 +70,7 @@ from tests.support.world import (
     paid_payment,
     refund,
     request_payout,
+    retry_payout,
     settle,
 )
 
@@ -734,21 +735,7 @@ def test_repeating_the_payout_request_during_a_retry_shows_the_retry() -> None:
             payout,
             SigningBank(lambda request: request | {"outcome": "DECLINED", "declineCode": "NO"}),
         )
-        create_retry(
-            factory,
-            principal=world.admin_principal,
-            environment_public_id=world.environment_public_id,
-            payout_public_id=payout,
-            idempotency_key=f"retry-{uuid.uuid4().hex}",
-            fingerprint=build_fingerprint(
-                api_version="admin-v1",
-                method="POST",
-                route_template="/environments/{environment_id}/payouts/{payout_id}/attempts",
-                path_params={"environment_id": world.environment_public_id, "payout_id": payout},
-                body=EmptyCommand(),
-            ),
-            key_pepper=world.key_pepper,
-        )
+        retry_payout(factory, world, payout)
 
         repeated = request_payout(factory, world, beneficiary, 100_000, key=key)
 

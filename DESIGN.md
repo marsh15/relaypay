@@ -60,11 +60,13 @@ Menu disclosure below that. It contains:
 
 ## Actions
 
-- An action that moves money or asks a counterparty opens a dialog that says what will happen
-  (`ConfirmedAction`, or `ConfirmDialog` behind a form). Then the page says in place how it ended.
+- An action that moves money, sends an answer to the network, ends a recovery, changes a fee or a key, or asks
+  the provider about an operation again opens a dialog that says what will happen (`ConfirmedAction`, or
+  `ConfirmDialog` behind a form). A message that is due, and asking how a submission or a recovery action
+  ended, start at the first press. Then the page says in place how it ended.
 - A lost answer is never called a failure. The message says that the command may have been recorded, and
   a repeat uses the same key (`lib/console-command.ts`).
-- Actions a role cannot use are not shown. One line says which role can.
+- Actions a role cannot use are not shown, or shown disabled. One line says which role can.
 - An empty list says why it is empty: nothing yet, nothing for this filter, or not known.
 
 ## Motion
@@ -86,9 +88,9 @@ Menu disclosure below that. It contains:
 ## Contracts to keep
 
 The Playwright and axe journeys in `apps/console/e2e` pin these elements:
-- heading names and levels ("Payments" h1, "Trace the committed proof", "Capture finalized",
+- heading names and levels ("Payments" h1, "Payment evidence", "Capture finalized",
   "Questions", "Findings" …);
-- link names ("Settlement", "Payments", "Balances" and "Review queue" must stay unique);
+- link names ("Settlement" and "Payments" must stay unique);
 - form labels;
 - the `.state-badge` and `.assertion-mismatch` classes.
 

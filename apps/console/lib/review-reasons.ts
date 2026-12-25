@@ -1,3 +1,11 @@
+/** What RelayPay asked the provider for, by the kind of the operation. */
+export const requestNames: Record<string, string> = {
+  AUTHORIZE: "Authorization",
+  CAPTURE: "Capture",
+  REFUND: "Refund",
+  VOID: "Void",
+};
+
 export type ReviewReason = { label: string; meaning: string };
 
 // The codes and their causes are described in docs/operations/runbook.md.
@@ -9,7 +17,7 @@ const reasons = new Map<string, ReviewReason>([
   }],
   ["PENDING_DEADLINE_EXCEEDED", {
     label: "Customer did not answer",
-    meaning: "The provider waited for the customer to approve the payment until the time ran out. RelayPay keeps asking, because the customer may still answer. A void is refused, because nothing was authorised.",
+    meaning: "The provider waited for the customer to approve the payment until the time ran out. RelayPay keeps asking, because the customer may still answer. A void is refused, because nothing was authorized.",
   }],
   ["APPLY_FAILURE", {
     label: "Answer not recorded",
@@ -49,6 +57,11 @@ const reasons = new Map<string, ReviewReason>([
     meaning: "The bank's signed answer did not match this payout, so RelayPay did not use it.",
   }],
 ]);
+
+/** Whether RelayPay asks again by itself. After any other reason a person has to. */
+export function keepsAsking(code: string | null | undefined): boolean {
+  return code === "PROVIDER_INDETERMINATE" || code === "PENDING_DEADLINE_EXCEEDED";
+}
 
 /** A code without an entry is shown as recorded rather than explained wrongly. */
 export function reviewReason(code: string | null | undefined): ReviewReason {

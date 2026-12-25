@@ -62,6 +62,7 @@ test("a capture without a verified result is not hidden behind the payment's sta
   await row.getByRole("link").click();
   const summary = page.getByRole("region", { name: "Capture result not verified" });
   await expect(summary).toContainText("₹543.21 may already have been taken from the customer.");
+  await expect(summary).toContainText("a person has to ask the provider");
   await expect(summary.getByRole("listitem").first()).toHaveText("0captures");
   await summary.getByRole("link", { name: "See what was sent" }).click();
   await expect(page.getByRole("button", { name: "Retry status lookup" })).toBeInViewport();

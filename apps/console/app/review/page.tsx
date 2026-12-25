@@ -8,18 +8,11 @@ import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/consol
 import { needsRole, permissionsFor } from "@/lib/permissions";
 import { contradiction, evidencePath } from "@/lib/contradictions";
 import { countOf, readContradictions, readReviewQueue } from "@/lib/review-queue";
-import { reviewReason } from "@/lib/review-reasons";
+import { requestNames, reviewReason } from "@/lib/review-reasons";
 import { requireSession, selectEnvironment } from "@/lib/server-reads";
 import { ResolveContradiction } from "./resolve-contradiction";
 
 export const metadata: Metadata = { title: "Review queue" };
-
-const kinds: Record<string, string> = {
-  AUTHORIZE: "Authorization",
-  CAPTURE: "Capture",
-  REFUND: "Refund",
-  VOID: "Void",
-};
 
 export default async function ReviewQueuePage({
   searchParams,
@@ -92,7 +85,7 @@ export default async function ReviewQueuePage({
                     <li key={operation.id}>
                       <div>
                         <h3>
-                          {kinds[operation.kind] ?? operation.kind} of <Money paise={operation.amount} />
+                          {requestNames[operation.kind] ?? operation.kind} of <Money paise={operation.amount} />
                         </h3>
                         <p>
                           <strong>{reason.label}.</strong> {reason.meaning}

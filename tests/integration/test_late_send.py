@@ -6,7 +6,6 @@ a request that left now would charge a customer whose payment is failed, or pay 
 """
 
 import json
-import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -14,9 +13,7 @@ from functools import partial
 
 import psycopg
 import pytest
-from relaypay.contracts import EmptyCommand
 from relaypay.errors import RelayPayError
-from relaypay.idempotency import build_fingerprint
 from relaypay.mock_bank.models import BankEffect
 from relaypay.payouts import service as payouts
 from relaypay.payouts.models import Payout, PayoutAttempt, PayoutAttemptEvidence
@@ -51,6 +48,7 @@ from tests.support.world import (
     refund,
     reported_contradictions,
     request_payout,
+    retry_payout,
 )
 
 pytestmark = [pytest.mark.integration]
@@ -158,24 +156,6 @@ def _send(
     )
 
 
-def _retry(factory: sessionmaker[Session], world: World, payout: str) -> None:
-    payouts.create_retry(
-        factory,
-        principal=world.admin_principal,
-        environment_public_id=world.environment_public_id,
-        payout_public_id=payout,
-        idempotency_key=f"retry-{uuid.uuid4().hex}",
-        fingerprint=build_fingerprint(
-            api_version="admin-v1",
-            method="POST",
-            route_template="/environments/{environment_id}/payouts/{payout_id}/attempts",
-            path_params={"environment_id": world.environment_public_id, "payout_id": payout},
-            body=EmptyCommand(),
-        ),
-        key_pepper=world.key_pepper,
-    )
-
-
 def _bank_payments(bank: sessionmaker[Session], payout: str) -> list[int]:
     with bank() as session, session.begin():
         return list(
@@ -219,26 +199,29 @@ def test_a_payout_resumed_after_the_grace_period_is_not_paid_beside_its_retry(
 
     monkeypatch.setattr(payouts, "prepare_attempt_send", prepare_then_sleep)
     _send(factory, payout, transport)
-    _retry(factory, world, payout)
+    retry_payout(factory, world, payout)
     _send(factory, payout, transport)
 
     assert _bank_payments(bank, payout) == [200_000]
     assert balances(factory, world).reserved == 0
 
 
+@dataclass(frozen=True, slots=True)
 class _AnswersAfter:
-    """The bank pays, but something else happens before its answer is read."""
+    """The counterparty acts on the request; ``meanwhile`` happens before its answer is read."""
 
-    def __init__(self, bank: LocalBankTransport, meanwhile: Callable[[], None]) -> None:
-        self.bank, self.meanwhile = bank, meanwhile
+    counterparty: LocalBankTransport | FakeProvider
+    meanwhile: Callable[[], None]
 
     def mutate(self, request_bytes: bytes):
-        answer = self.bank.mutate(request_bytes)
+        answer = self.counterparty.mutate(request_bytes)
         self.meanwhile()
         return answer
 
     def lookup(self, *, account_id: str, stable_key: str):
-        return self.bank.lookup(account_id=account_id, stable_key=stable_key)
+        answer = self.counterparty.lookup(account_id=account_id, stable_key=stable_key)
+        self.meanwhile()
+        return answer
 
 
 def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
@@ -292,7 +275,7 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
     assert reported_contradictions(factory, world) == [("BANK_EVIDENCE_CONTRADICTS_RESULT", payout)]
     assert contradiction_count("bank") == counted + 1
     with pytest.raises(RelayPayError) as refused:
-        _retry(factory, world, payout)  # would pay the beneficiary a second time
+        retry_payout(factory, world, payout)  # would pay the beneficiary a second time
     assert refused.value.code == "PAYOUT_ALREADY_PAID"
     snapshot = capture_snapshot(
         factory, None, organisation_ids=[world.organisation_id], bank_factory=bank
@@ -323,24 +306,6 @@ def _provider_forgets(factory: sessionmaker[Session], world: World, operation: s
     assert operation_status(factory, world, operation) == "FAILED"
 
 
-@dataclass(frozen=True, slots=True)
-class _ProviderAnswersAfter:
-    """The provider acts on the request; ``meanwhile`` happens before its answer is read."""
-
-    provider: FakeProvider
-    meanwhile: Callable[[], None]
-
-    def mutate(self, request_bytes: bytes):
-        answer = self.provider.mutate(request_bytes)
-        self.meanwhile()
-        return answer
-
-    def lookup(self, *, account_id: str, stable_key: str):
-        answer = self.provider.lookup(account_id=account_id, stable_key=stable_key)
-        self.meanwhile()
-        return answer
-
-
 def test_a_refund_the_provider_signed_as_paid_is_not_paid_again(
     factory: sessionmaker[Session],
 ) -> None:
@@ -348,7 +313,7 @@ def test_a_refund_the_provider_signed_as_paid_is_not_paid_again(
     paid = paid_payment(factory, world, provider, amount=100_000)
     first = refund(factory, world, paid.payment_id, 60_000)
     forgets = partial(_provider_forgets, factory, world, first)
-    dispatch(factory, world, first, _ProviderAnswersAfter(provider, forgets))
+    dispatch(factory, world, first, _AnswersAfter(provider, forgets))
 
     with pytest.raises(RelayPayError) as refused:
         refund(factory, world, paid.payment_id, 60_000)
@@ -368,7 +333,7 @@ def test_a_lookup_that_contradicts_a_finished_operation_is_kept_and_reported(
     counted = contradiction_count("provider")
 
     # The merchant repeats its request, which looks the operation up.
-    dispatch(factory, world, operation, _ProviderAnswersAfter(provider, forgets))
+    dispatch(factory, world, operation, _AnswersAfter(provider, forgets))
     make_beneficiary(factory, world)  # audited too, and no contradiction
 
     assert reported_contradictions(factory, world) == [
@@ -457,7 +422,7 @@ def test_a_provider_success_recorded_here_as_failed_breaks_an_invariant(
     operation = authorize(factory, world, create_payment(factory, world))
     forgets = partial(_provider_forgets, factory, world, operation)
 
-    dispatch(factory, world, operation, _ProviderAnswersAfter(provider, forgets))
+    dispatch(factory, world, operation, _AnswersAfter(provider, forgets))
 
     assert operation_status(factory, world, operation) == "FAILED"
     assert reported_contradictions(factory, world) == [

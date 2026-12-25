@@ -13,7 +13,7 @@ of an empty data volume. It does not run again.
 
 | Database | Migrator role | App role | Alembic tree | Head revision |
 | --- | --- | --- | --- | --- |
-| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0043_resolve_unknown_attempts` |
+| `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0044_ask_again_in_review` |
 | `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0009_whole_fee_terms` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
 | `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0002_failed_links` |
@@ -48,7 +48,7 @@ The `relaypay` revision chain is linear: `0001_foundation`, `0002_payments`, `00
 `0034_pending_action`, `0035_ledger_account_balances`, `0036_statement_key_index`,
 `0037_inbound_signed_bytes_index`, `0038_request_log_id_not_unique`, `0039_fewer_states`,
 `0040_terminal_state_guards`, `0041_one_active_connector`, `0042_admin_command_answers`,
-`0043_resolve_unknown_attempts`. Revision `0004_delivery` lives in
+`0043_resolve_unknown_attempts`, `0044_ask_again_in_review`. Revision `0004_delivery` lives in
 `99ecfc616d22_webhook_endpoint_versions_recipients_.py` (an autogenerate filename that was never
 renamed), so the files do not sort in chain order. Provider is `0001_provider`,
 `0002_provider_statements`, `0003_slow_fault`, `0004_void_kind`, `0005_chaos_webhooks`,
@@ -103,7 +103,8 @@ used: isolation comes from query predicates and composite keys, and a foreign id
 | Risk review (`risk_review`) | `onboarding_snapshots`, `risk_reviews`, `risk_review_versions`, `risk_findings`, `risk_escalations`, `risk_annotations` |
 | Demo (`demo_scenarios`) | `scenario_runs` (only `LOST_CAPTURE_RESPONSE`) |
 
-`analytics`, `evidence`, and `operations` define no tables; they are read-only query layers.
+`analytics`, `evidence`, and `operations` define no tables. They are query layers, except that `operations`
+records what a person did about a contradicted result as an audit entry.
 The workflow-step, dead-letter, and tool-invocation tables remain readable for historical schema compatibility.
 
 ### Simulator databases
