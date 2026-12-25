@@ -1757,7 +1757,7 @@ td .safe-json > summary {
 
 .attempt-list li {
   display: grid;
-  grid-template-columns: minmax(6rem, auto) minmax(7rem, auto) minmax(0, 1fr);
+  grid-template-columns: minmax(6rem, auto) minmax(16rem, auto) minmax(7rem, auto) minmax(0, 1fr);
   gap: 0.25rem 1rem;
   padding: 0.4375rem 0;
   border-bottom: 1px solid var(--rule);

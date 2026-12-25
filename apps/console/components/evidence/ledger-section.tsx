@@ -1,5 +1,5 @@
 import type { Evidence } from "@/lib/evidence-types";
-import { CheckMark, EvidenceSection, Money } from "./shared";
+import { CheckMark, EvidenceSection, Money, Timestamp } from "./shared";
 
 export function LedgerSection({ evidence }: { evidence: Evidence }) {
   const debits = evidence.ledger.postings
@@ -8,6 +8,7 @@ export function LedgerSection({ evidence }: { evidence: Evidence }) {
   const credits = evidence.ledger.postings
     .filter((item) => item.side === "CREDIT")
     .reduce((sum, item) => sum + item.amount, 0);
+  const postedAt = new Map(evidence.ledger.journals.map((journal) => [journal.id, journal.postedAt]));
   return (
     <EvidenceSection
       id="ledger"
@@ -41,6 +42,7 @@ export function LedgerSection({ evidence }: { evidence: Evidence }) {
                   <tr key={`${posting.journalId}-${posting.accountCode}-${index}`}>
                     <td>
                       <code>{posting.journalId}</code>
+                      <div><Timestamp value={postedAt.get(posting.journalId) ?? ""} /></div>
                     </td>
                     <td>{posting.accountCode.replaceAll("_", " ")}</td>
                     <td>{posting.side}</td>

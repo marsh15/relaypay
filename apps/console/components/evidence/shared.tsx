@@ -60,6 +60,17 @@ export function Timestamp({ value }: { value: string }) {
   return <time dateTime={value}>{text}</time>;
 }
 
+/** When an attempt began, and how long its answer took. */
+export function AttemptTime({ from, to }: { from: string; to: string | null }) {
+  const elapsed = to ? Math.max(0, Date.parse(to) - Date.parse(from)) : null;
+  return (
+    <span>
+      <Timestamp value={from} />
+      {elapsed === null ? ", no answer yet" : `, ${elapsed.toLocaleString("en-IN")}\u00a0ms`}
+    </span>
+  );
+}
+
 /** A whole digest: a shortened one cannot be compared or searched for. */
 export function Digest({ value }: { value: string }) {
   return <code className="digest">{value}</code>;

@@ -24,6 +24,7 @@ export function LifecycleSection({ evidence }: { evidence: Evidence }) {
             <div>
               <strong>{resource.type.toLowerCase()} state committed</strong>
               <StateBadge state={resource.status} />
+              {resource.finalizedAt ? <Timestamp value={resource.finalizedAt} /> : null}
             </div>
             <code>{resource.id}</code>
           </li>

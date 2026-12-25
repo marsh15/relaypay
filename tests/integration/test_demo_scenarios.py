@@ -310,6 +310,35 @@ def test_admin_runs_lost_response_scenario_and_reads_durable_proof(
     )
     assert capture_delivery["status"] == "DELIVERED"
     assert capture_delivery["attemptCount"] == 1
+    # The bundle says when each step happened, so it can be read as a story.
+    capture = next(
+        item for item in evidence_body["providerOperations"] if item["kind"] == "CAPTURE"
+    )
+    attempts = {
+        item["kind"]: item
+        for item in evidence_body["providerAttempts"]
+        if item["operationId"] == capture["id"]
+    }
+    acknowledged = next(
+        item
+        for item in evidence_body["deliveryAttempts"]
+        if item["deliveryId"] == capture_delivery["id"]
+    )
+    told = [
+        datetime.fromisoformat(value)
+        for value in (
+            attempts["MUTATION"]["startedAt"],
+            attempts["MUTATION"]["completedAt"],
+            attempts["LOOKUP"]["completedAt"],
+            capture["finalizedAt"],
+            acknowledged["startedAt"],
+            acknowledged["completedAt"],
+        )
+    ]
+    assert told == sorted(told)
+    assert all(item["postedAt"] for item in evidence_body["ledger"]["journals"])
+    assert all(item["finalizedAt"] for item in evidence_body["resources"])
+    assert all(item["at"] for item in evidence_body["operationHistory"])
     delivery_id = capture_delivery["id"]
     delivery = client.get(f"/api/v1/webhook_deliveries/{delivery_id}")
     assert delivery.status_code == 200

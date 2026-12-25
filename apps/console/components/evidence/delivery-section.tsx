@@ -1,7 +1,7 @@
 import type { Evidence } from "@/lib/evidence-types";
 import { needsRole } from "@/lib/permissions";
 import { ReplayDeliveryButton } from "./replay-delivery-button";
-import { EvidenceSection, StateBadge } from "./shared";
+import { AttemptTime, EvidenceSection, StateBadge, Timestamp } from "./shared";
 
 export function DeliverySection({
   evidence,
@@ -36,6 +36,10 @@ export function DeliverySection({
                   <dd>{event.sha256}</dd>
                 </div>
                 <div>
+                  <dt>Occurred</dt>
+                  <dd><Timestamp value={event.occurredAt} /></dd>
+                </div>
+                <div>
                   <dt>Captured endpoint version</dt>
                   <dd>{recipient?.endpointVersionId ?? "Pending recipient snapshot"}</dd>
                 </div>
@@ -57,7 +61,10 @@ export function DeliverySection({
               <header>
                 <div>
                   <h3>{delivery.id}</h3>
-                  <p>{delivery.attemptCount} delivery attempt(s)</p>
+                  <p>
+                    {delivery.attemptCount} {delivery.attemptCount === 1 ? "delivery attempt" : "delivery attempts"}
+                    {delivery.deliveredAt ? <>, acknowledged <Timestamp value={delivery.deliveredAt} /></> : null}
+                  </p>
                 </div>
                 <StateBadge state={delivery.status} />
               </header>
@@ -66,6 +73,7 @@ export function DeliverySection({
                   {attempts.map((attempt) => (
                     <li key={`${delivery.id}-${attempt.sequence}`}>
                       <span>Attempt {attempt.sequence}</span>
+                      <AttemptTime from={attempt.startedAt} to={attempt.completedAt} />
                       <strong>{attempt.result}</strong>
                       <code>{attempt.eventSha256}</code>
                     </li>

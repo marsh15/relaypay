@@ -122,7 +122,7 @@ Operation status is one of `PROCESSING`, `SUCCEEDED`, `FAILED`, `REQUIRES_REVIEW
 | `POST /api/session/login` | none (rate limited) | Create a session |
 | `GET /api/session/me` | session | The session's user, organisation, organisation role and `csrfToken` (read-only) |
 | `POST /api/session/logout` | session + CSRF | Revoke the session |
-| `GET /api/v1/payment_intents/{id}/evidence` | session | Redacted evidence bundle: the payment's environment and status, its resources (including a void), idempotency records, provider operations and attempts, operation history, ledger, events, recipients, deliveries and delivery attempts. Capped at 100 rows per collection, except that a listed journal's postings are always complete |
+| `GET /api/v1/payment_intents/{id}/evidence` | session | Redacted evidence bundle: the payment's environment and status, its resources (including a void), idempotency records, provider operations and attempts, operation history, ledger, events, recipients, deliveries and delivery attempts. Each step carries its time. Capped at 100 rows per collection, except that a listed journal's postings are always complete |
 | `POST /api/v1/operations/{id}/retry_lookup` | session + CSRF + org admin | One more status lookup for an operation in `REQUIRES_REVIEW`; never resends the mutation |
 | `GET /api/v1/webhook_deliveries/{id}` | session | Delivery with its event, endpoint version, and up to 100 attempts |
 | `POST /api/v1/webhook_deliveries/{id}/replay` | session + CSRF + org admin | New delivery from a `DELIVERED` or `DEAD_LETTER` one |

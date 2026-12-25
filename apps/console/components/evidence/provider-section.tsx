@@ -2,7 +2,7 @@ import type { Evidence } from "@/lib/evidence-types";
 import { needsRole } from "@/lib/permissions";
 import { reviewReason } from "@/lib/review-reasons";
 import { RetryLookupButton } from "./retry-lookup-button";
-import { EvidenceSection, StateBadge } from "./shared";
+import { AttemptTime, EvidenceSection, StateBadge, Timestamp } from "./shared";
 
 export function ProviderSection({
   evidence,
@@ -75,6 +75,7 @@ export function ProviderSection({
                   {attempts.map((attempt) => (
                     <li key={`${attempt.operationId}-${attempt.sequence}`}>
                       <span>{attempt.kind}</span>
+                      <AttemptTime from={attempt.startedAt} to={attempt.completedAt} />
                       <strong
                         className={
                           /AMBIGUOUS|PENDING|UNKNOWN/.test(attempt.classification ?? attempt.state)
@@ -97,7 +98,7 @@ export function ProviderSection({
                       <li key={`${item.correlationId}-${index}`}>
                         <code>{item.correlationId}</code>
                         <span>
-                          {item.from ?? "NEW"} → {item.to} · {item.reason} · {item.actor}
+                          <Timestamp value={item.at} /> · {item.from ?? "NEW"} → {item.to} · {item.reason} · {item.actor}
                         </span>
                       </li>
                     ))}
