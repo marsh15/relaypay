@@ -111,6 +111,7 @@ encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
 | Variable | Used by | Notes |
 | --- | --- | --- |
 | `API_HOST_PORT`, `CONSOLE_HOST_PORT` | `compose.yaml` | Host ports for the API (default 8000) and console (default 3000) |
+| `POSTGRES_HOST_PORT` | `compose.yaml`, `tests/support/db.py` | Host port for PostgreSQL (default 55432). The tests follow it; processes you run on the host still use the addresses in `.env` |
 | `POSTGRES_PASSWORD` and `*_DB_PASSWORD` | Compose, `infra/postgres/init` | Passwords for the superuser and the migrator and app roles (`RELAYPAY_`, `PROVIDER_`, `BANK_`, `COMMERCE_`, plus `RECEIVER_APP_`) |
 | `CADDY_DOMAIN`, `CADDY_ACME_EMAIL` | Caddy | Required by the production overlay |
 | `CADDY_PROXY_SUBNET`, `CADDY_PROXY_IP`, `CADDY_PROXY_IP_RANGE` | Production Compose | Ingress subnet, Caddy address, and the range for other services' dynamic addresses, default `172.29.241.0/24`, `172.29.241.2`, and `172.29.241.128/25`. Keep the Caddy address outside the range. Uvicorn accepts forwarded client addresses only from the configured Caddy address |

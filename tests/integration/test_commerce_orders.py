@@ -11,9 +11,11 @@ from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder
 from relaypay.mock_commerce.service import create_order, link_payment, synchronize_event
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import commerce_database_url
+
 pytestmark = pytest.mark.integration
 
-COMMERCE_URL = "postgresql+psycopg://commerce_app:commerce_app_dev@localhost:55432/commerce"
+COMMERCE_URL = commerce_database_url()
 CAPTURED, FAILED, REFUNDED = "payment.captured.v1", "payment.failed.v1", "refund.succeeded.v1"
 
 

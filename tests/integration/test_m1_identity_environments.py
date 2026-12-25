@@ -33,10 +33,11 @@ from sqlalchemy.exc import IntegrityError
 
 from scripts.bootstrap_platform_admin import bootstrap_platform_admin
 from scripts.seed import DemoOrganisation, disable_demo_access
+from tests.support.db import relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 PEPPER = "m1-api-key-pepper-at-least-32-bytes"
 
 

@@ -6,7 +6,6 @@ collision on the attempt it records) left the batch on every tick and starved ev
 action. Operators also could plant a provider attempt id equal to a scheduled retry's key.
 """
 
-import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -23,15 +22,13 @@ from relaypay.subscriptions.service import RECOVERY_KEY_PREFIX, record_payment_a
 from sqlalchemy import select
 
 from tests.integration.test_m12_subscription_recovery import _open_case
+from tests.support.db import relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
 
 def _factory(name: str):  # type: ignore[no-untyped-def]
-    url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    url = relaypay_database_url()
     engine = build_engine(url, application_name=name)
     return engine, build_session_factory(engine)
 

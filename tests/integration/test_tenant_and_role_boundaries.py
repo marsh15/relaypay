@@ -6,11 +6,14 @@ from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import Organisation
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.payments.models import Customer, PaymentIntent
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
+
+from tests.support.db import relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
-RELAYPAY_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+RELAYPAY_URL = relaypay_database_url()
 
 
 def _create_org_customer(factory) -> tuple[uuid.UUID, uuid.UUID]:  # type: ignore[no-untyped-def]
@@ -69,7 +72,7 @@ def test_application_roles_cannot_connect_to_the_other_database(
     with pytest.raises(psycopg.OperationalError, match="permission denied for database"):
         psycopg.connect(
             host="localhost",
-            port=55432,
+            port=make_url(relaypay_database_url()).port,
             user=username,
             password=password,
             dbname=database,
@@ -79,9 +82,7 @@ def test_application_roles_cannot_connect_to_the_other_database(
 
 def test_relaypay_application_role_has_no_receiver_schema_access() -> None:
     with (
-        psycopg.connect(
-            "postgresql://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
-        ) as connection,
+        psycopg.connect(relaypay_database_url().replace("+psycopg", "")) as connection,
         connection.cursor() as cursor,
     ):
         cursor.execute("SELECT has_schema_privilege(current_user, 'receiver', 'USAGE')")

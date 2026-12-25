@@ -10,9 +10,11 @@ from relaypay.ids import new_public_id
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.operations.service import list_operations_resource
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 
 def _scope(label: str) -> tuple[Principal, Environment]:

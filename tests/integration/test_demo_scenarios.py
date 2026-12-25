@@ -34,12 +34,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
+from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
-RELAYPAY_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
-PROVIDER_URL = "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-RECEIVER_URL = "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
+RELAYPAY_URL = relaypay_database_url()
+PROVIDER_URL = provider_database_url()
+RECEIVER_URL = receiver_database_url()
 SIGNING_SECRET = "scenario-provider-signing-secret"
 CONTROL_SECRET = "scenario-provider-control-secret"
 WEBHOOK_SECRET = "scenario-webhook-secret"

@@ -64,13 +64,20 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
 from apps.api.routes import admin
-from tests.support.db import provider_factory, relaypay_factory, require_postgres
+from tests.support.db import (
+    provider_database_url,
+    provider_factory,
+    receiver_database_url,
+    relaypay_database_url,
+    relaypay_factory,
+    require_postgres,
+)
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import World, build_world, paid_payment
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 BASE_HEADER = [
     "providerItemId",
     "stableKey",
@@ -720,12 +727,8 @@ def _http_settings() -> Settings:
     return Settings(
         APP_ENV="test",
         RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL=(
-            "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-        ),
-        RECEIVER_DATABASE_URL=(
-            "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
-        ),
+        PROVIDER_DATABASE_URL=(provider_database_url()),
+        RECEIVER_DATABASE_URL=(receiver_database_url()),
         SESSION_SECRET="scale-session-secret-for-tests-at-least-32-bytes",
         CSRF_SECRET="scale-csrf-secret-for-tests-at-least-32-bytes",
         API_KEY_PEPPER="scale-api-key-pepper-for-tests-at-least-32-bytes",

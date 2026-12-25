@@ -18,11 +18,16 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 
 from apps.api.main import create_app
-from tests.support.db import require_postgres
+from tests.support.db import (
+    provider_database_url,
+    receiver_database_url,
+    relaypay_database_url,
+    require_postgres,
+)
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 
 @pytest.fixture
@@ -144,8 +149,8 @@ def _settings(**overrides: object) -> Settings:
     return Settings(
         APP_ENV="test",
         RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL="postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider",
-        RECEIVER_DATABASE_URL="postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay",
+        PROVIDER_DATABASE_URL=provider_database_url(),
+        RECEIVER_DATABASE_URL=receiver_database_url(),
         SESSION_SECRET="rate-limit-session-secret-at-least-32-bytes",
         CSRF_SECRET="rate-limit-csrf-secret-at-least-32-bytes",
         API_KEY_PEPPER="rate-limit-key-pepper-at-least-32-bytes",

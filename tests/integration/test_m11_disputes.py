@@ -1,5 +1,4 @@
 import hashlib
-import os
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -28,6 +27,8 @@ from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.payments.models import Customer, PaymentIntent
 from sqlalchemy import select
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
 
@@ -45,10 +46,7 @@ class _HttpxLossNetwork(DeterministicDisputeNetwork):
 def test_dispute_edit_invalidates_approval_and_ambiguous_submit_has_one_effect(
     network_type: type[DeterministicDisputeNetwork],
 ) -> None:
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m11-dispute-proof")
     factory = build_session_factory(engine)
     organisation_id = new_uuid()

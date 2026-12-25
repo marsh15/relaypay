@@ -25,9 +25,11 @@ from relaypay.provider_operations.models import IdempotencyRecord, ProviderOpera
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 KEY_PEPPER = "payment-command-test-pepper"
 
 

@@ -1,8 +1,8 @@
 """Database helpers shared by integration, proof and chaos tests.
 
-URLs match the constants hard-coded across ``tests/integration`` (Compose PostgreSQL on
-localhost:55432). The ``RELAYPAY_DATABASE_URL`` / ``PROVIDER_DATABASE_URL`` environment
-variables override them, which is how CI or a remote database is selected.
+Every test reaches PostgreSQL through these functions. By default that is the Compose service on
+localhost:55432; ``POSTGRES_HOST_PORT`` moves all of them to another port, as it does for Compose,
+and a full ``*_DATABASE_URL`` variable replaces one database.
 """
 
 import os
@@ -15,16 +15,32 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-DEFAULT_RELAYPAY_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
-DEFAULT_PROVIDER_URL = "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
+
+def _database_url(variable: str, role: str, database: str) -> str:
+    port = os.environ.get("POSTGRES_HOST_PORT", "55432")
+    return os.environ.get(
+        variable, f"postgresql+psycopg://{role}:{role}_dev@localhost:{port}/{database}"
+    )
 
 
 def relaypay_database_url() -> str:
-    return os.environ.get("RELAYPAY_DATABASE_URL", DEFAULT_RELAYPAY_URL)
+    return _database_url("RELAYPAY_DATABASE_URL", "relaypay_app", "relaypay")
 
 
 def provider_database_url() -> str:
-    return os.environ.get("PROVIDER_DATABASE_URL", DEFAULT_PROVIDER_URL)
+    return _database_url("PROVIDER_DATABASE_URL", "provider_app", "provider")
+
+
+def receiver_database_url() -> str:
+    return _database_url("RECEIVER_DATABASE_URL", "receiver_app", "relaypay")
+
+
+def bank_database_url() -> str:
+    return _database_url("BANK_DATABASE_URL", "bank_app", "bank")
+
+
+def commerce_database_url() -> str:
+    return _database_url("COMMERCE_DATABASE_URL", "commerce_app", "commerce")
 
 
 def build_test_engine(

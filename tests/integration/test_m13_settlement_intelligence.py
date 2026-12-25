@@ -43,11 +43,12 @@ from relaypay.settlement_intelligence.windows import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
 from tests.support.m13_clock import SCENARIO_ANCHOR, scenario_moments
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 QUESTION_UNSETTLED = "Which payments are still unsettled?"
 QUESTION_REFUND = "What is the refund cash impact today?"

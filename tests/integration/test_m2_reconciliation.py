@@ -49,13 +49,18 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from apps.api.main import create_app
-from tests.support.db import relaypay_factory
+from tests.support.db import (
+    provider_database_url,
+    receiver_database_url,
+    relaypay_database_url,
+    relaypay_factory,
+)
 from tests.support.operator_http import admin_client, console_user
 from tests.support.world import build_world
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 
 class ImportArguments(TypedDict):
@@ -739,12 +744,8 @@ def test_statement_import_http_contract_enforces_csrf_replay_and_conflict() -> N
     settings = Settings(
         APP_ENV="test",
         RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL=(
-            "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-        ),
-        RECEIVER_DATABASE_URL=(
-            "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
-        ),
+        PROVIDER_DATABASE_URL=(provider_database_url()),
+        RECEIVER_DATABASE_URL=(receiver_database_url()),
         SESSION_SECRET="m2-session-secret-for-tests-at-least-32-bytes",
         CSRF_SECRET="m2-csrf-secret-for-tests-at-least-32-bytes",
         API_KEY_PEPPER="m2-api-key-pepper-for-tests-at-least-32-bytes",

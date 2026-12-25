@@ -25,10 +25,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
+from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 
 def _identity() -> tuple[Engine, Principal, Environment]:
@@ -532,12 +533,8 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
         settings = Settings(
             APP_ENV="test",
             RELAYPAY_DATABASE_URL=DATABASE_URL,
-            PROVIDER_DATABASE_URL=(
-                "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-            ),
-            RECEIVER_DATABASE_URL=(
-                "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
-            ),
+            PROVIDER_DATABASE_URL=(provider_database_url()),
+            RECEIVER_DATABASE_URL=(receiver_database_url()),
             SESSION_SECRET="m3-session-secret-for-tests-at-least-32-bytes",
             CSRF_SECRET="m3-csrf-secret-for-tests-at-least-32-bytes",
             API_KEY_PEPPER="m3-api-key-pepper-for-tests-at-least-32-bytes",

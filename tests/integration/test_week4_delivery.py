@@ -35,11 +35,12 @@ from tests.integration.test_week3_provider_recovery import (
     _dispatch,
     _new_payment,
 )
+from tests.support.db import receiver_database_url, relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
-RECEIVER_URL = "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
+RECEIVER_URL = receiver_database_url()
 ENCRYPTION_KEY = "week-4-test-encryption-key"
 WEBHOOK_SECRET = "week-4-test-webhook-secret"
 

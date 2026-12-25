@@ -59,7 +59,7 @@ from tests.integration.test_m3_merchant_balances import (
     _successful_capture,
 )
 from tests.support import world as proof_world
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import bank_database_url, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.overlap import overlapping
 from tests.support.world import (
@@ -75,7 +75,7 @@ from tests.support.world import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-BANK_DATABASE_URL = "postgresql+psycopg://bank_app:bank_app_dev@localhost:55432/bank"
+BANK_DATABASE_URL = bank_database_url()
 BANK_ACCOUNT = "bank_m4_test"
 BANK_SECRET = "m4-synthetic-bank-secret"
 

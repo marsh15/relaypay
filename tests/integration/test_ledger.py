@@ -1,5 +1,4 @@
 import hashlib
-import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -23,6 +22,8 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
 
@@ -37,10 +38,7 @@ class LedgerContext:
 
 @pytest.fixture
 def session_factory() -> Iterator[sessionmaker[Session]]:
-    url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    url = relaypay_database_url()
     engine = build_engine(url, application_name="relaypay-ledger-tests")
     factory = build_session_factory(engine)
     yield factory

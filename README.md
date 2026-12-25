@@ -58,7 +58,8 @@ organisations, and starts the API, console, poller, receiver, and simulators.
 
 Compose publishes PostgreSQL on host port 55432 and the console on 3000. Development ports bind
 to `127.0.0.1` only, so other machines on your network cannot reach them. If `up` reports
-`port is already allocated`, stop the other service using that port and run the command again.
+`port is already allocated`, stop the other service, or choose other ports with
+`POSTGRES_HOST_PORT`, `API_HOST_PORT` and `CONSOLE_HOST_PORT`.
 
 ### Call the merchant API
 

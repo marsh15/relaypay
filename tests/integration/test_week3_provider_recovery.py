@@ -43,9 +43,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 ACCOUNT_ID = "acct_relaypay_demo"
 SIGNING_SECRET = "provider-signing-secret-for-week3-tests"
 PEPPER = "week3-idempotency-pepper"

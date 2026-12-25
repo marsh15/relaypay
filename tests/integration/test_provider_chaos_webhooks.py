@@ -21,7 +21,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app as create_api
 from apps.provider.main import create_app as create_provider
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import (
+    provider_database_url,
+    receiver_database_url,
+    relaypay_database_url,
+    relaypay_factory,
+    require_postgres,
+)
 from tests.support.psp import WEBHOOK_SECRET
 
 pytestmark = [pytest.mark.integration]
@@ -33,9 +39,9 @@ INBOX_URL = "http://relaypay.test/api/inbound/v1/psp/simulator"
 def settings() -> Settings:
     return Settings(
         APP_ENV="test",
-        RELAYPAY_DATABASE_URL="postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-        PROVIDER_DATABASE_URL="postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider",
-        RECEIVER_DATABASE_URL="postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay",
+        RELAYPAY_DATABASE_URL=relaypay_database_url(),
+        PROVIDER_DATABASE_URL=provider_database_url(),
+        RECEIVER_DATABASE_URL=receiver_database_url(),
         SESSION_SECRET="provider-chaos-session-secret-at-least-32-bytes",
         CSRF_SECRET="provider-chaos-csrf-secret-at-least-32-bytes",
         API_KEY_PEPPER="provider-chaos-api-key-pepper-at-least-32-bytes",
