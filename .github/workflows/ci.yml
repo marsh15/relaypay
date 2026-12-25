@@ -234,6 +234,9 @@ jobs:
       - name: Prove the state-reduction migration merges and restores data
         run: uv run python -m scripts.verify_fewer_states_upgrade
 
+      - name: Prove the migrations for kept reports and links preserve and guard their rows
+        run: uv run python -m scripts.verify_kept_reports_upgrade
+
       - name: Migrate remaining databases and seed synthetic tenants
         run: |
           make migrate

@@ -112,7 +112,7 @@ def _verify_relaypay() -> None:
 
         command.upgrade(config, after)
         _add(engine, _attempt("first", 2, "VERIFIED_FAILED"))
-        _refused(lambda: _add(engine, _attempt("first", 3, "SUCCEEDED")), IntegrityError)
+        _refused(lambda: _add(engine, _attempt("first", 3, "VERIFIED_SUCCEEDED")), IntegrityError)
         resolved = _rows(engine, attempts)
         _refused(lambda: command.downgrade(config, before), IntegrityError)
         assert _version(engine) == after, "a refused downgrade changed the schema"

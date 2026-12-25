@@ -73,14 +73,15 @@ export function BalanceEntries({
                 <th scope="col" className="numeric">Receivable</th>
                 <th scope="col" className="numeric">Payout clearing</th>
                 <th scope="col">For</th>
-                <th scope="col">Journal</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((entry) => (
                 <tr key={entry.id}>
                   <th scope="row">
-                    {entry.type.replaceAll("_", " ")}
+                    <Link href={withEnvironment(`/ledger/${entry.journalId}`, environmentId)}>
+                      {entry.type.replaceAll("_", " ")}
+                    </Link>
                     <div><Timestamp value={entry.createdAt} /></div>
                   </th>
                   <Delta paise={entry.pendingDelta} />
@@ -88,11 +89,6 @@ export function BalanceEntries({
                   <Delta paise={entry.receivableDelta} />
                   <Delta paise={entry.payoutClearingDelta} />
                   <td><SubjectLink subject={entry} environmentId={environmentId} /></td>
-                  <td>
-                    <Link href={withEnvironment(`/ledger/${entry.journalId}`, environmentId)}>
-                      <code>{entry.journalId}</code>
-                    </Link>
-                  </td>
                 </tr>
               ))}
             </tbody>

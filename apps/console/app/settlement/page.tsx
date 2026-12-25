@@ -27,6 +27,7 @@ type Forecast = {
   sequence: number;
   expectedSettlementAmount: number;
   expectedArrivalDate: string;
+  createdAt: string;
   snapshotSha256: string;
 };
 type Question = {
@@ -120,6 +121,7 @@ export default async function SettlementPage({
                     <th scope="col">Business date</th>
                     <th scope="col">Merchant account</th>
                     <th scope="col">Arrival</th>
+                    <th scope="col">Taken</th>
                     <th scope="col">Snapshot digest</th>
                     <th scope="col" className="numeric">Expected</th>
                   </tr>
@@ -133,6 +135,7 @@ export default async function SettlementPage({
                       </th>
                       <td>{accountName(accounts, item.merchantAccountId)}</td>
                       <td><time dateTime={item.expectedArrivalDate}>{item.expectedArrivalDate}</time></td>
+                      <td><Timestamp value={item.createdAt} /></td>
                       <td><Digest value={item.snapshotSha256} /></td>
                       <td className="numeric"><Money paise={item.expectedSettlementAmount} /></td>
                     </tr>

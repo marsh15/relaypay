@@ -249,10 +249,6 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
     counted = contradiction_count("bank")
     payout = _payout(factory, world)
 
-    class ForgetfulBank:
-        def lookup(self, *, account_id: str, stable_key: str):
-            return transport.lookup(account_id=account_id, stable_key=f"{stable_key}:unknown")
-
     def fail_meanwhile() -> None:
         with factory() as session, session.begin():
             attempt = session.scalar(

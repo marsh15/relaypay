@@ -360,6 +360,29 @@ def _require_editable_case(session: Session, case: DisputeCase) -> None:
         )
 
 
+def _withdraw_package(session: Session, case: DisputeCase) -> None:
+    """Withdraw the package that could still be approved or sent, so a case never has two."""
+    artifact_ids = select(DisputePackageVersion.workflow_artifact_id).where(
+        DisputePackageVersion.dispute_case_id == case.id
+    )
+    session.execute(
+        update(ApprovalRequest)
+        .where(
+            ApprovalRequest.artifact_id.in_(artifact_ids),
+            ApprovalRequest.status.in_(("PENDING", "APPROVED")),
+        )
+        .values(status="INVALIDATED")
+    )
+    session.execute(
+        update(DisputePackageVersion)
+        .where(
+            DisputePackageVersion.dispute_case_id == case.id,
+            DisputePackageVersion.status.in_(("FROZEN", "APPROVED")),
+        )
+        .values(status="INVALIDATED")
+    )
+
+
 def create_draft(
     session: Session,
     *,
@@ -408,26 +431,7 @@ def create_draft(
         content_sha256=hashlib.sha256(canonical_json_bytes(content)).digest(),
         supersedes_id=None if previous is None else previous.id,
     )
-    if previous is not None:
-        artifact_ids = select(DisputePackageVersion.workflow_artifact_id).where(
-            DisputePackageVersion.dispute_case_id == case.id
-        )
-        session.execute(
-            update(ApprovalRequest)
-            .where(
-                ApprovalRequest.artifact_id.in_(artifact_ids),
-                ApprovalRequest.status.in_(("PENDING", "APPROVED")),
-            )
-            .values(status="INVALIDATED")
-        )
-        session.execute(
-            update(DisputePackageVersion)
-            .where(
-                DisputePackageVersion.dispute_case_id == case.id,
-                DisputePackageVersion.status.in_(("FROZEN", "APPROVED")),
-            )
-            .values(status="INVALIDATED")
-        )
+    _withdraw_package(session, case)
     case.status = "DRAFTED"
     session.add(item)
     return item
@@ -456,7 +460,8 @@ def freeze_draft(
         attachments=attachments,
         signing_secret=signing_secret,
     )
-    # The bytes depend only on what is passed in, so freezing the same reply again is a retry.
+    # The bytes depend only on what is passed in, so freezing the same reply again is a retry. They
+    # change when another operation of the payment finishes; then this is a new package.
     existing = session.execute(
         select(DisputePackageVersion, ApprovalRequest)
         .join(
@@ -476,6 +481,7 @@ def freeze_draft(
             message="This draft was already packaged and decided; edit the draft first",
             http_status=409,
         )
+    _withdraw_package(session, case)
     manifest_bytes = canonical_json_bytes(frozen.manifest)
     artifact = store_artifact(
         session,
@@ -580,6 +586,7 @@ def submit_approved_package(
         )
         is_new_attempt = attempt is None
         if attempt is None:
+            _require_editable_case(session, case)  # one dispute gets one answer
             # Numbered per case: an earlier package of this case may have failed.
             last_number = session.scalar(
                 select(func.max(DisputeSubmissionAttempt.attempt_number)).where(

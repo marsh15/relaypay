@@ -15,7 +15,7 @@ import { ResolveContradiction } from "./resolve-contradiction";
 export const metadata: Metadata = { title: "Review queue" };
 
 const kinds: Record<string, string> = {
-  AUTHORIZE: "Authorisation",
+  AUTHORIZE: "Authorization",
   CAPTURE: "Capture",
   REFUND: "Refund",
   VOID: "Void",

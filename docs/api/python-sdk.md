@@ -23,7 +23,7 @@ The API listens on port 8000 in the development stack, which is also the `PUBLIC
 
 | Export | Purpose |
 | --- | --- |
-| `RelayPayClient` | The whole merchant journey: `create_customer`, `find_customer` (by your reference), `create_payment_intent` (always `INR`), `authorize`, `capture`, `void`, `refund`, `get_payment_intent_v2`, `get_operation`, `iter_refunds`, `list_payment_intents` and `iter_payment_intents` (both follow cursors). The caller supplies every idempotency key |
+| `RelayPayClient` | The whole merchant journey: `create_customer`, `find_customer` (by your reference), `create_payment_intent` (always `INR`), `authorize`, `capture`, `void`, `refund`, `get_payment_intent_v2`, `get_operation`, `list_payment_intents` (one page), and `iter_payment_intents` and `iter_refunds`, which follow cursors. The caller supplies every idempotency key |
 | `APIKey` | Validates the `rpk_test_` or `rpk_live_like_` prefix and exposes `.environment` |
 | `IdempotencyKey` | Bounded value (1 to 255 characters); `IdempotencyKey.new()` generates `rpi_` plus a random token |
 | `PaymentIntent`, `PaymentIntentPage` | Typed results |

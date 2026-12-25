@@ -1,12 +1,13 @@
 """What the dispute network receives: the merchant's reply with the evidence behind it.
 
 The bytes depend only on the draft, the case and the payment's finished operations, so freezing the
-same draft again gives the same package.
+same draft again gives the same package until another operation, such as a refund, finishes.
 """
 
 import html
 from collections.abc import Iterable
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from relaypay.disputes.evidence import field_words
@@ -17,6 +18,11 @@ from relaypay.evidence.service import payment_evidence
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.money import format_rupees
 from relaypay.payments.models import PaymentIntent
+from relaypay.provider_operations.models import (
+    OperationHistory,
+    ProviderAttempt,
+    ProviderOperation,
+)
 
 
 def payment_record(session: Session, case: DisputeCase) -> dict[str, object]:
@@ -27,11 +33,18 @@ def payment_record(session: Session, case: DisputeCase) -> dict[str, object]:
     )
     if evidence is None:
         raise not_found("Payment intent")
-    # The provider's signed answer that finished each operation.
+    # Only the answer that finished an operation proves its result. A later one can say otherwise.
     signed = {
-        attempt["operationId"]: attempt["responseSha256"]
-        for attempt in evidence["providerAttempts"]
-        if attempt["responseSha256"] is not None
+        operation_id: digest
+        for operation_id, digest in session.execute(
+            select(ProviderOperation.public_id, ProviderAttempt.response_sha256)
+            .join(OperationHistory, OperationHistory.provider_operation_id == ProviderOperation.id)
+            .join(ProviderAttempt, ProviderAttempt.id == OperationHistory.evidence_attempt_id)
+            .where(
+                ProviderOperation.payment_intent_id == payment.id,
+                OperationHistory.to_status.in_(("SUCCEEDED", "FAILED")),
+            )
+        )
     }
     amounts = {item["operationId"]: item["amount"] for item in evidence["resources"]}
     return {
@@ -46,7 +59,7 @@ def payment_record(session: Session, case: DisputeCase) -> dict[str, object]:
                 "status": item["status"],
                 "amount": amounts[item["id"]],
                 "finalizedAt": item["finalizedAt"],
-                "signedAnswerSha256": signed.get(item["id"]),
+                "signedAnswerSha256": signed[item["id"]].hex(),
             }
             for item in evidence["providerOperations"]
             if item["finalizedAt"] is not None

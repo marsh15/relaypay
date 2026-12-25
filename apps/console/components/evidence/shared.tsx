@@ -13,13 +13,18 @@ export function stateTone(state: string): "ink" | "pencil" | "struck" {
   return "pencil";
 }
 
+/** The words an operator reads for a state. Versions 1 and 2 of the API spell one status differently. */
+export function stateLabel(state: string): string {
+  return state.replaceAll("_", " ").replace(/^authorised$/i, "authorized");
+}
+
 export function StateBadge({ state }: { state: string }) {
   const normalized = state.toLowerCase();
   const tone = stateTone(state);
   return (
     <span className={`state-badge state-${tone === "ink" ? "succeeded" : normalized} tone-${tone}`}>
       <span className="state-mark" aria-hidden="true" />
-      {state.replaceAll("_", " ")}
+      {stateLabel(state)}
     </span>
   );
 }

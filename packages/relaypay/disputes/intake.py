@@ -36,7 +36,7 @@ def record_dispute(
     """Open the case, or return the one this network dispute already has and ``False``.
 
     ``evidence`` holds what the merchant knows, by the fields that the reason asks for. It becomes
-    the immutable snapshot that every draft cites.
+    the immutable snapshot that every draft cites, so recording other evidence later is refused.
     """
     payment = session.scalar(
         select(PaymentIntent)
@@ -58,6 +58,7 @@ def record_dispute(
             details={"accepted": sorted(asked)},
         )
     assert_pii_free_evidence(evidence)
+    snapshot: dict[str, object] = {"paymentId": payment_public_id, **evidence}
     known = session.scalar(
         select(DisputeCase).where(
             DisputeCase.organisation_id == organisation_id,
@@ -66,10 +67,10 @@ def record_dispute(
         )
     )
     if known is not None:
-        if (known.payment_intent_id, known.reason_code, known.amount) == (
-            payment.id,
-            reason_code,
-            amount,
+        recorded = (known.payment_intent_id, known.reason_code, known.amount, known.due_at)
+        if (recorded, known.source_snapshot) == (
+            (payment.id, reason_code, amount, due_at),
+            snapshot,
         ):
             return known, False
         raise _reference_reused()
@@ -125,7 +126,7 @@ def record_dispute(
                 reason_code=reason_code,
                 amount=amount,
                 due_at=due_at,
-                source_snapshot={"paymentId": payment_public_id, **evidence},
+                source_snapshot=snapshot,
             )
             session.flush([case])
     except IntegrityError as error:  # the same reference, just recorded for another payment

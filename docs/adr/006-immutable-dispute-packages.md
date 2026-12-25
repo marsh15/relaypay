@@ -18,5 +18,6 @@ byte-stable replay, auditable maker-checker control, and a defensible one-extern
 its facts on trust. It now holds `response.html`, which adds the disputed amount, the payment, what the
 provider signed about each finished operation with the SHA-256 of that answer, and the cited evidence, and
 `payment-evidence.json` with the same operations and their journals. Both are built from the draft, the
-case and finished operations only, so freezing an unchanged draft again gives the same bytes. The evidence
-itself is fixed when an operator records the dispute, before anybody drafts an answer.
+case and finished operations only, so freezing an unchanged draft again gives the same bytes. After a refund
+it gives a new package, which withdraws the one before it: a case has at most one package that can be approved
+or sent. The evidence itself is fixed when an operator records the dispute, before anybody drafts an answer.

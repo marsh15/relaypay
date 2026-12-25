@@ -1346,7 +1346,7 @@ dialog::backdrop {
 }
 
 details > summary {
-  padding-block: 0.125rem;
+  padding-block: 0.25rem;
   cursor: pointer;
   font-weight: 600;
 }
@@ -1580,6 +1580,10 @@ td .safe-json > summary {
 
 .page > .evidence-section {
   margin-top: 0;
+}
+
+.evidence-section > p + .table-scroll {
+  margin-top: 0.75rem;
 }
 
 .evidence-section-heading {

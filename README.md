@@ -56,7 +56,7 @@ organisations, and starts the API, console, poller, receiver, and simulators.
 | Local account | Role | Development password |
 | --- | --- | --- |
 | `admin@northstar.test` | Administrator | `RelayPay-Northstar-2026!` |
-| `analyst@northstar.test` | Operations analyst: works the queues, but does not move money or change settings | the same |
+| `analyst@northstar.test` | Operations analyst: works the queues and cases, which includes charging a failed subscription again; does not settle, pay out, or change fees, keys or members | the same |
 | `approver@northstar.test` | Approver: decides what somebody else prepared, such as a dispute package | the same |
 | `viewer@northstar.test` | Viewer: reads everything, changes nothing | the same |
 | `admin@juniper.test` | Administrator of a second organisation, which sees none of Northstar's records | `RelayPay-Juniper-2026!` |

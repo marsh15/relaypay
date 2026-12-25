@@ -29,6 +29,7 @@ in v2 and the operator API.
 - The Python SDK covers customers, refunds and operations, and its errors can be copied and pickled. When no
   response arrives it raises its own `RelayPayConnectionError`, and the
   [SDK guide](../api/python-sdk.md#when-no-response-arrives) shows how to repeat the call safely.
+- The SDK and `relaypay-reconcile` ship their type information (`py.typed`), so a type checker sees their types.
 
 ## For operators
 
@@ -46,6 +47,7 @@ in v2 and the operator API.
 - An operations analyst can ask the provider again, work on mismatches, retry a reconciliation run and resolve a
   contradicted result. These used to need an administrator.
 - The audit log also records dispute, recovery, risk and approval commands, and names who acted.
+- The Scenario Lab and `make demo` no longer report a failed proof when the running poller delivers their event first.
 - Development stacks seed an analyst, an approver and a viewer beside the Northstar administrator.
 - Administrator commands that take an `Idempotency-Key` now honour it.
 - One large reconciliation run, a provider or bank that never answers, or a row lock that is never released

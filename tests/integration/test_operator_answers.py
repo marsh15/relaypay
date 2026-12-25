@@ -19,7 +19,8 @@ from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id
 from relaypay.operations.service import resolve_contradiction
 from relaypay.payments.models import PaymentIntent
-from relaypay.provider_operations.models import ProviderAttempt
+from relaypay.provider_operations.models import ProviderAttempt, ProviderOperation
+from relaypay.provider_operations.service_types import ProviderObservation
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -37,6 +38,7 @@ from tests.support.world import (
     fund_available,
     make_beneficiary,
     paid_payment,
+    recover,
     refund,
     request_payout,
     void,
@@ -326,8 +328,9 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         case = f"{base}/disputes/{recorded.json()['id']}"
         repeated = maker.post(f"{base}/disputes", json=claim)
         assert (repeated.status_code, repeated.json()) == (200, recorded.json())
-        changed = maker.post(f"{base}/disputes", json={**claim, "amount": 1})
-        assert changed.json()["error"]["code"] == "DISPUTE_REFERENCE_REUSED"
+        for change in ({"amount": 1}, {"evidence": {"deliveryStatus": "DELIVERED"}}):
+            changed = maker.post(f"{base}/disputes", json={**claim, **change})
+            assert changed.json()["error"]["code"] == "DISPUTE_REFERENCE_REUSED"
 
         assert maker.post(f"{case}/agent-drafts").status_code == 201
         package = maker.post(f"{case}/packages").json()
@@ -370,6 +373,93 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         ("DISPUTE_PACKAGE_APPROVED", "APPROVER"),
         ("DISPUTE_PACKAGE_SUBMITTED", "OPERATIONS_ANALYST"),
     ]
+
+
+def test_a_refund_while_the_answer_waits_does_not_let_two_answers_out(
+    factory: sessionmaker[Session], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A package holds the payment's evidence, so after a refund the same draft makes a new one."""
+    monkeypatch.setattr(
+        "apps.api.main.HTTPDisputeNetwork", lambda _url: DeterministicDisputeNetwork()
+    )
+    provider, base = FakeProvider(), _base(world)
+    paid = paid_payment(factory, world, provider, amount=50_000)
+    with (
+        admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as maker,
+        admin_client(console_user(factory, world, role="APPROVER")) as checker,
+    ):
+
+        def approve(package: dict[str, str]) -> None:
+            decided = checker.post(
+                f"{base}/approval-requests/{package['approvalRequestId']}/decisions",
+                json={"decision": "APPROVED"},
+            )
+            assert decided.status_code == 201, decided.text
+
+        opened = maker.post(f"{base}/disputes", json=_dispute(paid.payment_id)).json()
+        case = f"{base}/disputes/{opened['id']}"
+        assert maker.post(f"{case}/agent-drafts").status_code == 201
+        first = maker.post(f"{case}/packages").json()
+        approve(first)
+        refund(factory, world, paid.payment_id, 20_000, provider)
+        second = maker.post(f"{case}/packages").json()
+
+        withdrawn = maker.post(f"{base}/dispute-packages/{first['id']}/submit")
+        assert withdrawn.json()["error"]["code"] == "PACKAGE_NOT_APPROVED"
+        approve(second)
+        assert maker.post(f"{base}/dispute-packages/{second['id']}/submit").status_code == 202
+        view = maker.get(case).json()
+
+    assert second["id"] != first["id"]
+    assert [(item["version"], item["status"]) for item in view["packages"]] == [
+        (2, "SUBMITTED"),
+        (1, "INVALIDATED"),
+    ]
+
+
+def test_the_package_quotes_the_answer_that_finished_the_charge(
+    factory: sessionmaker[Session], world: World, analyst: TestClient
+) -> None:
+    """The poller can ask while the charge is in flight, so the last answer may be "not found"."""
+
+    class AskedMeanwhile(FakeProvider):
+        def mutate(self, request_bytes: bytes) -> ProviderObservation:
+            with factory() as session, session.begin():
+                sent = session.scalars(
+                    select(ProviderOperation.public_id).where(
+                        ProviderOperation.stable_provider_key
+                        == json.loads(request_bytes)["stableKey"]
+                    )
+                ).one()
+            recover(factory, world, sent, self)
+            return super().mutate(request_bytes)
+
+    provider = AskedMeanwhile()
+    payment = create_payment(factory, world, amount=50_000)
+    authorize(factory, world, payment, provider)
+    charge = capture(factory, world, payment, provider)
+    base = _base(world)
+    case = analyst.post(f"{base}/disputes", json=_dispute(payment)).json()["id"]
+    assert analyst.post(f"{base}/disputes/{case}/agent-drafts").status_code == 201
+    package = analyst.post(f"{base}/disputes/{case}/packages").json()["id"]
+    content = analyst.get(f"{base}/dispute-packages/{package}/download").content
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        operations = json.loads(archive.read("payment-evidence.json"))["operations"]
+
+    with factory() as session, session.begin():
+        answers = {
+            attempt.attempt_kind: attempt.response_sha256
+            for attempt in session.scalars(
+                select(ProviderAttempt)
+                .join(
+                    ProviderOperation, ProviderOperation.id == ProviderAttempt.provider_operation_id
+                )
+                .where(ProviderOperation.public_id == charge)
+            )
+        }
+    [quoted] = [item["signedAnswerSha256"] for item in operations if item["id"] == charge]
+    assert answers["LOOKUP"] is not None and answers["MUTATION"] is not None
+    assert quoted == answers["MUTATION"].hex()
 
 
 @pytest.mark.parametrize(

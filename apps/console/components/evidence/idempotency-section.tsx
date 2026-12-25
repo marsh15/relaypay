@@ -1,5 +1,5 @@
 import type { Evidence } from "@/lib/evidence-types";
-import { CheckMark, EvidenceSection } from "./shared";
+import { CheckMark, Digest, EvidenceSection } from "./shared";
 
 export function IdempotencySection({ evidence }: { evidence: Evidence }) {
   const captureRecords = evidence.idempotency.filter(
@@ -53,7 +53,7 @@ export function IdempotencySection({ evidence }: { evidence: Evidence }) {
                 </td>
                 <td>{item.isTerminal ? "Yes" : "No"}</td>
                 <td>
-                  <code>{item.responseSha256 ?? "Pending"}</code>
+                  {item.responseSha256 ? <Digest value={item.responseSha256} /> : "Pending"}
                 </td>
               </tr>
             ))}

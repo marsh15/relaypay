@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AccountFilter } from "@/components/account-filter";
 import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
-import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { Money, StateBadge, stateLabel, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readMerchantAccounts } from "@/lib/merchant-accounts";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
@@ -112,7 +112,7 @@ export default async function PaymentsWorkspace({
                   <option value="">All statuses</option>
                   {statuses.map((item) => (
                     <option value={item} key={item}>
-                      {item.replaceAll("_", " ")}
+                      {stateLabel(item)}
                     </option>
                   ))}
                 </select>
