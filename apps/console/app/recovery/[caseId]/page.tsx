@@ -223,7 +223,7 @@ export default async function RecoveryCasePage({
               </StopRecovery>
             </section>
 
-            <section className="resource-panel case-after" aria-labelledby="finished-actions-title">
+            <section className="resource-panel" aria-labelledby="finished-actions-title">
               <div className="resource-heading">
                 <div>
                   <h2 id="finished-actions-title">What already happened</h2>

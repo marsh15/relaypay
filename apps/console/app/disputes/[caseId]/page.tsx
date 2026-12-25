@@ -226,7 +226,7 @@ export default async function DisputeCasePage({
             ) : null}
           </section>
 
-          <section className="resource-panel case-work" aria-labelledby="reply-title">
+          <section className="resource-panel" aria-labelledby="reply-title">
             <div className="resource-heading">
               <div>
                 <h2 id="reply-title">Reply to the network</h2>

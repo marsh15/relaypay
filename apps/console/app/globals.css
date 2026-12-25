@@ -2299,6 +2299,7 @@ td .safe-json > summary {
 /* What the case is about, beside the work on it. One leaf after the other on a narrow screen. */
 .case-leaves {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2.5rem 3rem;
 }
 
@@ -2306,11 +2307,20 @@ td .safe-json > summary {
   margin-top: 0;
 }
 
+.case-leaves .resource-panel + .resource-panel {
+  margin-top: 2.5rem;
+}
+
 @media (min-width: 76rem) {
   .case-leaves {
     grid-template-columns: 21rem minmax(0, 1fr);
     align-items: start;
   }
+}
+
+/* "Stop contacting and charging this customer" is longer than a narrow phone. */
+.case-leaves .admin-action .button {
+  white-space: normal;
 }
 
 .case-facts dd {
@@ -2467,7 +2477,6 @@ td .safe-json > summary {
   font-weight: 600;
 }
 
-.case-form .case-step,
 .case-notes + .case-step,
 .supporting-copy + .case-step {
   margin-top: 1.25rem;

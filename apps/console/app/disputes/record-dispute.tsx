@@ -25,7 +25,7 @@ const examples: Record<string, string> = {
 
 /** Messages by field. `evidence` is about the evidence as a whole. */
 type Problems = Record<string, string>;
-type Refusal = { code: string; message: string; details?: Record<string, unknown> };
+type Refusal = { code: string; message: string; details?: Record<string, unknown> | null };
 type Outcome = { id: string; created: boolean } | Refusal;
 
 const unconfirmed: Refusal = {
@@ -57,14 +57,14 @@ async function record(path: string, csrfToken: string, body: unknown): Promise<O
 }
 
 /** Puts a refusal at the field it is about. Empty when it is about none of them. */
-function placed({ code, message, details = {} }: Refusal): Problems {
+function placed({ code, message, details }: Refusal): Problems {
   switch (code) {
     case "RESOURCE_NOT_FOUND":
       return { paymentIntentId: "This environment has no payment with this ID." };
     case "DISPUTE_REFERENCE_REUSED":
       return { networkDisputeId: `${message}. Check the reference, the payment, the reason and the amount.` };
     case "DISPUTE_AMOUNT_EXCEEDS_CAPTURED":
-      return details.capturedAmount
+      return details?.capturedAmount
         ? { amount: `${message}. This payment captured ${formatRupees(Number(details.capturedAmount))}.` }
         : { paymentIntentId: "Nothing was captured on this payment, so there is nothing to dispute." };
     case "EVENT_CONTAINS_PII":
@@ -74,7 +74,7 @@ function placed({ code, message, details = {} }: Refusal): Problems {
     case "DISPUTE_EVIDENCE_NOT_ASKED":
       return { evidence: message };
     case "VALIDATION_ERROR": {
-      const errors = (details.errors ?? []) as Array<{ loc: Array<string | number>; msg: string }>;
+      const errors = (details?.errors ?? []) as Array<{ loc: Array<string | number>; msg: string }>;
       return Object.fromEntries(errors.map(({ loc, msg }) => [loc.at(-1), `${msg}.`]));
     }
     default:
