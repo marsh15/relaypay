@@ -63,7 +63,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
-from apps.api.routes import admin
+from apps.api.routes.admin import reconciliation as routes
 from tests.support.db import (
     provider_database_url,
     provider_factory,
@@ -1031,9 +1031,9 @@ def test_http_imports_keep_blocking_work_off_the_event_loop(
         on_loop.append(_on_event_loop())
         return import_statement(*args, **kwargs)
 
-    monkeypatch.setattr(admin, "StreamedStatementHasher", RecordingHasher)
-    monkeypatch.setattr(admin, "SPOOL_CHUNK_BYTES", 8_000)
-    monkeypatch.setattr(admin, "import_statement", recording_import)
+    monkeypatch.setattr(routes, "StreamedStatementHasher", RecordingHasher)
+    monkeypatch.setattr(routes, "SPOOL_CHUNK_BYTES", 8_000)
+    monkeypatch.setattr(routes, "import_statement", recording_import)
     path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports"
     with _signed_in(factory, world) as (client, headers):
         streamed = client.post(
