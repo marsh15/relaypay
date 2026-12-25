@@ -132,7 +132,7 @@ Operation status is one of `PROCESSING`, `SUCCEEDED`, `FAILED`, `REQUIRES_REVIEW
 
 Session authentication; writes require CSRF. `{E}` is
 `/api/admin/v1/environments/{environment_id}`. Roles are checked in the handlers and the service
-layer (see `apps/api/routes/admin.py`); the table lists the permission where the handler states it.
+layer (see `apps/api/routes/admin/`, one module per area); the table lists the permission where the handler states it.
 
 | Area | Routes under `{E}` unless noted | Notes |
 | --- | --- | --- |

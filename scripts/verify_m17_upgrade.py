@@ -121,12 +121,9 @@ def main() -> None:
                         ),
                     },
                 )
-                head.pop("psp_events", None)
-                head.pop("api_rate_limit_state", None)
-                # 0035's stored balances are derived from the postings; verify_m18 proves them.
-                head.pop("ledger_account_balances", None)
-                changed = sorted(t for t in head if head[t] != before.get(t))
-                assert not changed, f"0028 to 0035 must not change any existing row: {changed}"
+                # Tables added after 0025 have no old rows to compare.
+                changed = sorted(t for t in before if head.get(t) != before[t])
+                assert not changed, f"0028 to head must not change any existing row: {changed}"
         finally:
             engine.dispose()
     finally:

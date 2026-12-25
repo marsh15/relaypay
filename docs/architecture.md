@@ -175,7 +175,7 @@ The shared runtime handles maker-checker decisions and run reads.
 
 The "model" roles (settlement intent classification and narrative, risk findings, dispute
 drafting) are served by deterministic in-process providers wired in
-`apps/api/routes/admin.py`. The `StructuredModelProvider` protocol, `ProviderRouter` fallback, and
+`apps/api/routes/admin/`. The `StructuredModelProvider` protocol, `ProviderRouter` fallback, and
 the PII-tokenizing, delimiter-based prompt handling exist and are tested, but no vendor transport is
 configured for the application. `scripts/compare_live_providers.py` is the only code that contacts
 external model APIs, and only when vendor keys are set. See

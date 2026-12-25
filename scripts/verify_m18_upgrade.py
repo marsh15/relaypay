@@ -144,8 +144,9 @@ def main() -> None:
             with engine.connect() as connection:
                 assert connection.scalar(text(BALANCE_OBJECTS)) == 0
                 without = _digests(connection)
-                assert at_balances.pop("ledger_account_balances") is not None
-                assert without == at_balances, "0035 downgrade must change no other row"
+                assert "ledger_account_balances" in at_balances
+                changed = sorted(t for t in without if at_balances[t] != without[t])
+                assert not changed, f"0035 downgrade must change no other row: {changed}"
             command.upgrade(config, BALANCES_REVISION)
             with engine.connect() as connection:
                 assert connection.execute(text(BALANCE_ROWS)).all() == maintained

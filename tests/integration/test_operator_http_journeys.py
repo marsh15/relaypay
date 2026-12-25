@@ -49,7 +49,7 @@ def local_networks(monkeypatch: pytest.MonkeyPatch) -> None:
     ):
         monkeypatch.setattr(f"apps.api.main.{name}", lambda _url, network=network: network)
     monkeypatch.setattr(
-        "apps.api.routes.admin.HTTPSiteSnapshotSource",
+        "apps.api.routes.admin.risk.HTTPSiteSnapshotSource",
         lambda _url: DeterministicSiteSnapshotSource(),
     )
 
