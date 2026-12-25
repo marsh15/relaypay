@@ -810,8 +810,10 @@ td > div {
   margin-top: 0.125rem;
 }
 
-td code {
+td code,
+tbody th code {
   font-size: 0.75rem;
+  font-weight: 400;
 }
 
 .numeric {
@@ -821,6 +823,16 @@ td code {
 }
 
 td.numeric {
+  font-family: var(--font-figures);
+  font-size: 0.8125rem;
+}
+
+.count {
+  text-align: right;
+  white-space: nowrap;
+}
+
+td.count {
   font-family: var(--font-figures);
   font-size: 0.8125rem;
 }
@@ -905,9 +917,12 @@ td.severity {
 
 /* pencilled: waiting for a person or for an answer */
 .callout-waiting {
-  margin-bottom: 2rem;
   border: 1px dashed var(--pencil);
   background: var(--leaf);
+}
+
+.page > .callout-waiting {
+  margin-bottom: 2rem;
 }
 
 [role="status"]:not(:empty):not(.resource-empty):not(.state-badge):not(.invariant-banner):not(.operations-loading):not(.scenario-skeleton):not(.sr-only) {
@@ -1244,7 +1259,7 @@ td .safe-json > summary {
   white-space: nowrap;
 }
 
-.resource-panel > .safe-json:first-of-type {
+.resource-heading + .safe-json {
   margin-top: 0;
 }
 
