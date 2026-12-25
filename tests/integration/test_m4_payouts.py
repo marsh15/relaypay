@@ -49,7 +49,7 @@ from relaypay.payouts.service import (
     list_payouts,
 )
 from relaypay.provider_operations.service_types import ProviderObservation
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.integration.test_m3_merchant_balances import (
@@ -794,3 +794,34 @@ def test_settlement_moves_what_refunds_left_even_while_another_refund_is_being_c
             0,
             120_000,
         )
+
+
+def _subquery_runs(node: dict[str, Any]) -> int:
+    own = node["Actual Loops"] if node.get("Parent Relationship") == "SubPlan" else 0
+    return own + sum(_subquery_runs(child) for child in node.get("Plans", []))
+
+
+def test_a_settlement_does_not_sum_refunds_of_captures_already_settled() -> None:
+    """It holds the merchant's row lock, so its work must not grow with settled history."""
+    require_postgres()
+    with relaypay_factory("m4-settlement-work") as factory:
+        world, provider = build_world(factory, label="m4-settlement-work"), FakeProvider()
+        for _ in range(3):
+            paid_payment(factory, world, provider, amount=10_000)
+        queries: list[tuple[str, Any]] = []
+
+        @event.listens_for(factory.kw["bind"], "before_cursor_execute")
+        def remember(_connection, _cursor, statement, parameters, _context, _many) -> None:
+            if "FOR NO KEY UPDATE OF captures" in statement:
+                queries.append((statement, parameters))
+
+        assert settle(factory, world) == 30_000
+
+        [(statement, parameters)] = queries
+        with factory() as session, session.begin():
+            [plan] = (
+                session.connection()
+                .exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", parameters)
+                .scalar_one()
+            )
+        assert _subquery_runs(plan["Plan"]) == 0

@@ -431,8 +431,9 @@ def _run_settlement_transaction(
         .scalar_subquery()
     )
     unsettled = Capture.amount - Capture.fee_amount - Capture.gst_amount - refunded
-    # FOR NO KEY UPDATE: a refund being created holds a foreign-key lock on its capture, which
-    # must neither block this run nor drop the capture from it.
+    # Not filtered on the amount: PostgreSQL would then sum the refunds of every capture ever
+    # settled. FOR NO KEY UPDATE: a refund being created holds a foreign-key lock on its capture,
+    # which must neither block this run nor drop the capture from it.
     captures = session.execute(
         select(Capture, unsettled)
         .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
@@ -443,7 +444,6 @@ def _run_settlement_transaction(
             Capture.status == "SUCCEEDED",
             PaymentIntent.merchant_account_id == merchant.id,
             SettlementItem.id.is_(None),
-            unsettled > 0,
         )
         .order_by(Capture.captured_at, Capture.id)
         .with_for_update(key_share=True, of=Capture)
@@ -476,6 +476,8 @@ def _run_settlement_transaction(
     item_bodies: list[dict[str, object]] = []
     for capture, unsettled_amount in captures:
         amount = int(unsettled_amount)
+        if amount <= 0:
+            continue  # refunded in full
         receivable_offset = min(receivable_balance, amount)
         available_credit = amount - receivable_offset
         entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]] = [
