@@ -43,6 +43,7 @@ from tests.support.world import (
     paid_payment,
     payment_row,
     refund,
+    reported_contradictions,
     request_payout,
 )
 
@@ -285,6 +286,7 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
             .limit(1)
         ).one()
     assert (status, last_evidence) == ("FAILED", "VERIFIED_SUCCESS")
+    assert reported_contradictions(factory, world) == [("BANK_EVIDENCE_CONTRADICTS_RESULT", payout)]
     snapshot = capture_snapshot(
         factory, None, organisation_ids=[world.organisation_id], bank_factory=bank
     )
@@ -324,6 +326,9 @@ def test_a_provider_success_recorded_here_as_failed_breaks_an_invariant(
     dispatch(factory, world, operation, ForgetsWhileAnswering())
 
     assert operation_status(factory, world, operation) == "FAILED"
+    assert reported_contradictions(factory, world) == [
+        ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation)
+    ]
     snapshot = capture_snapshot(
         factory,
         None,

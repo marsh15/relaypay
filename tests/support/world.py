@@ -22,6 +22,7 @@ from relaypay.idempotency import Fingerprint, build_fingerprint
 from relaypay.identity.models import (
     APIKey,
     APIKeyVersion,
+    AuditRecord,
     Environment,
     Organisation,
     OrganisationMembership,
@@ -414,6 +415,20 @@ def operation_status(factory: sessionmaker[Session], world: World, operation_id:
     if status is None:
         raise LookupError(f"provider operation {operation_id} not found")
     return str(status)
+
+
+def reported_contradictions(factory: sessionmaker[Session], world: World) -> list[tuple[str, str]]:
+    """Audit entries, as (action, target), about evidence that disagrees with a finished result."""
+    with factory() as session, session.begin():
+        rows = session.execute(
+            select(AuditRecord.action, AuditRecord.target_id)
+            .where(
+                AuditRecord.organisation_id == world.organisation_id,
+                AuditRecord.action.endswith("_CONTRADICTS_RESULT"),
+            )
+            .order_by(AuditRecord.created_at)
+        )
+        return [(action, target) for action, target in rows]
 
 
 def paid_payment(

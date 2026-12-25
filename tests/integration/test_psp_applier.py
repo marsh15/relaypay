@@ -1,6 +1,6 @@
 """M17: inbox PSP events become WEBHOOK evidence and finalize through the one finalizer.
 
-These tests inject fixed deciders: they test the applier's plumbing, not the ordering rule
+Most tests inject fixed deciders: they test the applier's plumbing, not the ordering rule
 (``decide`` has its own specification tests).
 """
 
@@ -22,6 +22,7 @@ from relaypay.psp.applier import (
 )
 from relaypay.psp.inbox import accept_psp_event
 from relaypay.psp.models import PspEvent
+from relaypay.psp.ordering import decide
 from relaypay.psp.types import Apply, Decision, Ignore, NormalizedPspEvent, OperationView
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,7 +30,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import ACCOUNT_ID, FakeProvider, Outcome
 from tests.support.psp import WEBHOOK_SECRET, signed_event
-from tests.support.world import World, authorize, build_world, create_payment, dispatch, recover
+from tests.support.world import (
+    World,
+    authorize,
+    build_world,
+    create_payment,
+    dispatch,
+    recover,
+    reported_contradictions,
+)
 
 pytestmark = [pytest.mark.integration]
 
@@ -253,6 +262,27 @@ def test_webhook_classification_when_lookup_wins_the_finalizer_race(
     processed = _event(factory, event)
     assert (processed.status, processed.outcome_code) == expected
     assert _operation(factory, operation.public_id).status == "SUCCEEDED"
+    assert reported_contradictions(factory, world) == (
+        [("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation.public_id)] if declined else []
+    )
+
+
+def test_a_webhook_that_contradicts_a_finished_operation_is_reported(
+    factory: sessionmaker[Session],
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-apply-contradiction")
+    recover(factory, world, operation.public_id, provider)
+    declined = _effect(provider, operation, outcome="DECLINED", declineCode="DECLINED")
+    event = _deliver(factory, declined)
+
+    assert _run(factory, world, decide) == 1
+
+    processed = _event(factory, event)
+    assert (processed.status, processed.outcome_code) == ("REVIEW", "CONTRADICTS_TERMINAL_STATE")
+    assert _operation(factory, operation.public_id).status == "SUCCEEDED"
+    assert reported_contradictions(factory, world) == [
+        ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation.public_id)
+    ]
 
 
 def test_a_repeatedly_failing_event_is_dead_lettered(factory: sessionmaker[Session]) -> None:

@@ -11,8 +11,8 @@ the receiver only need PostgreSQL, or nothing.
 
 - **API:** `apps/api/asgi.py` calls `create_app` in `apps/api/main.py`. It builds one engine and
   session factory, installs the body cap and optional edge signature check, and mounts the merchant
-  routes (`apps/api/routes/payments.py`, `payments_v2.py`), the operator routes (`admin.py`) and the
-  inbound webhook routes (`inbound.py`).
+  routes (`apps/api/routes/payments.py`, `payments_v2.py`), the operator routes (the `admin/`
+  package, one module per area) and the inbound webhook routes (`inbound.py`).
 - **Poller:** `apps/worker/poller.py::main` loops over `poll_once`. Each task in
   `SCHEDULE_SECONDS` scans PostgreSQL for due work, and one task's failure is logged without stopping
   the others.
