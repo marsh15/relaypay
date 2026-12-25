@@ -183,8 +183,8 @@ export default async function RiskReviewPage({
             </div>
           ) : (
             <div className="resource-empty" role="status">
-              <h3>Nothing found</h3>
-              <p>{passed.length ? "Every check passed." : "No check has run yet."}</p>
+              <h3>{passed.length ? "Nothing found" : "No findings yet"}</h3>
+              <p>{passed.length ? "Every check passed." : "No check has run so far."}</p>
             </div>
           )}
           {passed.length ? (

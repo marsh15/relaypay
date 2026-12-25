@@ -69,7 +69,7 @@ function placed({ code, message, details }: Refusal): Problems {
         : { paymentIntentId: "Nothing was captured on this payment, so there is nothing to dispute." };
     case "EVENT_CONTAINS_PII":
       return {
-        evidence: "Take out what identifies a person: an e-mail address, a phone number or an account number.",
+        evidence: "Take out what identifies a person: an email address, a phone number or an account number.",
       };
     case "DISPUTE_EVIDENCE_NOT_ASKED":
       return { evidence: message };
@@ -240,7 +240,7 @@ export function RecordDispute({
           <legend>Evidence</legend>
           <p className="supporting-copy" id="dispute-evidence-hint">
             {disputeReasons[values.reasonCode].claim} Give what shows otherwise. All of it is optional, but what is
-            missing weakens the reply and cannot be added later. It goes to the network, so leave out names, e-mail
+            missing weakens the reply and cannot be added later. It goes to the network, so leave out names, email
             addresses and phone numbers.
           </p>
           <div className="field-grid">

@@ -54,8 +54,8 @@ function Records({ title, note, columns, children }: { title: string; note?: str
   );
 }
 
-function StepRow({ step }: { step: Step }) {
-  const skipped = step.status === "SKIPPED";
+function StepRow({ step, runEnded }: { step: Step; runEnded: boolean }) {
+  const never = step.attemptCount ? "Never" : "Never started";
   return (
     <tr>
       <th scope="row">
@@ -65,10 +65,10 @@ function StepRow({ step }: { step: Step }) {
       <td>{stepWords(step.kind)}</td>
       <td>
         <StateBadge state={step.status} />
-        {skipped ? <div className="resource-note">The run did not need it</div> : null}
+        {step.status === "SKIPPED" ? <div className="resource-note">The run did not need it</div> : null}
       </td>
       <td className="count">{step.attemptCount}</td>
-      <td>{step.completedAt ? <Timestamp value={step.completedAt} /> : skipped ? "Never started" : "Not yet"}</td>
+      <td>{step.completedAt ? <Timestamp value={step.completedAt} /> : runEnded ? never : "Not yet"}</td>
       <td>{step.safeErrorCode ? <code>{step.safeErrorCode}</code> : "None"}</td>
     </tr>
   );
@@ -133,13 +133,13 @@ export default async function AgentRunPage({
               </>
             }
           >
-            {run.steps.map((step) => <StepRow key={step.id} step={step} />)}
+            {run.steps.map((step) => <StepRow key={step.id} step={step} runEnded={run.completedAt !== null} />)}
           </Records>
         ) : (
           <section className="resource-panel" aria-labelledby="run-steps">
             <div className="resource-heading"><div><h2 id="run-steps">Steps</h2></div></div>
             <p className="supporting-copy">
-              This kind of run keeps no steps. What was done is on the {sourceLink ?? "record it worked for"}.
+              This kind of run keeps no steps.{sourceLink ? <> What was done is on the {sourceLink}.</> : null}
             </p>
           </section>
         )}

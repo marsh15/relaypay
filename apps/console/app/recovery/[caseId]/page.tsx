@@ -66,8 +66,8 @@ function StopConsequence({ waiting }: { waiting: RecoveryAction[] }) {
   return (
     <>
       <p>
-        {cancelled.length ? `Cancels ${joined(cancelled)} for this invoice.` : "Nothing is planned any more, so this only closes the case."}{" "}
-        It cannot be undone.
+        {cancelled.length ? `Cancels ${joined(cancelled)}.` : "Nothing is planned any more, so this only closes the case."}{" "}
+        It cannot be undone. If a later charge is declined, a new recovery starts for that invoice.
       </p>
       {waiting.length > planned.length ? (
         <p>What was already sent is not called back. RelayPay still records how it ended.</p>
@@ -255,11 +255,13 @@ export default async function RecoveryCasePage({
                 </div>
               ) : (
                 <div className="resource-empty" role="status">
-                  <h3>Nothing yet</h3>
+                  <h3>{item.status === "SCHEDULED" || waiting.length ? "Nothing yet" : "Nothing was charged or sent"}</h3>
                   <p>
                     {item.status === "SCHEDULED"
                       ? "A charge or a message appears here once it was made or cancelled."
-                      : "This decline allowed no charge and no message."}
+                      : waiting.length
+                        ? "What was sent appears here once its final answer is known."
+                        : "No charge and no message was allowed."}
                   </p>
                 </div>
               )}

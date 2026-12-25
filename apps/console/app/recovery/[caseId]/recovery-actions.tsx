@@ -69,7 +69,7 @@ export function StartAction({ path, csrfToken, label }: { path: string; csrfToke
   );
 }
 
-/** Records that the customer opted out. `children` says what that cancels. */
+/** Records that the customer opted out, which ends this case only. `children` says what that cancels. */
 export function StopRecovery({
   path,
   csrfToken,
@@ -101,8 +101,8 @@ export function StopRecovery({
 
   return (
     <ConfirmedAction
-      label="Stop contacting and charging this customer"
-      title={`Stop contacting and charging ${customer}?`}
+      label="Stop recovery of this invoice"
+      title={`Stop contacting and charging ${customer} for this invoice?`}
       confirmLabel="Stop recovery"
       busyLabel="Stopping…"
       offered={offered}

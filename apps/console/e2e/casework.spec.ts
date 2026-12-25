@@ -158,6 +158,32 @@ test("a dispute is recorded, drafted, approved by a second person and submitted"
   await expectAccessible(page);
 });
 
+test("a rejected reply goes back to the analyst with the reason", async ({ page }) => {
+  const dispute = await openDispute(page);
+  const path = `/disputes/${dispute}?environment=${analyst.environment}`;
+  const reply = page.getByRole("region", { name: "Reply to the network" });
+  await actAs(page, analyst);
+  for (const step of ["agent-drafts", "packages"]) {
+    await answer(page.request.post(`${analyst.base}/disputes/${dispute}/${step}`, { headers: analyst.headers, data: {} }));
+  }
+
+  await actAs(page, approver);
+  await page.goto(path);
+  await page.getByLabel("Note on your decision (optional)").fill("Say how the customer signed in");
+  await page.getByRole("button", { name: "Reject package 1" }).click();
+  await expect(reply).toContainText("The reply in package 1 was rejected. Changing it needs an operations analyst");
+
+  await actAs(page, analyst);
+  await page.goto(path);
+  await expect(reply).toContainText("Northstar Demo approver wrote: “Say how the customer signed in”");
+  await page.getByLabel("Reply text").fill("The customer signed in with a one-time code.");
+  await page.getByRole("button", { name: "Save as draft 2" }).click();
+  await page.getByRole("button", { name: "Freeze for approval" }).click();
+  await expect(reply).toContainText("You prepared package 2, so someone else has to approve or reject it.");
+  const earlier = page.getByRole("region", { name: "Earlier packages" });
+  await expect(earlier.getByRole("row", { name: /^1 / })).toContainText("Say how the customer signed in");
+});
+
 test("stopping a recovery asks first, and cancelling changes nothing", async ({ page }) => {
   const recovery = await openRecovery(page);
   const scheduled = async () => {
@@ -165,14 +191,12 @@ test("stopping a recovery asks first, and cancelling changes nothing", async ({ 
     return (item.actions as Array<{ status: string }>).filter(({ status }) => status === "SCHEDULED").length;
   };
   await page.goto(`/recovery/${recovery}?environment=${admin.environment}`);
-  const stop = page.getByRole("button", { name: "Stop contacting and charging this customer" });
-  const question = page.getByRole("dialog", { name: /^Stop contacting and charging .+\?$/ });
+  const stop = page.getByRole("button", { name: "Stop recovery of this invoice" });
+  const question = page.getByRole("dialog", { name: /^Stop contacting and charging .+ for this invoice\?$/ });
 
   await stop.click();
   // RelayPay may have sent the first message already, so only the charges are certain.
-  await expect(question).toContainText(
-    /Cancels \d messages? and 3 payment retries for this invoice\. It cannot be undone\./,
-  );
+  await expect(question).toContainText(/Cancels \d messages? and 3 payment retries\. It cannot be undone\./);
   await expectAccessible(page);
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect(question).toBeHidden();

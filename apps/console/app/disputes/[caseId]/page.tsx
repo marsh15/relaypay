@@ -60,10 +60,13 @@ function nextStep(stage: DisputeStage, { operate, decide }: Permissions, frozen:
       return decide
         ? `The network will get exactly this reply. Read it, then approve or reject ${name}.`
         : `This reply waits for a decision on ${name}, which ${needsRole.decide}`;
-    case "rejected":
+    case "rejected": {
+      const decision = frozen?.decision;
+      const reason = decision?.note ? ` ${decision.by ?? "The approver"} wrote: “${decision.note}”` : "";
       return operate
-        ? `The reply in ${name} was rejected. Change it and save it as a new draft, then freeze it again.`
+        ? `The reply in ${name} was rejected. Change it and save it as a new draft, then freeze it again.${reason}`
         : `The reply in ${name} was rejected. Changing it ${needsRole.operate}`;
+    }
     case "approved":
       return operate
         ? `The reply in ${name} is approved. The network does not have it until you submit it.`

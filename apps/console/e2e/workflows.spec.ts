@@ -108,7 +108,7 @@ test("administrator stops a recovery case with an opt-out", async ({ page }) => 
 
   await page.goto(`/recovery?environment=${environment}`);
   await page.getByRole("table").getByRole("link").first().click();
-  const stop = page.getByRole("button", { name: "Stop contacting and charging this customer" });
+  const stop = page.getByRole("button", { name: "Stop recovery of this invoice" });
   await stop.click();
   await page.getByRole("button", { name: "Stop recovery" }).click();
   await expect(page.getByText(/^Recovery has ended: the customer opted out/)).toBeVisible();

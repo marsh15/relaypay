@@ -11,7 +11,7 @@ export type RecoveryAction = {
   responseCode: string | null;
 };
 
-const channels: Record<string, string> = { EMAIL: "e-mail", WHATSAPP: "WhatsApp", IN_APP: "in-app message" };
+const channels: Record<string, string> = { EMAIL: "email", WHATSAPP: "WhatsApp", IN_APP: "in-app message" };
 
 export function channelWords(channel: string): string {
   return channels[channel] ?? channel.replaceAll("_", " ").toLowerCase();

@@ -2307,7 +2307,8 @@ td .safe-json > summary {
   margin-top: 0;
 }
 
-.case-leaves .resource-panel + .resource-panel {
+/* two sections on one leaf */
+.case-leaves > div > .resource-panel + .resource-panel {
   margin-top: 2.5rem;
 }
 
@@ -2318,9 +2319,13 @@ td .safe-json > summary {
   }
 }
 
-/* "Stop contacting and charging this customer" is longer than a narrow phone. */
+/* "Stop recovery of this invoice" is longer than the narrowest phone. */
 .case-leaves .admin-action .button {
   white-space: normal;
+}
+
+.case-leaves td > .admin-action {
+  margin-top: 0;
 }
 
 .case-facts dd {
@@ -2408,7 +2413,7 @@ td .safe-json > summary {
   overflow-wrap: anywhere;
 }
 
-.admin-action + .case-reply {
+:is(.admin-action, .case-step) + .case-reply {
   margin-top: 1.25rem;
 }
 
