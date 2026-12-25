@@ -48,7 +48,7 @@ export function EvidenceSection({
 export function Money({ paise }: { paise: number }) {
   return (
     <span className="money" aria-label={`${paise} paise, Indian rupees ${(paise / 100).toFixed(2)}`}>
-      ₹{(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+      {paise < 0 ? "−" : ""}₹{(Math.abs(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
     </span>
   );
 }
@@ -57,15 +57,17 @@ export function Timestamp({ value }: { value: string }) {
   return <time dateTime={value}>{formatUtc(value)}</time>;
 }
 
+/** A whole digest: a shortened one cannot be compared or searched for. */
+export function Digest({ value }: { value: string }) {
+  return <code className="digest">{value}</code>;
+}
+
 /** Lists without pagination return only this many of the newest records. */
 export const listLimit = 50;
 
 export function RecordCount({ count, noun }: { count: number; noun: string }) {
-  return (
-    <span className="record-count">
-      {count >= listLimit ? `latest ${count} ${noun}` : `${count} ${noun}`}
-    </span>
-  );
+  const counted = `${count} ${count === 1 ? noun.replace(/s$/, "") : noun}`;
+  return <span className="record-count">{count >= listLimit ? `latest ${counted}` : counted}</span>;
 }
 
 /** Auditor's tick or query mark, drawn rather than typed. */

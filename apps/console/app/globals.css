@@ -474,6 +474,7 @@ code {
 
 .back-link {
   justify-self: start;
+  padding-block: 0.125rem;
   color: var(--pencil);
   font-size: var(--step--1);
   text-decoration: none;
@@ -743,6 +744,15 @@ label {
   background: var(--leaf);
 }
 
+/* two columns: keep each value near its label */
+.table-narrow {
+  max-width: 40rem;
+}
+
+.table-narrow > table {
+  min-width: 0;
+}
+
 .table-scroll:focus-visible {
   outline-offset: 2px;
 }
@@ -810,10 +820,23 @@ td > div {
   margin-top: 0.125rem;
 }
 
+/* identifiers and times stay on one line; a digest may break anywhere */
 td code,
 tbody th code {
   font-size: 0.75rem;
   font-weight: 400;
+  white-space: nowrap;
+}
+
+td time,
+tbody th time {
+  white-space: nowrap;
+}
+
+td .digest {
+  display: block;
+  min-width: 15rem;
+  white-space: normal;
 }
 
 .numeric {
@@ -1233,6 +1256,7 @@ dialog::backdrop {
 }
 
 details > summary {
+  padding-block: 0.125rem;
   cursor: pointer;
   font-weight: 600;
 }

@@ -36,22 +36,26 @@ type Mismatch = {
   evidenceVersions: EvidenceVersion[];
 };
 
-/** RelayPay counts times up to a day apart as matched. */
-function TimingGap({ evidence }: { evidence: EvidenceVersion["evidence"] }) {
+function Reason({ type, evidence }: { type: string; evidence: EvidenceVersion["evidence"] }) {
+  const reason = <p>{evidence.reason.charAt(0).toUpperCase() + evidence.reason.slice(1)}.</p>;
+  if (type !== "TIMING") return reason;
   const provider = evidence.statementItem?.occurredAt;
   const recorded = evidence.providerOperation?.createdAt;
   if (!provider || !recorded) {
     return (
-      <p className="callout callout-waiting">
-        This evidence was recorded without both times. Record the current evidence to see them.
-      </p>
+      <>
+        {reason}
+        <p className="callout callout-waiting">
+          This evidence was recorded without both times. Record the current evidence to see them.
+        </p>
+      </>
     );
   }
   const order = Date.parse(provider) < Date.parse(recorded) ? "before" : "after";
   return (
     <p>
       The provider dates it <strong>{formatGap(provider, recorded)} {order}</strong> RelayPay recorded it.
-      Up to one day apart counts as matched.
+      Up to a day apart counts as matched.
     </p>
   );
 }
@@ -133,8 +137,7 @@ export default async function MismatchPage({
           </div>
           {latest ? (
             <>
-              <p className="supporting-copy">{latest.evidence.reason}</p>
-              {item.type === "TIMING" ? <TimingGap evidence={latest.evidence} /> : null}
+              <Reason type={item.type} evidence={latest.evidence} />
               <div className="table-scroll" tabIndex={0} aria-label="Scrollable mismatch evidence">
                 <table className="operations-table">
                   <thead>
