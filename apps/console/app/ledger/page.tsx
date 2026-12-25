@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
+import { EnvironmentPicker } from "@/components/environment-picker";
 import { Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
@@ -50,17 +51,7 @@ export default async function LedgerWorkspace({
             <h1>Ledger journals</h1>
             <p>Read-only journals. Open one to see every posting and its debit and credit totals.</p>
           </div>
-          <form className="environment-picker" method="get">
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.name} · {item.type.replaceAll("_", " ")}
-                </option>
-              ))}
-            </select>
-            <button className="button button-secondary" type="submit">Apply scope</button>
-          </form>
+          <EnvironmentPicker environments={environments} selected={environment} />
         </header>
 
         <section className="resource-panel" aria-labelledby="journals-title">

@@ -9,6 +9,33 @@ export type Session = {
 
 export type Environment = { id: string; name: string; type: string; status: string };
 
+/** One page of a cursor-paginated list. */
+export type ListPage<T> = { data: T[]; nextCursor: string | null };
+
+export type ProviderOperation = {
+  id: string;
+  kind: string;
+  status: string;
+  reviewReason: string | null;
+  amount: number;
+  paymentIntentId: string;
+  attemptCount: number;
+  lastSentAt: string | null;
+  createdAt: string;
+};
+
+export type Payout = {
+  id: string;
+  amount: number;
+  status: string;
+  failureCode: string | null;
+  reviewReason: string | null;
+  attemptNumber: number | null;
+  merchantAccountId: string;
+  beneficiaryName: string;
+  createdAt: string;
+};
+
 export type ApiError = {
   error?: {
     code?: string;

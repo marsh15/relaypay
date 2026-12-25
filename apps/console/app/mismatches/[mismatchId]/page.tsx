@@ -4,6 +4,7 @@ import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
 import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
+import { formatGap } from "@/lib/format-time";
 import { permissionsFor } from "@/lib/permissions";
 import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
 import { MismatchActions } from "./mismatch-actions";
@@ -17,8 +18,9 @@ type EvidenceVersion = {
   createdAt: string;
   evidence: {
     reason: string;
-    statementItem: (Side & { id: string; kind: string }) | null;
-    providerOperation: { id: string; kind: string; status: string } | null;
+    /** Evidence recorded before the times were added has neither. */
+    statementItem: (Side & { id: string; kind: string; occurredAt?: string }) | null;
+    providerOperation: { id: string; kind: string; status: string; createdAt?: string } | null;
     internal: (Side & { resourceId: string }) | null;
   };
 };
@@ -34,15 +36,55 @@ type Mismatch = {
   evidenceVersions: EvidenceVersion[];
 };
 
-function SideRow({ label, reference, side }: { label: string; reference?: string; side: Side | null }) {
+function Reason({ type, evidence }: { type: string; evidence: EvidenceVersion["evidence"] }) {
+  const reason = <p>{evidence.reason.charAt(0).toUpperCase() + evidence.reason.slice(1)}.</p>;
+  if (type !== "TIMING") return reason;
+  const provider = evidence.statementItem?.occurredAt;
+  const recorded = evidence.providerOperation?.createdAt;
+  if (!provider || !recorded) {
+    return (
+      <>
+        {reason}
+        <p className="callout callout-waiting">
+          This evidence was recorded without both times. Record the current evidence to see them.
+        </p>
+      </>
+    );
+  }
+  const order = Date.parse(provider) < Date.parse(recorded) ? "before" : "after";
+  return (
+    <p>
+      The provider dates it <strong>{formatGap(provider, recorded)} {order}</strong> RelayPay recorded it.
+      Up to a day apart counts as matched.
+    </p>
+  );
+}
+
+function SideRow({
+  label,
+  reference,
+  kind,
+  time,
+  side,
+}: {
+  label: string;
+  reference?: string;
+  kind?: string;
+  time?: string;
+  side: Side | null;
+}) {
   const tax = side?.taxAmount ?? side?.gstAmount;
   return (
     <tr>
       <th scope="row">{label}</th>
       {side ? (
         <>
-          <td><code>{reference}</code></td>
+          <td>
+            <code>{reference}</code>
+            {kind ? <div>{kind}</div> : null}
+          </td>
           <td><StateBadge state={side.status} /></td>
+          <td>{time ? <Timestamp value={time} /> : "Not recorded"}</td>
           <td className="numeric">
             {side.currency === "INR" ? <Money paise={side.amount} /> : `${side.amount} ${side.currency}`}
           </td>
@@ -50,7 +92,7 @@ function SideRow({ label, reference, side }: { label: string; reference?: string
           <td className="numeric">{tax === undefined ? "Not stated" : <Money paise={tax} />}</td>
         </>
       ) : (
-        <td colSpan={5}>No record</td>
+        <td colSpan={6}>No record</td>
       )}
     </tr>
   );
@@ -95,7 +137,7 @@ export default async function MismatchPage({
           </div>
           {latest ? (
             <>
-              <p className="supporting-copy">{latest.evidence.reason}</p>
+              <Reason type={item.type} evidence={latest.evidence} />
               <div className="table-scroll" tabIndex={0} aria-label="Scrollable mismatch evidence">
                 <table className="operations-table">
                   <thead>
@@ -103,14 +145,27 @@ export default async function MismatchPage({
                       <th scope="col">Source</th>
                       <th scope="col">Reference</th>
                       <th scope="col">Status</th>
+                      <th scope="col">Time</th>
                       <th scope="col" className="numeric">Amount</th>
                       <th scope="col" className="numeric">Fee</th>
                       <th scope="col" className="numeric">Tax</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <SideRow label="Provider statement" reference={latest.evidence.statementItem?.id} side={latest.evidence.statementItem} />
-                    <SideRow label="RelayPay record" reference={latest.evidence.internal?.resourceId} side={latest.evidence.internal} />
+                    <SideRow
+                      label="Provider statement"
+                      reference={latest.evidence.statementItem?.id}
+                      kind={latest.evidence.statementItem?.kind}
+                      time={latest.evidence.statementItem?.occurredAt}
+                      side={latest.evidence.statementItem}
+                    />
+                    <SideRow
+                      label="RelayPay record"
+                      reference={latest.evidence.internal?.resourceId}
+                      kind={latest.evidence.providerOperation?.kind}
+                      time={latest.evidence.providerOperation?.createdAt}
+                      side={latest.evidence.internal}
+                    />
                   </tbody>
                 </table>
               </div>
@@ -129,7 +184,7 @@ export default async function MismatchPage({
             <div><dt>Acknowledgement</dt><dd>{item.acknowledgementNote ?? "Not acknowledged"}</dd></div>
             <div><dt>Resolution</dt><dd>{item.resolutionNote ?? "Not resolved"}</dd></div>
             {item.resolvedAt ? <div><dt>Resolved</dt><dd><Timestamp value={item.resolvedAt} /></dd></div> : null}
-            {item.compensatingJournalId ? <div><dt>Compensating journal</dt><dd>{item.compensatingJournalId}</dd></div> : null}
+            {item.compensatingJournalId ? <div><dt>Compensating journal</dt><dd><Link href={withEnvironment(`/ledger/${item.compensatingJournalId}`, environmentId)}>{item.compensatingJournalId}</Link></dd></div> : null}
           </dl>
           <MismatchActions
             path={`/api/admin/v1/environments/${environmentId}/reconciliation-mismatches/${item.id}`}

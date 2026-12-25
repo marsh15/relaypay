@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
-import { listLimit, RecordCount, Timestamp } from "@/components/evidence/shared";
+import { EnvironmentPicker } from "@/components/environment-picker";
+import { Digest, listLimit, Money, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { accountName, readMerchantAccounts } from "@/lib/merchant-accounts";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 import { SettlementAsk } from "./ask";
 
@@ -24,17 +26,33 @@ type Forecast = {
   businessDate: string;
   sequence: number;
   expectedSettlementAmount: number;
-  expectedSettlementFormatted: string;
   expectedArrivalDate: string;
   snapshotSha256: string;
 };
 type Question = {
   id: string;
+  merchantAccountId: string | null;
   question: string;
   intent: string;
   status: string;
   askedAt: string;
 };
+
+/** The API returns at most this many policies, newest first. */
+const policyLimit = 100;
+
+/** The rules a forecast or question about this account would use. */
+function policyText(policies: Policy[] | null, accountId: string): string {
+  if (policies === null) return "Its settlement policy could not be read.";
+  const policy = policies.find((item) => item.merchantAccountId === accountId && item.status === "ACTIVE");
+  if (policy) {
+    const weekends = policy.weekendHandling === "SKIP" ? "skipped" : "included";
+    return `Policy ${policy.version}: ${policy.timezone} · cutoff ${policy.cutoff} · T+${policy.settlementDelayDays} · weekends ${weekends}`;
+  }
+  return policies.length >= policyLimit
+    ? `Its policy is not among the latest ${policyLimit}.`
+    : "No policy yet. The default one is created with its first forecast or question.";
+}
 
 export default async function SettlementPage({
   searchParams,
@@ -48,12 +66,12 @@ export default async function SettlementPage({
   const base = environment
     ? `/api/admin/v1/environments/${environment.id}`
     : null;
-  const [policies, forecasts, questions] = await Promise.all([
-    base ? readList<Policy[]>(`${base}/settlement-policies?limit=${listLimit}`, login) : [],
+  const [accounts, policies, forecasts, questions] = await Promise.all([
+    environment ? readMerchantAccounts(environment.id, login) : [],
+    base ? readList<Policy[]>(`${base}/settlement-policies?limit=${policyLimit}`, login) : [],
     base ? readList<Forecast[]>(`${base}/settlement-forecasts?limit=${listLimit}`, login) : [],
     base ? readList<Question[]>(`${base}/settlement-questions?limit=${listLimit}`, login) : [],
   ]);
-  const activePolicy = policies?.find((item) => item.status === "ACTIVE");
 
   return (
     <ConsoleShell session={session}>
@@ -66,44 +84,19 @@ export default async function SettlementPage({
               tenant-scoped queries with immutable citations.
             </p>
           </div>
-          <form className="environment-picker" method="get">
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.type}
-                </option>
-              ))}
-            </select>
-            <button className="button button-secondary" type="submit">
-              Apply scope
-            </button>
-          </form>
+          <EnvironmentPicker environments={environments} selected={environment} />
         </header>
         {environment ? (
-          <SettlementAsk environmentId={environment.id} csrfToken={session.csrfToken} />
+          <SettlementAsk
+            environmentId={environment.id}
+            csrfToken={session.csrfToken}
+            accounts={(accounts ?? []).map((account) => ({
+              id: account.id,
+              label: account.isDefault ? `${account.name} (default)` : account.name,
+              policy: policyText(policies, account.id),
+            }))}
+          />
         ) : null}
-        <section className="resource-panel" aria-labelledby="settlement-policy-title">
-          <div className="resource-heading">
-            <div>
-              <h2 id="settlement-policy-title">Settlement policy</h2>
-            </div>
-          </div>
-          {policies === null ? (
-            <div className="callout callout-danger" role="alert">Settlement policies are temporarily unavailable.</div>
-          ) : activePolicy ? (
-            <p className="supporting-copy">
-              {`${activePolicy.timezone} · cutoff ${activePolicy.cutoff} · T+${activePolicy.settlementDelayDays} · weekends ${
-                activePolicy.weekendHandling === "SKIP" ? "skipped" : "included"
-              } · version ${activePolicy.version}`}
-            </p>
-          ) : (
-            <div className="resource-empty" role="status">
-              <h3>No active policy</h3>
-              <p>The default policy is created with the first forecast or question.</p>
-            </div>
-          )}
-        </section>
         <section className="resource-panel" aria-labelledby="settlement-forecast-title">
           <div className="resource-heading">
             <div>
@@ -124,25 +117,24 @@ export default async function SettlementPage({
               <table className="operations-table">
                 <thead>
                   <tr>
-                    <th scope="col">Forecast</th>
-                    <th scope="col">Merchant account</th>
                     <th scope="col">Business date</th>
-                    <th scope="col">Sequence</th>
-                    <th scope="col">Expected</th>
+                    <th scope="col">Merchant account</th>
                     <th scope="col">Arrival</th>
                     <th scope="col">Snapshot digest</th>
+                    <th scope="col" className="numeric">Expected</th>
                   </tr>
                 </thead>
                 <tbody>
                   {forecasts.map((item) => (
                     <tr key={item.id}>
-                      <td>{item.id}</td>
-                      <td>{item.merchantAccountId ?? "—"}</td>
-                      <td>{item.businessDate}</td>
-                      <td>{item.sequence}</td>
-                      <td>{item.expectedSettlementFormatted}</td>
-                      <td>{item.expectedArrivalDate}</td>
-                      <td>{item.snapshotSha256.slice(0, 16)}…</td>
+                      <th scope="row">
+                        <time dateTime={item.businessDate}>{item.businessDate}</time> · sequence {item.sequence}
+                        <div><code>{item.id}</code></div>
+                      </th>
+                      <td>{accountName(accounts, item.merchantAccountId)}</td>
+                      <td><time dateTime={item.expectedArrivalDate}>{item.expectedArrivalDate}</time></td>
+                      <td><Digest value={item.snapshotSha256} /></td>
+                      <td className="numeric"><Money paise={item.expectedSettlementAmount} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -170,6 +162,7 @@ export default async function SettlementPage({
                 <thead>
                   <tr>
                     <th scope="col">Question</th>
+                    <th scope="col">Merchant account</th>
                     <th scope="col">Intent</th>
                     <th scope="col">State</th>
                     <th scope="col">Asked</th>
@@ -187,8 +180,9 @@ export default async function SettlementPage({
                             : item.question}
                         </Link>
                       </td>
+                      <td>{accountName(accounts, item.merchantAccountId)}</td>
                       <td>{item.intent.replaceAll("_", " ")}</td>
-                      <td>{item.status.replaceAll("_", " ").toLowerCase()}</td>
+                      <td><StateBadge state={item.status} /></td>
                       <td><Timestamp value={item.askedAt} /></td>
                     </tr>
                   ))}

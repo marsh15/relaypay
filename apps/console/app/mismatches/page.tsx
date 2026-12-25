@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
+import { EnvironmentPicker } from "@/components/environment-picker";
 import { StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
+import { permissionsFor } from "@/lib/permissions";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
+import { pendingWork, ReconciliationRuns, runLimit, type Run } from "./runs";
 
 export const metadata: Metadata = { title: "Reconciliation mismatches" };
 
@@ -13,22 +16,41 @@ const statuses = ["OPEN", "ACKNOWLEDGED", "RESOLVED"] as const;
 /** The API returns at most this many, newest first. */
 const mismatchLimit = 500;
 
+/** An empty list is good news only when every run finished, so say which case this is. */
+function emptiness(runs: Run[] | null, status: string | undefined): [title: string, detail: string] {
+  if (runs === null) {
+    return ["No mismatches to show", "The runs could not be read, so this does not mean that everything matched."];
+  }
+  if (runs.length === 0) {
+    return ["Nothing has been compared", "No statement has been imported into this environment."];
+  }
+  const pending = pendingWork(runs);
+  if (pending) return ["No mismatches so far", `${pending}, so this does not mean that everything matched.`];
+  if (status) {
+    return [`No ${status.toLowerCase()} mismatches`, "Every run finished. Mismatches with another status may exist."];
+  }
+  return ["Everything matched", "Every run finished, and each statement agrees with the RelayPay records."];
+}
+
 export default async function MismatchesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: QueryValue; status?: QueryValue }>;
+  searchParams: Promise<{ environment?: QueryValue; status?: QueryValue; runs?: QueryValue }>;
 }) {
   const query = await searchParams;
   const session = await requireSession("/mismatches", query.environment);
   const login = consoleLoginPath("/mismatches", query.environment);
   const { environments, environment } = await selectEnvironment(query.environment, login);
   const status = statuses.find((item) => item === query.status);
-  const mismatches = environment
-    ? await readList<Mismatch[]>(
-        `/api/admin/v1/environments/${environment.id}/reconciliation-mismatches${status ? `?status=${status}` : ""}`,
-        login,
-      )
-    : [];
+  const admin = `/api/admin/v1/environments/${environment?.id}`;
+  const [mismatches, runs] = environment
+    ? await Promise.all([
+        readList<Mismatch[]>(`${admin}/reconciliation-mismatches${status ? `?status=${status}` : ""}`, login),
+        readList<Run[]>(`${admin}/reconciliation-runs?limit=${runLimit}`, login),
+      ])
+    : [[], []];
+  const pending = runs ? pendingWork(runs) : null;
+  const [emptyTitle, emptyDetail] = emptiness(runs, status);
 
   return (
     <ConsoleShell session={session}>
@@ -41,18 +63,18 @@ export default async function MismatchesPage({
               one records a decision; it never changes a payment or the ledger.
             </p>
           </div>
-          <form className="environment-picker" method="get">
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.type.replaceAll("_", " ")}
-                </option>
-              ))}
-            </select>
-            <button className="button button-secondary" type="submit">Apply scope</button>
-          </form>
+          <EnvironmentPicker environments={environments} selected={environment} />
         </header>
+        <ReconciliationRuns
+          runs={runs}
+          showAll={query.runs === "all"}
+          allHref={`/mismatches?${new URLSearchParams({
+            environment: environment?.id ?? "", ...(status ? { status } : {}), runs: "all",
+          })}`}
+          path={`${admin}/reconciliation-runs`}
+          csrfToken={session.csrfToken}
+          permitted={permissionsFor(session.organisationRole).administer}
+        />
         <section className="resource-panel" aria-labelledby="mismatches-title">
           <div className="resource-heading">
             <div>
@@ -70,16 +92,20 @@ export default async function MismatchesPage({
             </form>
             {mismatches ? (
               <span className="record-count">
-                {mismatches.length >= mismatchLimit ? "latest " : ""}{mismatches.length} mismatches
+                {mismatches.length >= mismatchLimit ? "latest " : ""}{mismatches.length}{" "}
+                {mismatches.length === 1 ? "mismatch" : "mismatches"}
               </span>
             ) : null}
           </div>
+          {pending && mismatches?.length ? (
+            <p className="callout callout-waiting">{pending}, so this list may be incomplete.</p>
+          ) : null}
           {mismatches === null ? (
             <div className="callout callout-danger" role="alert">Mismatches are temporarily unavailable.</div>
           ) : mismatches.length === 0 ? (
             <div className="resource-empty" role="status">
-              <h3>No mismatches</h3>
-              <p>No reconciliation mismatches match this scope and status filter.</p>
+              <h3>{emptyTitle}</h3>
+              <p>{emptyDetail}</p>
             </div>
           ) : (
             <div className="table-scroll" tabIndex={0} aria-label="Scrollable mismatches table">

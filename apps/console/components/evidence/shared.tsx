@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import { formatRupees } from "@/lib/format-money";
 import { formatUtc } from "@/lib/format-time";
 
-const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded", "processed", "resolved", "executed"]);
+const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded", "processed", "resolved", "executed", "in_effect", "paid"]);
 const struck = new Set(["failed", "declined", "dead_letter", "expired", "cancelled", "canceled", "terminated", "rejected", "error", "revoked"]);
 
 /** Ink = committed fact, pencil = provisional or ambiguous, struck = terminal failure. */
@@ -48,24 +49,28 @@ export function EvidenceSection({
 export function Money({ paise }: { paise: number }) {
   return (
     <span className="money" aria-label={`${paise} paise, Indian rupees ${(paise / 100).toFixed(2)}`}>
-      ₹{(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+      {formatRupees(paise)}
     </span>
   );
 }
 
 export function Timestamp({ value }: { value: string }) {
-  return <time dateTime={value}>{formatUtc(value)}</time>;
+  // In a narrow column the line breaks between the date and the time, never inside either.
+  const text = formatUtc(value).replaceAll(" ", "\u00a0").replace(",\u00a0", ", ");
+  return <time dateTime={value}>{text}</time>;
+}
+
+/** A whole digest: a shortened one cannot be compared or searched for. */
+export function Digest({ value }: { value: string }) {
+  return <code className="digest">{value}</code>;
 }
 
 /** Lists without pagination return only this many of the newest records. */
 export const listLimit = 50;
 
 export function RecordCount({ count, noun }: { count: number; noun: string }) {
-  return (
-    <span className="record-count">
-      {count >= listLimit ? `latest ${count} ${noun}` : `${count} ${noun}`}
-    </span>
-  );
+  const counted = `${count} ${count === 1 ? noun.replace(/s$/, "") : noun}`;
+  return <span className="record-count">{count >= listLimit ? `latest ${counted}` : counted}</span>;
 }
 
 /** Auditor's tick or query mark, drawn rather than typed. */
