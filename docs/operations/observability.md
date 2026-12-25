@@ -12,8 +12,9 @@ route template, status, duration, and timestamp. Authorization headers, API keys
 cookies, arbitrary headers, and bodies are never persisted. `REQUEST_LOG_RETENTION` bounds raw
 metadata rows; hourly rollups remain durable.
 
-OpenTelemetry uses OTLP/HTTP and batched span export. The API, simulators, receiver, and poller
-each publish an explicit service name (the poller calls `configure_tracing` at start-up). The
+OpenTelemetry uses OTLP/HTTP and batched span export. The API, the provider, bank and commerce
+simulators, the receiver and the poller each publish an explicit service name (the poller calls
+`configure_tracing` at start-up). The dispute, recovery and merchant-site simulators are not traced. The
 bundled collector has a traces pipeline only and exports to its `debug` exporter; there is no
 persistent trace backend, and no metrics or logs pipeline.
 
@@ -23,6 +24,10 @@ merchant-site simulators. Its `relaypay-worker` job scrapes the poller at `polle
 is `PROMETHEUS_WORKER_PORT`, default 9100; before the v1.0.1 scheduler consolidation the target was
 the removed `worker` service). The Grafana dashboard "RelayPay Operations Evidence" is provisioned
 read-only with anonymous viewer access.
+
+`relaypay_contradictions_total{source="provider"|"bank"}` should stay at zero. It counts signed
+answers that contradict a finished operation or payout, which always need a person
+([runbook](runbook.md#contradicted-results)).
 
 `/metrics` on the API and the poller port are unauthenticated and expose route shapes, latencies,
 and counters. Keep them on an internal network ([limitations](../limitations.md)).

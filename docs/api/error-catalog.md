@@ -1,7 +1,7 @@
 # RelayPay API error catalog
 
-Errors from `apps/api` use `{"error": {"code", "message", "details"}}` (`details` is `null` when
-empty). Treat `code` as stable and `message` as human-readable. The `X-Request-ID` response header
+Every error from `apps/api` uses `{"error": {"code", "message", "details"}}` (`details` is `null` when
+empty), whether a route, the framework or an unexpected failure caused it. Treat `code` as stable and `message` as human-readable. The `X-Request-ID` response header
 is safe to record for support. The Python SDK raises `RelayPayAPIError` with that request id and
 reports code `UNEXPECTED_RESPONSE` for a body that does not match the envelope.
 
@@ -21,16 +21,16 @@ the cap. A cap bounds one request; it does not limit request rate, concurrency, 
 
 | Service | Cap | Notes |
 | --- | ---: | --- |
-| `apps/api`, `apps/receiver`, console backend proxy | 2 MiB | Statement files stay capped at 1 MiB, and the multipart overhead fits in the request cap |
+| `apps/api`, console backend proxy | 2 MiB | Two routes differ: the [reconciliation preview](reference.md#admin-api-apiadminv1) takes 5 MiB plus 64 KiB, and on the API the [streamed statement import](reference.md#streamed-statement-import) takes 512 MiB. A multipart statement file is capped at 1 MiB |
+| `apps/receiver`, `apps/provider`, `apps/bank`, `apps/commerce`, `apps/communication_network` | 2 MiB | |
 | `apps/dispute_network` | 20 MiB | Packages are raw zips bounded by `MAX_PACKAGE_BYTES`, so a smaller cap would reject valid submissions |
 | Edge Worker, `/api/v1` and webhook ingress | 1 MiB | Cap unchanged. The body is read with a bounded reader, so an oversize body is no longer buffered in full before the check |
 
-The provider, bank, commerce, recovery-network, and merchant-site services have no body cap in this
-checkout.
+The merchant-site simulator only serves reads and has no body cap.
 
 | Code | HTTP | Meaning | Retry guidance |
 | --- | ---: | --- | --- |
-| `REQUEST_BODY_TOO_LARGE` | 413 | Body over the service cap, refused before the route runs. `details.maxBytes` is the cap. The API, receiver, and dispute network return this envelope; the receiver and dispute network otherwise use their own error shapes | Send a smaller body |
+| `REQUEST_BODY_TOO_LARGE` | 413 | Body over the service cap, refused before the route runs. `details.maxBytes` is the cap. Every service with a cap returns this envelope, including those that otherwise use their own error shapes | Send a smaller body |
 | `EDGE_BODY_TOO_LARGE` | 413 | Body over the edge cap | Send a smaller body |
 | `REQUEST_BODY_INCOMPLETE` | 400 | The connection closed before the body finished. Nothing was processed | Resend with the same `Idempotency-Key` |
 
@@ -48,7 +48,10 @@ each route's OpenAPI responses.
 | `ADMIN_SESSION_REQUIRED` | 403 | An admin route was called with an API key | Use a session |
 | `CSRF_INVALID` | 403 | Missing or wrong `X-CSRF-Token` on a session write | Re-read `/api/session/me` |
 | `RESOURCE_NOT_FOUND` | 404 | Absent, or outside the caller's organisation or environment | Do not retry unchanged |
-| `NOT_FOUND` | 404 | Returned by the evidence route and by `/metrics` when disabled | Do not retry unchanged |
+| `NOT_FOUND` | 404 | No such route, no such payment on the evidence route, or `/metrics` while it is disabled | Do not retry unchanged |
+| `METHOD_NOT_ALLOWED` | 405 | The route exists but not for this method; `Allow` names the ones it has | Correct the request |
+| `MALFORMED_REQUEST` | 400 | The body could not be read as what its `Content-Type` says | Correct the request |
+| `INTERNAL_ERROR` | 500 | An unexpected failure. The response says nothing about its cause; the API log has it under the same `X-Request-ID` | Repeat a command only with its original `Idempotency-Key` |
 | `VALIDATION_ERROR` | 422 | Request failed strict schema validation; `details.errors` lists the fields | Correct the request |
 | `INVALID_CURSOR` | 400 | Cursor is malformed, tampered, or bound to different filters | Restart pagination |
 | `RATE_LIMITED` | 429 | The login limiter (10 per 60 s per client address, per process), or a merchant API key over its GCRA budget | Honor `Retry-After` |
@@ -71,7 +74,9 @@ counts it.
 | `IDEMPOTENCY_KEY_REUSED` | 409 | The key is bound to a different canonical request | Use a new key |
 | `COMMAND_CONFLICT` | 409 | A concurrent command won the race | Re-read the resource, then retry with the same key |
 | `MERCHANT_REFERENCE_CONFLICT` | 409 | Duplicate payment `merchant_reference` | Use a unique reference |
-| `MERCHANT_CUSTOMER_REFERENCE_CONFLICT` | 409 | Duplicate `merchant_customer_reference` | Use a unique reference |
+| `MERCHANT_CUSTOMER_REFERENCE_CONFLICT` | 409 | Duplicate `merchant_customer_reference`; `details.customerId` is the customer that has it | Use that customer, or a unique reference |
+| `MERCHANT_REFUND_REFERENCE_CONFLICT` | 409 | Duplicate `merchant_refund_reference`; `details.refundId` is the refund that has it | Read that refund, or use a unique reference |
+| `AUTHORIZATION_ALREADY_EXISTS` | 409 | The payment is authorized with a different hold (`details.holdSeconds`) | Re-read the payment |
 | `CAPTURE_REQUIRES_SUCCEEDED_AUTHORIZATION` | 409 | Capture before a succeeded authorization | Wait for the authorization |
 | `REFUND_REQUIRES_SUCCEEDED_CAPTURE` | 409 | Refund before a succeeded capture | Wait for the capture |
 | `REFUND_AMOUNT_EXCEEDS_AVAILABLE` | 409 | Refund larger than capture minus existing refunds | Lower the amount |
@@ -98,7 +103,7 @@ On admin routes that take an `Idempotency-Key`, a missing key is `VALIDATION_ERR
 | `OPERATION_TERMINAL` | 409 | A terminal operation needs no lookup |
 | `RESOURCE_NOT_SUPPORTED` | 404 | Resource name not on the generic admin list allowlist |
 | `DELIVERY_NOT_TERMINAL` | 409 | Replay of a delivery that is not `DELIVERED` or `DEAD_LETTER` |
-| `INVALID_WEBHOOK_TIMESTAMP`, `WEBHOOK_REPLAY_WINDOW_EXCEEDED`, `INVALID_WEBHOOK_SIGNATURE` | 401 | Inbound event failed authentication |
+| `INVALID_WEBHOOK_TIMESTAMP`, `WEBHOOK_REPLAY_WINDOW_EXCEEDED`, `INVALID_WEBHOOK_SIGNATURE` | 401 | Inbound event failed authentication. (The Razorpay adapter, which no route calls, raises the first as 400) |
 | `INVALID_WEBHOOK_EVENT_ID` | 400 | Inbound event id header is missing or longer than 128 characters |
 | `INVALID_PROVIDER_ATTEMPT_ID` | 422 | A reported recurring payment attempt id starts with `recovery:`, which is reserved for the recovery executor's own retries |
 | `WEBHOOK_EVENT_CONFLICT` | 409 | Same provider event id with different bytes |
@@ -121,7 +126,7 @@ Admin workflows return these. All are `409` unless noted.
 | Area | Codes |
 | --- | --- |
 | Tenancy | `LAST_ORGANISATION_ADMIN` |
-| Balances and payouts | `INSUFFICIENT_PAYOUT_BALANCE`, `PAYOUT_IN_PROGRESS`, `PAYOUT_RETRY_NOT_ALLOWED`, `SETTLEMENT_IN_PROGRESS`, `DEFAULT_MERCHANT_ACCOUNT_EXISTS`, `MERCHANT_ACCOUNT_REFERENCE_CONFLICT`, `BENEFICIARY_REFERENCE_CONFLICT` |
+| Balances and payouts | `INSUFFICIENT_PAYOUT_BALANCE`, `PAYOUT_IN_PROGRESS`, `PAYOUT_RETRY_NOT_ALLOWED`, `SETTLEMENT_IN_PROGRESS`, `DEFAULT_MERCHANT_ACCOUNT_EXISTS`, `MERCHANT_ACCOUNT_REFERENCE_CONFLICT`, `BENEFICIARY_REFERENCE_CONFLICT`; 422: `FEE_SCHEDULE_IN_THE_PAST` (`effectiveFrom` is earlier than the request) |
 | Reconciliation | `STATEMENT_SOURCE_CONFLICT` (a known source reference with other bytes or another period), `INVALID_MISMATCH_TRANSITION`, `RECONCILIATION_RUN_NOT_FAILED`; 422: `INVALID_RECONCILIATION_INPUT` (preview upload), `INVALID_STATEMENT`, `INVALID_STATEMENT_PERIOD`, `INVALID_WORKFLOW_NOTE`, `INVALID_WORKFLOW_STATUS` |
 | Connectors | `CONNECTOR_REFERENCE_CONFLICT`, `CONNECTOR_KIND_MISMATCH`, `CONNECTOR_VERIFICATION_FAILED`, `CONNECTOR_VERSION_NOT_PENDING`, `CONNECTOR_VERSION_NOT_VERIFIED`; 422: `CONNECTOR_CAPABILITIES_TOO_LONG` |
 | Approvals | 403: `MAKER_CHECKER_REQUIRED`, `SESSION_USER_REQUIRED` |
@@ -129,7 +134,7 @@ Admin workflows return these. All are `409` unless noted.
 | Subscription recovery | `AMBIGUOUS_RECURRING_PAYMENT`, `COMMUNICATION_EVIDENCE_MISSING`, `INVOICE_SOURCE_CONFLICT`, `RECOVERY_ACTION_NOT_DUE`, `RECOVERY_ACTION_TYPE_MISMATCH`, `RECOVERY_CASE_TERMINAL`, `RECOVERY_NOT_REQUIRED`, `RECOVERY_PAYMENT_UNRESOLVED`, `RECOVERY_POLICY_EXPIRED`, `RECURRING_ATTEMPT_CONFLICT`, `SUBSCRIPTION_SOURCE_CONFLICT` |
 | Settlement questions | `SETTLEMENT_QUESTION_CONCURRENT`, `SETTLEMENT_QUESTION_KEY_REUSED`; 422: `SETTLEMENT_POLICY_INVALID`, `SETTLEMENT_QUESTION_INVALID`, `MODEL_BUDGET_EXHAUSTED` (the answer needed more model tokens than one question may use), and the `SETTLEMENT_NARRATIVE_*` validation codes (`CITATION_UNKNOWN`, `CROSS_RECORD_REFERENCE`, `MISSING_CITATION`, `NUMBER_MISMATCH`, `UNSUPPORTED_CLAIM`); 502: `SETTLEMENT_CLASSIFICATION_INVALID`, `SETTLEMENT_NARRATIVE_INVALID`; 500: `SETTLEMENT_NARRATIVE_MISSING` |
 | Risk review | `RISK_ESCALATION_CLOSED`; 422: `RISK_ANNOTATION_INVALID`; 502: `RISK_FINDINGS_INVALID`; 503: `SITE_SNAPSHOT_UNAVAILABLE`; 404: `SITE_SNAPSHOT_UNKNOWN` |
-| Internal | 500: `LEDGER_ACCOUNT_MISSING` (a required ledger account was not seeded) |
+| Internal | 500: `LEDGER_ACCOUNT_MISSING` (a merchant account has lost one of its ledger accounts; environment-wide accounts are created on first use) |
 | Edge Worker (optional) | 400: `EDGE_REPLAY_KEY_REQUIRED`, `EDGE_WEBHOOK_SHAPE_INVALID`; 401: `EDGE_API_KEY_PREFIX_INVALID`, `EDGE_REPLAY_WINDOW_EXCEEDED`; 404: `EDGE_ROUTE_NOT_FOUND`; `EDGE_REPLAY_DETECTED` (409); 413: `EDGE_BODY_TOO_LARGE`; 415: `EDGE_CONTENT_TYPE_INVALID`; 429: `EDGE_RATE_LIMITED`; 500: `EDGE_ARCHIVE_INTEGRITY_FAILED`; 503: `EDGE_ORIGIN_UNAVAILABLE`, `EDGE_WEBHOOK_UNAVAILABLE`, `EDGE_CONFIGURATION_INVALID` |
 
 `RECURRING_ATTEMPT_CONFLICT` means a provider attempt ID is already recorded for a different
@@ -139,10 +144,11 @@ refuses `VERIFIED_SUCCEEDED` for an attempt that was never reported as unknown.
 
 The simulators add `PROVIDER_ACCOUNT_NOT_FOUND`, `PROVIDER_EFFECT_NOT_FOUND`,
 `PROVIDER_EFFECT_CONFLICT`, `PROVIDER_KEY_CONFLICT`, `BANK_ACCOUNT_NOT_FOUND`,
-`BANK_EFFECT_NOT_FOUND`, `BANK_KEY_CONFLICT`, `BENEFICIARY_REJECTED`, `INVALID_FEE_TERMS`,
+`BANK_EFFECT_NOT_FOUND`, `BANK_KEY_CONFLICT`, `INVALID_FEE_TERMS`,
 `COMMERCE_ACCOUNT_NOT_FOUND`, `COMMERCE_ORDER_NOT_FOUND`, `COMMERCE_ORDER_CONFLICT`,
 `COMMERCE_TOTAL_MISMATCH`, `COMMERCE_PAYMENT_LINK_NOT_FOUND`, and `COMMERCE_EVENT_UNSUPPORTED` on
-their own endpoints.
+their own endpoints. `BENEFICIARY_REJECTED` is not an error: it is the `declineCode` in the bank's
+signed `200` answer, and becomes the payout's `failureCode`.
 
 Provider-attempt classifications such as `AMBIGUOUS_HTTP_5XX`, `AMBIGUOUS_TRANSPORT`,
 `INVALID_SIGNATURE`, `INVALID_SCHEMA`, and `MISMATCHED_EVIDENCE` are stored on attempts and shown
@@ -153,5 +159,5 @@ a failed reconciliation run.
 
 Response headers worth knowing: `Idempotency-Replayed: true` on a stored replay,
 `Inbound-Replayed: true` on a repeated inbound event, and `Retry-After` on `RATE_LIMITED`,
-`LOGIN_BUSY` and `DEPENDENCY_UNAVAILABLE`. The SDK's `retry_guidance()` treats only 429, 502, 503, and 504 as
-transient; it does not classify `COMMAND_CONFLICT` as retryable.
+`LOGIN_BUSY` and `DEPENDENCY_UNAVAILABLE`. The SDK's `retry_guidance()` treats 429, 502, 503, 504 and
+no response at all as transient; it does not classify `COMMAND_CONFLICT` as retryable.

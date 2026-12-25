@@ -17,10 +17,9 @@
   settles three seconds after the request). The customer's approval is simulated, and `nextAction`
   carries a placeholder VPA.
 - Synthetic INR data only; no card, bank, UPI, KYC, PII, real settlement, real fee schedule, dispute,
-  or chargeback processing. The schema and finalizer carry synthetic per-merchant fee schedules and
-  the platform fee and GST fields (D7). The fee calculation,
-  `packages/relaypay/fees/calculator.py::compute_capture_fee`, is integer-paise only; the schedules
-  it reads are synthetic.
+  or chargeback processing. An administrator sets a synthetic fee schedule per merchant account; without
+  one, fees and GST are zero, as in the seeded demo. The fee calculation,
+  `packages/relaypay/fees/calculator.py::compute_capture_fee`, is integer-paise only.
 - Every counterparty is a local simulator: one deterministic mock provider, one mock bank, one mock
   commerce store, in-memory dispute and recovery networks, static merchant-site snapshots, and one
   exact allowlisted bundled receiver. The dispute network keeps submissions in memory, so a restart
@@ -35,6 +34,13 @@
   external model APIs; it needs vendor keys, is inert without them, and never runs in CI.
 - One capture per payment, of up to the authorized amount; the remainder is released (partial
   capture, M16). Bounded evidence sizes are deliberate demonstration constraints.
+- A declined capture fails the payment for good. The payment can be neither captured again nor voided,
+  so the customer's hold stays until the provider lets it lapse (`AUTH_HOLD_SECONDS`, 7 days by
+  default). Ordering again means a new payment.
+- RelayPay cannot recall a request it has made. A process suspended between its last clock check and
+  the call itself, for longer than the not-found grace period, could still send a request whose
+  operation has been failed. The evidence is then kept and reported, not corrected
+  ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)).
 - Reconciliation accepts statements from the synthetic payment provider only; there are no
   connector-specific statement formats. The multipart import is bounded (1 MiB, 10,000 items). The
   streamed CSV import has no memory bound beyond the 512 MiB and 10 million item caps and was
@@ -209,7 +215,7 @@
 
 ## Verification
 
-- The 16 money invariants are evaluated by `packages/relaypay/proof/invariants.py` on every chaos
+- The 19 money invariants are evaluated by `packages/relaypay/proof/invariants.py` on every chaos
   seed and by the specification tests. A clean run is evidence for the schedules and seeds it
   covered. On 2026-11-26, 20 seeds of 1,000 operations each reported zero violations.
   See [release test evidence](test-evidence.md) and [resilience proofs](operations/resilience-proofs.md).

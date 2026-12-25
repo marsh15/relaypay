@@ -7,9 +7,10 @@ from `.env`. Unknown variables are ignored. Copy `.env.example` to `.env` for lo
 placeholders only. Never commit the filled-in files.
 
 Containers do **not** read `.env` (`.dockerignore` excludes it, and no service uses `env_file`).
-They receive only the variables listed in the `x-app-environment` block of `compose.yaml`
-(with values taken from the Compose project environment), so a variable that is not in that
-block cannot be set for containers without editing the Compose file.
+They receive only the variables named in `compose.yaml`: the shared `x-app-environment` block plus a
+few per service (database URLs, `FORWARDED_ALLOW_IPS`, `INTERNAL_API_BASE_URL`, the Caddy domain).
+Values come from the Compose project environment, so a variable that `compose.yaml` does not name
+cannot be set for containers without editing it.
 
 ## Settings
 
@@ -45,7 +46,7 @@ Use the `postgresql+psycopg://` scheme. The development DSNs point at `localhost
 | `SESSION_SECRET` | 32 chars | HMAC key for session token digests |
 | `CSRF_SECRET` | 32 chars | HMAC key for CSRF tokens |
 | `API_KEY_PEPPER` | 32 chars | Pepper for API key digests; also derives the pagination cursor key |
-| `IDEMPOTENCY_KEY_PEPPER` | 16 chars | Pepper for idempotency key digests |
+| `IDEMPOTENCY_KEY_PEPPER` | 16 chars | Pepper for the idempotency key digests of merchant commands, settlement runs, payouts, settlement policies and forecasts, fee schedules and risk annotations. After it changes, an old key counts as new |
 | `WEBHOOK_SECRET_ENCRYPTION_KEY` | required | Key material for AES-256-GCM encryption of webhook endpoint secrets (SHA-256 derived, so any string works; it is **not** a Fernet key even though the example value contains the word "fernet") |
 | `CONNECTOR_CREDENTIAL_ENCRYPTION_KEY` | dev default | Encrypts connector credentials |
 | `DISPUTE_PACKAGE_SIGNING_SECRET` | dev default | Signs dispute packages |
@@ -78,7 +79,7 @@ keys, cursors); rotating an encryption key without re-encrypting makes stored se
 | `RECEIVER_WEBHOOK_SECRET` | required, 16+ chars | yes | Signing secret of the bundled receiver endpoint |
 | `INBOUND_WEBHOOK_REPLAY_SECONDS` | `300` | no | Replay window for inbound connector events |
 | `PROVIDER_PENDING_DEADLINE_SECONDS` | `900`, at least 1 | no | How long an authorization the provider reports as waiting for the customer (UPI collect, `nextAction`) may stay pending before the operation goes to review as `PENDING_DEADLINE_EXCEEDED`. Its pending lookups do not count toward the five-lookup review limit meanwhile |
-| `PROVIDER_NOT_FOUND_GRACE_SECONDS` | `600` | no | Seconds after a recorded send before a signed provider or bank "not found" fails the operation ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)) |
+| `PROVIDER_NOT_FOUND_GRACE_SECONDS` | `600` | no | Seconds after a recorded send before a signed provider or bank "not found" fails the operation. At least 60, so that no request can still be on its way ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)) |
 | `AUTH_HOLD_SECONDS` | `604800` | no | How long a succeeded authorization holds funds before an uncaptured payment expires (minimum 60) |
 | `REDPANDA_BROKERS` | `127.0.0.1:19092` | no | Outbox publish target (`redpanda:9092` in Compose). Not `localhost`: where that resolves to IPv6 first, the Kafka client fails because Compose publishes the port on IPv4 only |
 
@@ -135,7 +136,7 @@ encryption or pepper secret (`SESSION_SECRET`, `CSRF_SECRET`, `API_KEY_PEPPER`,
   `PROMETHEUS_WORKER_PORT`, `AUTH_HOLD_SECONDS`, `PROVIDER_NOT_FOUND_GRACE_SECONDS`,
   `PROVIDER_PENDING_DEADLINE_SECONDS`, or any `EDGE_*` variable to containers. They take effect only for
   processes you run on the host.
-- `INBOUND_WEBHOOK_REPLAY_SECONDS` is absent from both example files.
+- `.env.example` lists the timing settings as comments, because their defaults suit a local stack.
 - `.env.production.example` includes `APP_ENV`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
   `PROMETHEUS_WORKER_PORT`, and `REQUEST_LOG_RETENTION`, none of which changes container behavior
   (the overlay fixes `APP_ENV`, and the others are not forwarded). `OBSERVABILITY_ENABLED` does.

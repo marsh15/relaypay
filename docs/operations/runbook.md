@@ -22,6 +22,8 @@ Inbound PSP webhooks are stored in `psp_events` (migration 0026) and applied by 
 | `APPLIED` | Recorded as a `WEBHOOK` provider attempt and finalized | none | Nothing. |
 | `IGNORED` | The ordering decision says duplicate or stale | `DUPLICATE` or `STALE` | Nothing. A duplicate or stale report changes no operation. `ORDERING_DECISION_UNAVAILABLE` marks an event stored before the ordering rule existed; polling resolved its operation. |
 | `REVIEW` | The envelope is invalid, or its identity does not match the operation | `INVALID_EVIDENCE` or `MISMATCHED_EVIDENCE` | Investigate, as described under [REQUIRES_REVIEW](#operations-in-requires_review). The operation is also moved to `REQUIRES_REVIEW` with the same reason. |
+| `REVIEW` | The event contradicts a finished operation | `CONTRADICTS_TERMINAL_STATE` | See [contradicted results](#contradicted-results). |
+| `REVIEW` | The event is about a request RelayPay has not sent yet | `OPERATION_NOT_SENT` | Find out why the provider reports it. The operation is unaffected and is sent as usual. |
 | `UNMATCHED` | No operation has that stable key at ingest, or more than one does | none | Nothing automatic. The applier never claims or re-matches `UNMATCHED` rows. Keep the row for reconciliation, and find out which provider effect it describes. |
 | `DEAD_LETTER` | Claimed five times without finishing | `ATTEMPTS_EXHAUSTED` | Find the cause in the logs (`psp_event_apply_failed`, with the event id). Repeated finalize failures move the operation to `REQUIRES_REVIEW` with reason `APPLY_FAILURE` after three attempts. |
 
@@ -48,7 +50,8 @@ An operation moves to `REQUIRES_REVIEW` with one of these reasons:
 
 Procedure:
 
-1. Read the operation and its history with the evidence endpoint.
+1. List the queue with `GET {E}/operations/provider-operations?status=REQUIRES_REVIEW`, or open the
+   review queue in the console. Read an operation and its history with the evidence endpoint.
 2. Run one provider lookup with `POST /api/v1/operations/{operation_id}/retry_lookup` (session,
    CSRF, and organisation admin). The request needs the operation to be in review, and it needs a
    recorded send. The lookup never resends the mutation. Otherwise the endpoint returns
@@ -59,6 +62,33 @@ Procedure:
 This runbook does not describe a manual override, and the API reference documents none for
 operations. Do not edit rows to clear a review.
 
+An `APPLY_FAILURE` caused by the database being unavailable does not happen: only failures of the
+operation itself count toward the three attempts.
+
+## Contradicted results
+
+A finished operation or payout never changes. If signed evidence later says the opposite (a payment
+recorded as failed was charged, or a failed payout was paid), RelayPay keeps the evidence and writes an
+audit entry, `PROVIDER_EVIDENCE_CONTRADICTS_RESULT` or `BANK_EVIDENCE_CONTRADICTS_RESULT`, that names
+the operation or payout. `relaypay_contradictions_total{source}` counts them; any increase needs a
+person.
+
+1. Find the entry in `GET {E}/operations/audit-logs` and read the evidence it points to.
+2. Confirm with the provider's or bank's own records. A statement import of that day shows a
+   `STATUS_MISMATCH` for a provider operation.
+3. Settle the difference with the counterparty (a refund, or recovering a second payment) and record it
+   on the mismatch. RelayPay posts no correcting journal ([limitations](../limitations.md)).
+4. Find the cause. The usual ones are a counterparty that answered "not found" for something it had
+   accepted, or a grace period shorter than its consistency window
+   ([ADR-011](../adr/011-signed-not-found-is-proof-of-absence.md)).
+
+## Payouts in REQUIRES_REVIEW
+
+A payout waits there while the bank's answer is unknown. It keeps its reservation, and the poller looks
+it up again after as long as it has already waited, from one second to one minute. Nobody has to act on
+it. It ends `SUCCEEDED` or `FAILED` when the bank gives a signed answer; only a failed payout can be
+retried, with `POST {E}/payouts/{id}/attempts`.
+
 ## Merchant webhook dead letters
 
 Read a delivery and its attempts with `GET /api/v1/webhook_deliveries/{id}` (session). A delivery
@@ -67,6 +97,8 @@ goes to `DEAD_LETTER` for one of these reasons:
 - a permanent status (any non-`2xx` that is not `408`, `429`, or `5xx`, including `3xx`);
 - eight attempts without a `2xx`;
 - an unreadable endpoint secret (`WEBHOOK_SECRET_UNREADABLE`), which dead-letters immediately;
+- an endpoint that has been disabled (`WEBHOOK_ENDPOINT_DISABLED`), also immediately and without a
+  request; a replay is refused until it is active again;
 - a destination other than `{RECEIVER_BASE_URL}/webhooks/relaypay`. The transport refuses it, the
   refusal is recorded as `WEBHOOK_TRANSPORT_ERROR`, and it is retried first.
 

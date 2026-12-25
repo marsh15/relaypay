@@ -1,4 +1,4 @@
-.PHONY: install lint format format-check typecheck unit test core-spec proof chaos chaos-full evaluations portfolio-demo api-contract sdk-drift sdk-example m7-evidence edge-install edge-check compose-check infra-up infra-down migrate seed reset demo reconciliation-demo merchant-balance-demo connector-demo dependency-audit console-install console-check console-e2e check
+.PHONY: install lint format format-check typecheck unit test core-spec proof chaos chaos-full evaluations portfolio-demo api-contract api-generate sdk-drift sdk-example m7-evidence edge-install edge-check compose-check infra-up infra-down migrate seed reset demo reconciliation-demo merchant-balance-demo connector-demo dependency-audit console-install console-check console-e2e check
 
 install:
 	uv sync --frozen
@@ -45,6 +45,10 @@ portfolio-demo:
 api-contract:
 	uv run python -m scripts.generate_openapi --check
 	uv run python -m scripts.check_api_compatibility
+
+api-generate:
+	uv run python -m scripts.generate_openapi
+	uv run openapi-python-client generate --path contracts/openapi/v2.0.0.json --config openapi-python-client.yml --output-path packages/relaypay_sdk/_generated --overwrite
 
 sdk-drift:
 	uv run python -m scripts.check_sdk_generation

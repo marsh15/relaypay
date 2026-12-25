@@ -47,7 +47,8 @@ The `relaypay` revision chain is linear: `0001_foundation`, `0002_payments`, `00
 `0030_coverage_check_lock`, `0031_merchant_events_v2`, `0032_rate_limit_gcra`, `0033_recon_scale`,
 `0034_pending_action`, `0035_ledger_account_balances`, `0036_statement_key_index`,
 `0037_inbound_signed_bytes_index`, `0038_request_log_id_not_unique`, `0039_fewer_states`,
-`0040_terminal_state_guards`, `0041_one_active_connector`. Revision `0004_delivery` lives in
+`0040_terminal_state_guards`, `0041_one_active_connector`, `0042_admin_command_answers`,
+`0043_resolve_unknown_attempts`. Revision `0004_delivery` lives in
 `99ecfc616d22_webhook_endpoint_versions_recipients_.py` (an autogenerate filename that was never
 renamed), so the files do not sort in chain order. Provider is `0001_provider`,
 `0002_provider_statements`, `0003_slow_fault`, `0004_void_kind`, `0005_chaos_webhooks`,
@@ -79,11 +80,11 @@ used: isolation comes from query predicates and composite keys, and a foreign id
 
 ## Tables in the `relaypay` database
 
-96 tables, grouped by package.
+97 tables, grouped by package.
 
 | Domain (package) | Tables |
 | --- | --- |
-| Identity (`identity`) | `organisations`, `environments`, `users`, `organisation_memberships`, `sessions`, `api_keys`, `api_key_versions`, `audit_records`, `api_rate_limit_state` |
+| Identity (`identity`) | `organisations`, `environments`, `users`, `organisation_memberships`, `sessions`, `api_keys`, `api_key_versions`, `audit_records`, `admin_command_answers`, `api_rate_limit_state` |
 | Payments (`payments`) | `customers`, `payment_intents`, `payment_status_history`, `authorizations`, `captures`, `voids`, `refunds` |
 | Fees (`fees`) | `fee_schedule_versions` |
 | PSP inbox (`psp`) | `psp_events` |
@@ -123,7 +124,9 @@ The workflow-step, dead-letter, and tool-invocation tables remain readable for h
 - **Idempotency.** `idempotency_records` is unique on `(organisation_id, environment_id,
   key_digest)`. Keys are stored only as an HMAC-SHA256 digest with a redacted hint. A check
   constraint requires terminal rows to carry status, bytes, and digest, and non-terminal rows to
-  reference an operation. There is no expiry.
+  reference an operation. There is no expiry. `admin_command_answers` does the same for settlement
+  policies and forecasts, fee schedules and risk annotations: the key's digest and the answer it got,
+  written in the command's own transaction.
 - **Singletons.** One authorization and one capture per payment intent; capture and refund rows
   each have a unique `provider_operation_id` and `journal_id`.
 - **One settlement per capture.** `settlement_items` is unique on `capture_id` and `journal_id`.
@@ -149,7 +152,7 @@ Tables: `ledger_accounts`, `journals`, `postings`. Amounts are integer paise; cu
 
 | Account code | Scope | Meaning |
 | --- | --- | --- |
-| `PROVIDER_CLEARING_ASSET` | environment | Value held with the provider; created by `scripts/seed.py` and demo scripts, not by migrations |
+| `PROVIDER_CLEARING_ASSET` | environment | Value held with the provider; created by the first capture, like the two fee accounts |
 | `PENDING_PAYABLE_LIABILITY` | per merchant account | Captured, unsettled merchant value |
 | `AVAILABLE_PAYABLE_LIABILITY` | per merchant account | Settled value eligible for payout |
 | `MERCHANT_RECEIVABLE_ASSET` | per merchant account | Refund value owed by the merchant beyond payable balances |
@@ -208,8 +211,8 @@ Evidence tables are protected by `BEFORE UPDATE OR DELETE` triggers that raise a
     (`status`, `result`, `result_sha256`, `completed_at`), `workflow_dead_letters`
     (`replay_count`, `last_replayed_at`), `communication_records` (`status`, `response_code`,
     `response_sha256`).
-- **Trigger-protected, later migrations:** `payment_status_history` (0019) and
-  `fee_schedule_versions` (0025) full-row; `psp_events` (0026) rejects `DELETE` and freezes all
+- **Trigger-protected, later migrations:** `payment_status_history` (0019),
+  `fee_schedule_versions` (0025) and `admin_command_answers` (0042) full-row; `psp_events` (0026) rejects `DELETE` and freezes all
   but its processing columns.
 - **Application-level only** (mutable workflow state, deliberately unprotected): `request_logs`
   (retention prune), `usage_rollups` (upsert), `business_event_outbox`, `workflow_runs`,
@@ -235,9 +238,9 @@ Evidence tables are protected by `BEFORE UPDATE OR DELETE` triggers that raise a
 
 `scripts/seed.py` is idempotent per demo user. For each new organisation it creates a user, an
 `ORGANISATION_ADMIN` membership, a TEST API key (scopes `customers:write`, `payments:read`,
-`payments:write`; printed once), the global ledger accounts, a bundled-receiver webhook endpoint,
-a subscription-recovery demo, settlement defaults, and risk-review snapshots, then provider, bank,
-and commerce accounts in their own databases. Production seeding disables existing public demo
+`payments:write`; printed once), a bundled-receiver webhook endpoint, a subscription-recovery demo and
+settlement defaults, then provider, bank, and commerce accounts in their own databases. Only the
+oldest active organisation gets the risk-review snapshots. Production seeding disables existing public demo
 users and their original organisations, and initializes the simulator accounts. The TEST and
 LIVE_LIKE environments and the default merchant account come from ORM `before_flush` hooks
 and a database trigger.

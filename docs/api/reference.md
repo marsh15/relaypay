@@ -2,22 +2,25 @@
 
 The API is a FastAPI application (`apps/api`, port 8000). The current OpenAPI document is
 [`contracts/openapi/v2.0.0.json`](../../contracts/openapi/v2.0.0.json) (`info.version` `2.0.0`).
-It describes 87 operations on 78 paths and is checked against the code by `make api-contract`.
-`/api/v1` is frozen: every v1 operation must stay byte-identical to the
-[`api-v1-v0.6.0.json`](../../contracts/openapi/api-v1-v0.6.0.json) baseline.
-[`v0.9.0.json`](../../contracts/openapi/v0.9.0.json) is the v1.0.x document, kept for history. `/metrics` is deliberately excluded from it. This page
-summarizes the surface; the OpenAPI document is the contract for request and response shapes.
+It describes 96 operations on 87 paths and is checked against the code by `make api-contract`.
+`/api/v1` is frozen in [`api-v1-frozen.json`](../../contracts/openapi/api-v1-frozen.json), which no
+script regenerates. The same command fails when a v1 route disappears, when what a client must send
+changes (including inside a shared schema), or when a documented success answer changes. New routes,
+fields in undocumented answers and error descriptions may still be added.
+[`v0.9.0.json`](../../contracts/openapi/v0.9.0.json) is the v1.0.x document, kept for history.
+`/metrics` is deliberately excluded from the contract. This page summarizes the surface; the OpenAPI
+document is the contract for request and response shapes.
 
 All amounts are integer paise in `INR`. Every response includes `X-Request-ID` (the inbound value is
-echoed, otherwise generated). Errors use `{"error": {"code", "message", "details"}}`; see the
-[error catalog](error-catalog.md). Request bodies are capped per service (2 MiB on the API); see
+echoed, otherwise generated). Every error uses `{"error": {"code", "message", "details"}}`, including
+unknown routes, unreadable bodies and unexpected failures; see the [error catalog](error-catalog.md). Request bodies are capped per service (2 MiB on the API); see
 [request size](error-catalog.md#request-size).
 
 ## Authentication
 
 | Surface | Credential | Notes |
 | --- | --- | --- |
-| Merchant API `/api/v1/customers`, `payment_intents*`, `operations/{id}` | `Authorization: Bearer rpk_{test\|live_like}_<prefix>.<secret>` | The key is bound to one environment and carries scopes. Missing scope returns `403 FORBIDDEN`. |
+| Merchant API `/api/v1/customers`, `payment_intents*`, `operations/{id}`, and `/api/v2/*` | `Authorization: Bearer rpk_{test\|live_like}_<prefix>.<secret>` | The key is bound to one environment and carries scopes. Missing scope returns `403 FORBIDDEN`. |
 | Admin API `/api/admin/v1/*`, `/api/demo/*`, evidence, retry, delivery replay | Session cookie `relaypay_session` | Bearer-only requests get `403 ADMIN_SESSION_REQUIRED`. Every write also needs `X-CSRF-Token`. |
 | Inbound events `/api/inbound/v1/connectors/{id}/events` | HMAC headers | See [below](#inbound-connector-events). |
 | `/health/*` | none | |
@@ -59,19 +62,25 @@ read `CAPTURED`, `AUTHORIZED` or `CREATED`. A posting's `journalId` is the journ
 ## Idempotency
 
 Financial commands on the merchant API require an `Idempotency-Key` header (1 to 255 characters):
-`POST /payment_intents`, `/authorize`, `/capture`, `/refunds`. `POST /customers` does not use one.
+`POST /payment_intents`, `/authorize`, `/capture`, `/refunds`. `POST /customers` does not use one: if
+its response is lost, repeat it, and the `409` names the customer that exists in `details.customerId`.
 
 - The key is hashed with `IDEMPOTENCY_KEY_PEPPER`. The request fingerprint covers API version,
   method, route template, path parameters, and canonical body. The same key with a different
   fingerprint returns `409 IDEMPOTENCY_KEY_REUSED`.
 - A replay of a terminal command returns the stored status, headers, and bytes unchanged, with
   `Idempotency-Replayed: true`. A replay of a command still in flight returns the current `202`
-  envelope `{operationId, resourceId, status, reviewReason}`.
+  envelope `{operationId, resourceId, status, reviewReason}`. Before that it asks the provider again,
+  so repeating a command refreshes a pending payment. Repeats made before the next scheduled lookup
+  that learn nothing are not recorded and do not bring the operation closer to review.
 - Several compatible keys on a capture converge on one provider operation; when it finalizes,
   every key replays identical bytes ([ADR-001](../adr/001-route-aware-idempotency.md)).
 - There is no key expiry.
 - Admin routes that take an `Idempotency-Key` declare it as a plain required header, so a missing
-  key there is a `422 VALIDATION_ERROR`, not `400 IDEMPOTENCY_KEY_REQUIRED`.
+  key there is a `422 VALIDATION_ERROR`, not `400 IDEMPOTENCY_KEY_REQUIRED`. Settlement policies,
+  settlement forecasts, risk annotations and fee schedules store their answer with the key: a repeat
+  returns the same bytes with `Idempotency-Replayed: true` even when things have changed since, so a
+  late retry never brings an old policy back.
 
 ## Pagination
 
@@ -85,18 +94,18 @@ or construct cursors. Some admin list routes cap results at 500 rows instead of 
 
 | Method and path | Scope | Idempotency-Key | Result |
 | --- | --- | :---: | --- |
-| `POST /customers` | `customers:write` | no | `201` `{id, merchantCustomerReference, displayName}`; duplicate reference is `409` |
+| `POST /customers` | `customers:write` | no | `201` `{id, merchantCustomerReference, displayName}`; duplicate reference is `409` with `details.customerId` |
 | `POST /payment_intents` | `payments:write` | yes | `201` `{id, customerId, merchantReference, amount, currency, status}` |
 | `GET /payment_intents` | `payments:read` | no | Page of summaries with `authorizationStatus` and `captureStatus` |
 | `GET /payment_intents/{id}` | `payments:read` | no | `{id, merchantReference, amount, currency, authorizationStatus, captureStatus, capturedAmount, reservedOrRefundedAmount, refundableAmount}` |
 | `POST /payment_intents/{id}/authorize` | `payments:write` | yes | `200` terminal or `202` unresolved operation envelope |
 | `POST /payment_intents/{id}/capture` | `payments:write` | yes | `200` terminal or `202` unresolved; requires a succeeded authorization |
-| `POST /payment_intents/{id}/refunds` | `payments:write` | yes | `200` terminal or `202` unresolved; amount may not exceed the capture minus existing refunds |
+| `POST /payment_intents/{id}/refunds` | `payments:write` | yes | `200` terminal or `202` unresolved; amount may not exceed the capture minus existing refunds; a `merchant_refund_reference` already used is `409` with `details.refundId` |
 | `GET /operations/{operation_id}` | `payments:read` | no | Current operation envelope |
 
 `POST /payment_intents` takes `customer_id` (`cus_` plus 32 hex), `merchant_reference`, and
 `amount`. Authorize and capture take an empty JSON object; capture is always for the full
-authorized amount. Public identifiers are prefixed (`cus_`, `pay_`, `op_`, `cap_`, `rfd_`,
+authorized amount. Public identifiers are prefixed (`cus_`, `pay_`, `op_`, `cap_`, `ref_`,
 `evt_`, `jrn_`).
 
 Command endpoints dispatch to the provider after the transaction commits. They return `200`
@@ -129,12 +138,13 @@ layer (see `apps/api/routes/admin.py`); the table lists the permission where the
 | --- | --- | --- |
 | Environments, tenancy | `GET /api/admin/v1/environments`; `POST /api/admin/v1/organisations` (platform admin); `GET`/`PUT /api/admin/v1/memberships` | `PUT` needs `ORGANISATION_ADMIN`; it can attach only a user with no organisation yet (a user who belongs to another organisation answers 404 like an unknown email; a platform admin can attach them). `409 LAST_ORGANISATION_ADMIN` when no active administrator would remain |
 | API keys | `POST /api-keys`, `POST /api-keys/{id}/rotate`, `/versions/{n}/activate`, `/revoke`, `PATCH /api-keys/{id}/scopes` | `ORGANISATION_ADMIN`; audited. Scopes are `customers:write`, `payments:read` and `payments:write`; anything else is `422` |
-| Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources |
+| Generic lists | `GET /operations/{resource}` | Cursor-paginated lists over an allowlist of resources. `audit-logs` includes the organisation's own events (sign-ins, memberships), marked `scope: "ORGANISATION"`. `api-keys` lists each key's versions with their public prefix, status and last use, which traces a leaked prefix to its key |
+| Review queue | `GET /operations/provider-operations?status=REQUIRES_REVIEW` | Provider operations with their kind, amount, payment, attempts and review reason. `retry_lookup` clears one |
 | Payment investigation | `GET /operations/payments?status=captured` | Optional persisted status filter; cursor binds to the filter; links to payment evidence in the console |
 | Ledger investigation | `GET /operations/journals`, `GET /journals/{id}` | Journal list and read-only postings detail with `debitTotal`, `creditTotal`, and `balanced` |
-| Fee schedules | `GET /operations/fee-schedules` | Read-only fee schedule versions per merchant account (`version`, `effectiveFrom`, `mdrBps`, `fixedPaise`, `gstBps`, bounds, `refundFeePolicy`); the current terms are the highest version whose `effectiveFrom` has passed |
-| Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key`. Balance transactions are listed newest first, at most 500 |
-| Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts` | Create and retry take an `Idempotency-Key` |
+| Fee schedules | `GET /operations/fee-schedules`, `POST /merchant-accounts/{id}/fee-schedules` | `POST` needs `ORGANISATION_ADMIN` and an `Idempotency-Key`, is audited, and appends the account's next version: `{mdrBps, fixedPaise?, gstBps?, minFeePaise?, maxFeePaise?, effectiveFrom?}` (GST defaults to 1800, 18 %; it starts now unless `effectiveFrom` is later). Versions are never edited; the current terms are the highest version whose `effectiveFrom` has passed. A capture is charged by the terms in force when it is requested |
+| Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key` and moves every succeeded, unsettled capture. Accounts are listed with the default one first, then newest first; balance transactions newest first; both at most 500 |
+| Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts`, `GET /operations/payouts?status=` | Create and retry take an `Idempotency-Key`. Repeating the create request answers with the payout as it is now, including a retry in progress. The plain lists are newest first, at most 500 |
 | Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-runs[/{id}]`, `POST /reconciliation-runs/{id}/retry`, `GET /reconciliation-mismatches[/{id}]`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | [Runs](#reconciliation-runs) show what each import led to. The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
 | Connectors | `POST /connector-versions`, `.../{id}/verify`, `.../{id}/activate` | Verify and activate return `204`. Verify names the connector's own `kind` and checks the health of the platform's configured service of that kind. It never calls the version's own `baseUrl`, so it says nothing about that address. An unreachable service is recorded as a failed check and answers `409` |
 | Disputes | `GET /disputes`, `GET /disputes/{id}`, `POST .../agent-drafts`, `.../drafts`, `.../packages`, `GET /dispute-packages/{id}/download`, `POST .../submit` | Submit needs `workflows:write` and a session user. Package data carries `makerIsCurrentUser`. Freezing an unchanged draft again returns the pending package |
@@ -238,8 +248,11 @@ settledBeforeForecastTotal - lateRefundTotal - settledEarlierTotal - notSettledT
 receivableOffsetDelta + unexplainedDelta`. On a day without a forecast the baseline is zero, and only
 `actualSettlement` and `actualReceivableOffsetTotal` are given.
 
+### List filters
+
 The payment status filter accepts `created`, `requires_action`, `authorised`, `captured`,
-`partially_refunded`, `refunded`, `failed`, `expired`, and `cancelled`. An unknown status or
+`partially_refunded`, `refunded`, `failed`, `expired`, and `cancelled`. `provider-operations` and
+`payouts` accept `PROCESSING`, `REQUIRES_REVIEW`, `SUCCEEDED` and `FAILED`. An unknown status or
 a status filter on another resource returns `422 VALIDATION_ERROR`. A missing or foreign
 environment or journal returns `404 RESOURCE_NOT_FOUND`. Payment and journal investigation
 reads use the same session and tenant/environment scope as the existing generic lists.
@@ -291,7 +304,8 @@ The checks run in this order, after the API body cap. The body is not parsed unt
    30). The window is symmetric, so a timestamp in the future is refused too
    (`401 WEBHOOK_REPLAY_WINDOW_EXCEEDED`).
 4. Signature, compared in constant time (`401 INVALID_WEBHOOK_SIGNATURE`).
-5. Envelope valid (`400 INVALID_PSP_EVENT`), and body `eventId` equal to the header
+5. Envelope valid, with a printable `effect.stableKey` of at most 128 characters
+   (`400 INVALID_PSP_EVENT`), and body `eventId` equal to the header
    (`400 PSP_EVENT_ID_MISMATCH`).
 6. Dedupe on `(provider, provider_event_id)`. The same bytes are a replay. Different bytes are a
    conflict (`409 PSP_EVENT_CONFLICT`).
@@ -406,19 +420,24 @@ shape rather than the RelayPay envelope.
 
 ## /api/v2 (v2.0)
 
-v2 adds the payment commands whose behaviour v2.0 changed. Creating payments, refunds, listing and
-operation reads are unchanged and stay on `/api/v1`. Every v2 command takes an `Idempotency-Key`.
+v2 adds the payment commands whose behaviour v2.0 changed, and reads that v1 never had. Creating
+payments and refunds and reading operations are unchanged and stay on `/api/v1`. Every v2 command
+takes an `Idempotency-Key`; every v2 read needs `payments:read`.
 v2 fingerprints are versioned, so a key already used on a v1 route returns
 `409 IDEMPOTENCY_KEY_REUSED` on v2 and never replays across versions.
 
-The capture response exposes fee and GST fields. They are computed from the merchant account's fee
-schedule and are zero without one. See [PROVENANCE.md](../../PROVENANCE.md) and
-[limitations](../limitations.md).
+The payment view shows the capture's fee, GST and net. They are computed from the merchant account's
+fee schedule when the capture is requested and are zero without one. The answer to the capture
+command itself carries only the operation's outcome.
 
 | Method and path | Body | Notes |
 | --- | --- | --- |
 | `GET /api/v2/payment_intents/{id}` | | Persisted `status` and `statusVersion`, `authorization` (`holdSeconds`, `expiresAt`, and `nextAction` while the customer has something to do), `capture` (`amount`, `feeAmount`, `gstAmount`, `netAmount`), `void`, and the v1 refund fields |
-| `POST /api/v2/payment_intents/{id}/authorize` | `{"hold_seconds"?: 60..2592000}` | Hold defaults to `AUTH_HOLD_SECONDS` (7 days); an uncaptured payment expires afterwards |
+| `GET /api/v2/payment_intents` | `?status=&merchantReference=&limit=&after=` | Page of `{id, merchantReference, customerId, amount, currency, status, createdAt}`, newest first |
+| `GET /api/v2/payment_intents/{id}/refunds` | `?limit=&after=` | Page of `{id, paymentIntentId, merchantRefundReference, operationId, amount, currency, status, failureCode, createdAt, refundedAt}`, newest first |
+| `GET /api/v2/customers` | `?merchantCustomerReference=&limit=&after=` | Page of `{id, merchantCustomerReference, displayName, createdAt}`, newest first |
+| `GET /api/v2/customers/{id}` | | One customer |
+| `POST /api/v2/payment_intents/{id}/authorize` | `{"hold_seconds"?: 60..2592000}` | Hold defaults to `AUTH_HOLD_SECONDS` (7 days); an uncaptured payment expires afterwards. Asking an already authorized payment for another hold is `409 AUTHORIZATION_ALREADY_EXISTS` |
 | `POST /api/v2/payment_intents/{id}/capture` | `{"amount"?: paise}` | One capture per payment, up to the authorized amount; the remainder is released. `409 VOID_IN_PROGRESS`, `409 AUTHORIZATION_EXPIRED`, `409 PAYMENT_NOT_CAPTURABLE`, `409 CAPTURE_ALREADY_EXISTS`, `422 CAPTURE_AMOUNT_EXCEEDS_AUTHORIZED` |
 | `POST /api/v2/payment_intents/{id}/void` | `{}` | Releases an authorised, uncaptured hold; the payment becomes `cancelled`. `409 VOID_REQUIRES_SUCCEEDED_AUTHORIZATION`, `409 PAYMENT_NOT_VOIDABLE` |
 

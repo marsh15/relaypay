@@ -6,7 +6,8 @@ detail; this one says where to start, what each step protects, and what to be ca
 ## 1. How the system starts
 
 `compose.yaml` runs one Python image with a different command per service. `migrate` upgrades the
-five Alembic trees and runs `scripts/seed.py`, and every other service waits for it.
+five Alembic trees and runs `scripts/seed.py`. The API and the poller wait for it; the simulators and
+the receiver only need PostgreSQL, or nothing.
 
 - **API:** `apps/api/asgi.py` calls `create_app` in `apps/api/main.py`. It builds one engine and
   session factory, installs the body cap and optional edge signature check, and mounts the merchant
@@ -23,8 +24,9 @@ five Alembic trees and runs `scripts/seed.py`, and every other service waits for
 1. `payments/service.py::initiate_capture` locks the payment, checks the authorization, works out
    the fee split, and inserts a `ProviderOperation`, a `Capture` and an `IdempotencyRecord` in one
    transaction. The operation has a stable key, `capture:{payment id}`.
-2. `provider_operations/service.py::dispatch_operation` commits a `SENT` attempt, then makes the HTTP
-   call outside any transaction. From this commit on, the capture is never sent again.
+2. `provider_operations/service.py::dispatch_operation` commits a `SENT` attempt, checks that it is
+   still within 30 seconds of that commit, then makes the HTTP call outside any transaction. From this
+   commit on, the capture is never sent again.
 3. The response is lost. The attempt is recorded as ambiguous and the merchant gets `202`.
 4. `provider_operations/recovery.py::run_recovery_batch` claims the operation with a lease and
    asks the provider about the stable key. It only looks up.
@@ -66,6 +68,8 @@ success posts a journal.
 | --- | --- |
 | Process dies before the send is committed | The poller finds the unsent operation and sends it once |
 | Process dies after the send is committed | Lookup only. A signed "not found" after the grace period fails the operation ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)) |
+| Process is suspended after the send is committed | It does not send any more, because the operation may already have been failed |
+| Signed evidence contradicts a finished operation | The evidence is kept, an audit entry and a metric report it, and nothing changes by itself |
 | Provider answers cannot be verified | Five lookups, then `REQUIRES_REVIEW`; an administrator can trigger one more lookup |
 | Two workers claim the same row | `FOR UPDATE SKIP LOCKED`, a lease token, and a finalizer that does nothing on a finished operation |
 | One tenant's row always fails | It is logged, moved to the back of the queue, and the batch continues |
@@ -99,7 +103,9 @@ The rejected alternatives are recorded in each ADR.
   batch, isolate each item, and move a failing item to the back.
 - **A new migration** follows [CONTRIBUTING.md](../CONTRIBUTING.md#changing-the-schema). Check the
   immutability triggers before adding a backfill, and run every `verify_*_upgrade` script.
-- **A new API field** must be additive in v1. Regenerate the contract and the SDK.
+- **A new API field** must be additive in v1. Regenerate the contract and the SDK (`make api-generate`).
+- **A new administrator command** that takes an `Idempotency-Key` goes through
+  `identity/admin_commands.py::run_admin_command`, which stores the answer with the key.
 - **Before calling it done,** run what CI runs, including `make chaos` after your last edit.
 
 ## 8. Limits

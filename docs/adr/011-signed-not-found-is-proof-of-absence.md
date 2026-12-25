@@ -1,6 +1,7 @@
 # ADR-011: A signed "not found" past a grace period is proof of absence
 
-Status: accepted (v2.0, M16; amends ADR-002)
+Status: accepted (v2.0, M16; amends ADR-002). Amended 2026-12-25: a recorded send may leave only
+within 30 seconds.
 
 ## Context
 
@@ -36,9 +37,17 @@ lookups do not count toward the five-lookup review limit. The finalizer accepts 
 `VERIFIED_NOT_FOUND_FINAL`, never a within-grace not-found, as terminal evidence.
 
 The grace period is the provider's lookup-consistency window. It must exceed the longest time
-between a provider accepting a request and that request becoming visible to lookups, which the
-2 s client timeout bounds for the simulators. A real PSP adapter must set it from that
-provider's documented consistency guarantee.
+between the recorded send and the request becoming visible to lookups. Two things bound that time:
+
+- **When the request leaves.** The process can be suspended between committing `SENT` and calling
+  the provider: a stopped container, a sleeping laptop, a starved host. If it woke after the grace
+  period it would charge a customer whose payment had just failed, or pay a payout beside its retry.
+  So the sender checks the clock first. More than 30 seconds (`SEND_WINDOW`) after the recorded send
+  it does not call the provider at all, and the outcome is left to lookups.
+- **How long the request takes.** The client times out after 2 seconds per phase. A real PSP adapter
+  must add that provider's documented consistency guarantee.
+
+`Settings` therefore refuses a grace period below 60 seconds.
 
 ## Consequences
 
@@ -46,9 +55,15 @@ provider's documented consistency guarantee.
   a permanent human queue. The mutation is still sent at most once, and nothing is ever resent.
 - An effect that exists always wins. A not-found can only follow from a provider that holds no
   effect for the stable key.
+- A pause that begins after the clock check and outlasts the grace period can still send late. That
+  gap is a few instructions wide, not the whole time between the commit and the call, and only the
+  provider could close it, by refusing a request past a deadline it carries.
 - RelayPay now trusts one more provider statement (signed absence), so a provider that loses
   effects or answers lookups inconsistently past the grace period would make RelayPay fail
-  operations that actually succeeded. Reconciliation catches this as
-  `MISSING_INTERNAL_TRANSACTION` against the provider statement.
+  operations that actually succeeded. A finished operation never changes, but this does not pass
+  unnoticed. A signed success that arrives afterwards is kept as evidence and written to the audit
+  log (`PROVIDER_EVIDENCE_CONTRADICTS_RESULT`, `BANK_EVIDENCE_CONTRADICTS_RESULT`), the provider's
+  statement gives a `STATUS_MISMATCH`, and invariants 17 and 18 compare every finished operation and
+  payout with its counterparty.
 - Operations already in `REQUIRES_REVIEW` from v1 clear on the next admin `retry_lookup` once
   the provider answers with a signed not-found.
