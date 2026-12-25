@@ -2466,3 +2466,34 @@ td .safe-json > summary {
   padding: 0;
   font-weight: 600;
 }
+
+.case-form .case-step,
+.case-notes + .case-step,
+.supporting-copy + .case-step {
+  margin-top: 1.25rem;
+}
+
+.table-scroll + .case-digests {
+  margin-top: 1rem;
+}
+
+.resource-panel > .case-notes {
+  gap: 0;
+  max-width: 52rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.case-notes > li {
+  display: grid;
+  gap: 0.125rem;
+  padding-block: 0.625rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.case-notes p:first-child {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
