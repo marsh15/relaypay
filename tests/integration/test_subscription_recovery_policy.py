@@ -27,7 +27,7 @@ from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
 )
-from relaypay.subscriptions.service import create_invoice
+from relaypay.subscriptions.service import create_invoice, record_recovered_payment
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -35,17 +35,19 @@ from tests.integration.test_m12_subscription_recovery import _envelope
 from tests.integration.test_subscription_recovery_closed_case import Recovery
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.operator_http import admin_client, console_user
+from tests.support.overlap import overlapping
 from tests.support.world import build_world
 
 pytestmark = pytest.mark.integration
 
+APPLICATION = "recovery-policy-tests"
 PAID = DeterministicRecurringPaymentNetwork(outcome="SUCCEEDED")
 
 
 @pytest.fixture
 def factory() -> Iterator[sessionmaker[Session]]:
     require_postgres()
-    with relaypay_factory("recovery-policy-tests") as session_factory:
+    with relaypay_factory(APPLICATION, pool_size=6) as session_factory:
         yield session_factory
 
 
@@ -255,6 +257,34 @@ def test_a_subscription_recovers_only_with_its_last_open_invoice(
     execute_payment_action(
         factory, action_public_id=other.public_id, network=PAID, now=other.scheduled_for
     )
+    assert recovery.outcome()[3] == "RECOVERED"
+
+
+def test_two_invoices_paid_at_the_same_moment_still_recover_the_subscription(
+    factory: sessionmaker[Session],
+) -> None:
+    recovery = Recovery(factory, "Two invoices paid at once")
+    second = _report(
+        recovery,
+        invoice_id=_new_invoice(recovery),
+        attempt_id=uuid.uuid4().hex,
+        code="INSUFFICIENT_FUNDS",
+        outcome="VERIFIED_FAILED",
+    )
+    assert second.case is not None
+    second_case_id = second.case.id
+
+    def pay(session: Session, case_id: uuid.UUID) -> None:
+        case = session.get_one(RecoveryCase, case_id, with_for_update=True)
+        session.get_one(SubscriptionInvoice, case.invoice_id).status = "PAID"
+        record_recovered_payment(session, case=case, now=recovery.now)
+
+    def pay_second() -> None:
+        with factory() as session, session.begin():
+            pay(session, second_case_id)
+
+    # Neither may leave the subscription to the other, or it would stay past due for ever.
+    overlapping(factory, APPLICATION, lambda session: pay(session, recovery.case_id), pay_second)
     assert recovery.outcome()[3] == "RECOVERED"
 
 

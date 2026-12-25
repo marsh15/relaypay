@@ -245,8 +245,9 @@ receivable was repaid, with the day's last forecast. `numbers.settlementDelta` i
 
 The first six also have a `...Count`. The difference is `lateCaptureTotal + afterCutoffCaptureTotal +
 settledBeforeForecastTotal - lateRefundTotal - settledEarlierTotal - notSettledTotal -
-receivableOffsetDelta + unexplainedDelta`. On a day without a forecast the baseline is zero, and only
-`actualSettlement` and `actualReceivableOffsetTotal` are given.
+receivableOffsetDelta + unexplainedDelta`. Without a forecast the baseline is zero, so
+`settlementDelta` equals `actualSettlement`, and of this table only `actualReceivableOffsetTotal` is
+given.
 
 ### List filters
 

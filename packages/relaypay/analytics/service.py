@@ -24,7 +24,10 @@ from relaypay.risk_review.models import RiskEscalation, RiskReview
 from relaypay.settlement_intelligence.models import SettlementQuestion
 from relaypay.subscriptions.models import RecoveryCase, ScheduledRecoveryAction, SubscriptionInvoice
 
-ANALYTICS_VERSION = 1
+# Raised when a figure is computed differently. Version 2 does not call an action invalid when a
+# payment made it unnecessary, counts a run that needed a person once, and counts only submitted
+# dispute packages as completed.
+ANALYTICS_VERSION = 2
 # Recovery cases closed before any action because no recovery was possible.
 UNRECOVERABLE_AT_INTAKE = ("NON_RETRYABLE_FAILURE", "NO_CONSENTED_ACTION")
 
