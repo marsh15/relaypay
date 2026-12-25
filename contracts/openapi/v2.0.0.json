@@ -4771,6 +4771,23 @@
             }
           },
           {
+            "in": "query",
+            "name": "merchantAccountId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Merchantaccountid"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,

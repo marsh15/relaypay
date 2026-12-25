@@ -142,7 +142,7 @@ layer (see `apps/api/routes/admin/`, one module per area); the table lists the p
 | Review queue | `GET /operations/provider-operations?status=REQUIRES_REVIEW` | Provider operations with their kind, amount, payment, attempts and review reason. `retry_lookup` clears one |
 | Payment investigation | `GET /operations/payments?status=captured` | Optional persisted status filter; cursor binds to the filter; links to payment evidence in the console |
 | Ledger investigation | `GET /operations/journals`, `GET /journals/{id}` | Journal list and read-only postings detail with `debitTotal`, `creditTotal`, and `balanced` |
-| Fee schedules | `GET /operations/fee-schedules`, `POST /merchant-accounts/{id}/fee-schedules` | `POST` needs `ORGANISATION_ADMIN` and an `Idempotency-Key`, is audited, and appends the account's next version: `{mdrBps, fixedPaise?, gstBps?, minFeePaise?, maxFeePaise?, effectiveFrom?}` (GST defaults to 1800, 18 %; it starts now unless `effectiveFrom` is later). Versions are never edited; the current terms are the highest version whose `effectiveFrom` has passed. A capture is charged by the terms in force when it is requested |
+| Fee schedules | `GET /operations/fee-schedules`, `POST /merchant-accounts/{id}/fee-schedules` | `POST` needs `ORGANISATION_ADMIN` and an `Idempotency-Key`, is audited, and appends the account's next version: `{mdrBps, fixedPaise?, gstBps?, minFeePaise?, maxFeePaise?, effectiveFrom?}` (GST defaults to 1800, 18 %; it starts now unless `effectiveFrom` is later). Versions are never edited. Captures pay the highest version whose `effectiveFrom` has passed when they are requested, which the list marks `IN_EFFECT`; `SCHEDULED` starts later, and `REPLACED` no longer applies, or never will because a higher version starts first |
 | Merchant accounts and balances | `GET`/`POST /merchant-accounts`, `GET /merchant-accounts/{id}/balances`, `/balance-transactions`, `POST /merchant-accounts/{id}/settlements` | Settlement takes an `Idempotency-Key` and moves every succeeded, unsettled capture. Accounts are listed with the default one first, then newest first; balance transactions newest first; both at most 500 |
 | Payouts | `GET`/`POST /beneficiaries`, `GET`/`POST /payouts`, `POST /payouts/{id}/attempts`, `GET /operations/payouts?status=` | Create and retry take an `Idempotency-Key`. Repeating the create request answers with the payout as it is now, including a retry in progress. The plain lists are newest first, at most 500 |
 | Reconciliation | `POST /statement-imports` (multipart: `provider`, `sourceReference`, `sourceFormat` CSV or JSON, `periodStart`, `periodEnd`, and the file as `statement`), `POST /statement-imports/stream` (raw CSV body, see below), `GET /reconciliation-runs[/{id}]`, `POST /reconciliation-runs/{id}/retry`, `GET /reconciliation-mismatches[/{id}]`, `POST .../{id}/acknowledge`, `/resolve`, `/evidence-versions` | [Runs](#reconciliation-runs) show what each import led to. The multipart statement file is capped at 1 MiB and 10,000 items; mismatches are listed newest first, at most 500, and one mismatch carries its last 20 evidence versions; the whole request is capped at 2 MiB (`REQUEST_BODY_TOO_LARGE`, see [error catalog](error-catalog.md#request-size)) |
@@ -253,9 +253,11 @@ given.
 
 The payment status filter accepts `created`, `requires_action`, `authorised`, `captured`,
 `partially_refunded`, `refunded`, `failed`, `expired`, and `cancelled`. `provider-operations` and
-`payouts` accept `PROCESSING`, `REQUIRES_REVIEW`, `SUCCEEDED` and `FAILED`. An unknown status or
-a status filter on another resource returns `422 VALIDATION_ERROR`. A missing or foreign
-environment or journal returns `404 RESOURCE_NOT_FOUND`. Payment and journal investigation
+`payouts` accept `PROCESSING`, `REQUIRES_REVIEW`, `SUCCEEDED` and `FAILED`; `fee-schedules` accepts
+`IN_EFFECT`, `SCHEDULED` and `REPLACED`. `payments`, `payouts`, `settlements` and `fee-schedules`
+also accept `merchantAccountId`. An unknown status, or a filter the resource does not have, returns
+`422 VALIDATION_ERROR`. A missing or foreign environment, merchant account or journal returns
+`404 RESOURCE_NOT_FOUND`. Payment and journal investigation
 reads use the same session and tenant/environment scope as the existing generic lists.
 
 ## Inbound connector events

@@ -13,11 +13,13 @@ from relaypay.errors import RelayPayError, not_found
 from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
+from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.pagination import CursorPosition, decode_cursor, encode_cursor
 from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 
 PAYMENT_STATUSES = frozenset(get_args(PaymentStatus))
 SETTLING_STATUSES = frozenset({"PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED", "FAILED"})
+FEE_SCHEDULE_STATUSES = frozenset({"IN_EFFECT", "SCHEDULED", "REPLACED"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +34,7 @@ class ResourceQuery:
     fields: str
     predicate: str = ""
     statuses: frozenset[str] = frozenset()  # what ?status= accepts; empty: no such filter
+    by_merchant_account: bool = False  # whether ?merchantAccountId= narrows the list
 
 
 _RESOURCES: dict[str, ResourceQuery] = {
@@ -40,9 +43,11 @@ _RESOURCES: dict[str, ResourceQuery] = {
         'public_id AS "id", reference, name, currency, status, is_default AS "isDefault"',
     ),
     "settlements": ResourceQuery(
-        "settlement_runs",
-        'public_id AS "id", status, settled_amount AS "settledAmount", '
-        'completed_at AS "completedAt"',
+        "(SELECT s.*, m.public_id AS merchant_public_id FROM settlement_runs s "
+        "JOIN merchant_accounts m ON m.id = s.merchant_account_id) AS settlement_rows",
+        'public_id AS "id", merchant_public_id AS "merchantAccountId", status, '
+        'settled_amount AS "settledAmount", completed_at AS "completedAt"',
+        by_merchant_account=True,
     ),
     "beneficiaries": ResourceQuery(
         "beneficiaries",
@@ -61,6 +66,7 @@ _RESOURCES: dict[str, ResourceQuery] = {
         'merchant_public_id AS "merchantAccountId", beneficiary_public_id AS "beneficiaryId", '
         'display_name AS "beneficiaryName", completed_at AS "completedAt"',
         statuses=SETTLING_STATUSES,
+        by_merchant_account=True,
     ),
     # ``REQUIRES_REVIEW`` is the queue an administrator works through with retry_lookup.
     "provider-operations": ResourceQuery(
@@ -136,20 +142,29 @@ _RESOURCES: dict[str, ResourceQuery] = {
         "payment_intents",
         'public_id AS "id", merchant_reference AS "merchantReference", amount, currency, status',
         statuses=PAYMENT_STATUSES,
+        by_merchant_account=True,
     ),
     "journals": ResourceQuery(
         "journals",
         'public_id AS "id", journal_type AS "journalType", '
         'reference_type AS "referenceType", currency, posted_at AS "postedAt"',
     ),
-    # Read-only: versions are appended by a separate admin write path, never edited.
+    # Captures pay the highest version that has started (``active_fee_schedule``). A version is
+    # therefore replaced as soon as a higher one has started, or will start no later than it does.
     "fee-schedules": ResourceQuery(
-        "(SELECT f.*, m.public_id AS merchant_public_id FROM fee_schedule_versions f "
+        "(SELECT f.*, m.public_id AS merchant_public_id, CASE "
+        "WHEN EXISTS (SELECT 1 FROM fee_schedule_versions n "
+        "WHERE n.merchant_account_id = f.merchant_account_id AND n.version > f.version "
+        "AND n.effective_from <= GREATEST(f.effective_from, now())) THEN 'REPLACED' "
+        "WHEN f.effective_from > now() THEN 'SCHEDULED' ELSE 'IN_EFFECT' END AS status "
+        "FROM fee_schedule_versions f "
         "JOIN merchant_accounts m ON m.id = f.merchant_account_id) AS fee_schedule_rows",
-        'public_id AS "id", merchant_public_id AS "merchantAccountId", version, '
+        'public_id AS "id", merchant_public_id AS "merchantAccountId", version, status, '
         'effective_from AS "effectiveFrom", mdr_bps AS "mdrBps", fixed_paise AS "fixedPaise", '
         'gst_bps AS "gstBps", min_fee_paise AS "minFeePaise", max_fee_paise AS "maxFeePaise", '
         'refund_fee_policy AS "refundFeePolicy"',
+        statuses=FEE_SCHEDULE_STATUSES,
+        by_merchant_account=True,
     ),
 }
 
@@ -185,13 +200,13 @@ def _environment_scope(
     return environment
 
 
-def _invalid_status_filter(message: str) -> RelayPayError:
+def _invalid_filter(name: str, message: str) -> RelayPayError:
     # Same wire shape as the request-validation handler in apps/api/main.py.
     return RelayPayError(
         code="VALIDATION_ERROR",
         message="Request validation failed",
         http_status=422,
-        details={"errors": [{"type": "value_error", "loc": ["query", "status"], "msg": message}]},
+        details={"errors": [{"type": "value_error", "loc": ["query", name], "msg": message}]},
     )
 
 
@@ -205,6 +220,7 @@ def list_operations_resource(
     after: str | None,
     cursor_secret: str,
     status: str | None = None,
+    merchant_account_id: str | None = None,
 ) -> OperationsPage:
     definition = _RESOURCES.get(resource)
     if definition is None:
@@ -215,9 +231,13 @@ def list_operations_resource(
         )
     if status is not None:
         if not definition.statuses:
-            raise _invalid_status_filter(f"{resource} cannot be filtered by status")
+            raise _invalid_filter("status", f"{resource} cannot be filtered by status")
         if status not in definition.statuses:
-            raise _invalid_status_filter(f"Unknown status for {resource}")
+            raise _invalid_filter("status", f"Unknown status for {resource}")
+    if merchant_account_id is not None and not definition.by_merchant_account:
+        raise _invalid_filter(
+            "merchantAccountId", f"{resource} cannot be filtered by merchant account"
+        )
     environment = _environment_scope(
         session, principal=principal, environment_public_id=environment_public_id
     )
@@ -229,6 +249,8 @@ def list_operations_resource(
     }
     if status is not None:
         filters["status"] = status
+    if merchant_account_id is not None:
+        filters["merchantAccountId"] = merchant_account_id
     position = (
         decode_cursor(after, filters=filters, secret=cursor_secret) if after is not None else None
     )
@@ -244,14 +266,26 @@ def list_operations_resource(
             cursor_created_at=position.created_at,
             cursor_id=position.identifier,
         )
-    status_clause = ""
+    filter_clause = ""
     if status is not None:
-        status_clause = "AND status = :status"
+        filter_clause = "AND status = :status"
         parameters["status"] = status
+    if merchant_account_id is not None:
+        account = session.scalar(
+            select(MerchantAccount.id).where(
+                MerchantAccount.organisation_id == principal.organisation_id,
+                MerchantAccount.environment_id == environment.id,
+                MerchantAccount.public_id == merchant_account_id,
+            )
+        )
+        if account is None:
+            raise not_found("Merchant account")
+        filter_clause += " AND merchant_account_id = :merchant_account_id"
+        parameters["merchant_account_id"] = account
     statement = text(
         f'SELECT {definition.fields}, created_at AS "createdAt", id AS "cursorId" '  # noqa: S608
         f"FROM {definition.source} WHERE organisation_id = :organisation_id "
-        f"AND environment_id = :environment_id {definition.predicate} {status_clause} "
+        f"AND environment_id = :environment_id {definition.predicate} {filter_clause} "
         f'{cursor_clause} ORDER BY created_at DESC, "cursorId" DESC LIMIT :limit'
     )
     rows = list(session.execute(statement, parameters).mappings())

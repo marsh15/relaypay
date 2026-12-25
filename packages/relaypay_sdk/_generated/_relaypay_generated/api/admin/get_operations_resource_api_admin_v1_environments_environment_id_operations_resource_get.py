@@ -21,6 +21,7 @@ def _get_kwargs(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -54,6 +55,13 @@ def _get_kwargs(
     else:
         json_status = status
     params["status"] = json_status
+
+    json_merchant_account_id: None | str | Unset
+    if isinstance(merchant_account_id, Unset):
+        json_merchant_account_id = UNSET
+    else:
+        json_merchant_account_id = merchant_account_id
+    params["merchantAccountId"] = json_merchant_account_id
 
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
@@ -107,6 +115,7 @@ def sync_detailed(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -119,6 +128,7 @@ def sync_detailed(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -137,6 +147,7 @@ resource=resource,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -156,6 +167,7 @@ def sync(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -168,6 +180,7 @@ def sync(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -187,6 +200,7 @@ client=client,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -200,6 +214,7 @@ async def asyncio_detailed(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -212,6 +227,7 @@ async def asyncio_detailed(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -230,6 +246,7 @@ resource=resource,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -249,6 +266,7 @@ async def asyncio(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -261,6 +279,7 @@ async def asyncio(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -280,6 +299,7 @@ client=client,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 

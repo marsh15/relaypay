@@ -2,10 +2,12 @@
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from relaypay.fees.service import active_fee_schedule
 from relaypay.provider_operations.recovery import claim_specific_operation, recover_claim
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -125,6 +127,62 @@ def test_an_administrator_sets_the_fee_of_later_captures(
             url, headers={"Idempotency-Key": uuid.uuid4().hex}, json=terms | change
         )
         assert (refused.status_code, refused.json()["error"]["code"]) == (422, code)
+
+
+def test_the_fee_list_says_which_version_each_account_pays(
+    admin: TestClient, world: World, factory: sessionmaker[Session]
+) -> None:
+    """The rule is not obvious from the versions: a later one can start first."""
+    url = _url(world, f"/merchant-accounts/{world.merchant_public_id}/fee-schedules")
+    account = {"merchantAccountId": world.merchant_public_id}
+
+    def append(mdr_bps: int, starts_in_days: int | None) -> None:
+        body: dict[str, object] = {"mdrBps": mdr_bps}
+        if starts_in_days is not None:
+            starts = datetime.now(UTC) + timedelta(days=starts_in_days)
+            body["effectiveFrom"] = starts.isoformat()
+        response = admin.post(url, headers={"Idempotency-Key": uuid.uuid4().hex}, json=body)
+        assert response.status_code == 201, response.text
+
+    def statuses(**filters: str) -> dict[int, str]:
+        rows = admin.get(_url(world, "/operations/fee-schedules"), params=account | filters)
+        return {item["version"]: item["status"] for item in rows.json()["data"]}
+
+    append(200, None)
+    append(210, 10)
+    append(220, 5)
+    assert statuses() == {1: "IN_EFFECT", 2: "REPLACED", 3: "SCHEDULED"}
+    append(230, None)
+    assert statuses() == {1: "REPLACED", 2: "REPLACED", 3: "REPLACED", 4: "IN_EFFECT"}
+    assert statuses(status="IN_EFFECT") == {4: "IN_EFFECT"}
+    with factory() as session, session.begin():
+        applied = active_fee_schedule(session, world.merchant_account_id)
+        assert applied is not None and applied.version == 4
+
+
+def test_lists_can_be_narrowed_to_one_merchant_account(
+    admin: TestClient, world: World, factory: sessionmaker[Session]
+) -> None:
+    fund_available(factory, world, FakeProvider(), 100_000)
+    request_payout(factory, world, make_beneficiary(factory, world), 40_000)
+    other = admin.post(
+        _url(world, "/merchant-accounts"), json={"reference": "second", "name": "Second"}
+    ).json()["id"]
+
+    def listed(resource: str, account: str) -> Any:
+        return admin.get(
+            _url(world, f"/operations/{resource}"), params={"merchantAccountId": account}
+        )
+
+    for resource in ("payments", "payouts", "settlements"):
+        assert len(listed(resource, world.merchant_public_id).json()["data"]) == 1, resource
+        assert listed(resource, other).json()["data"] == [], resource
+    [run] = listed("settlements", world.merchant_public_id).json()["data"]
+    assert run["merchantAccountId"] == world.merchant_public_id
+    unknown = listed("payouts", "mac_" + "0" * 32)
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (404, "RESOURCE_NOT_FOUND")
+    unsupported = listed("journals", world.merchant_public_id)
+    assert unsupported.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_operations_awaiting_review_can_be_found_and_cleared(

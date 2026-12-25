@@ -35,6 +35,9 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         limit: Annotated[int, Query(ge=1, le=100)] = 25,
         after: str | None = None,
         status: Annotated[str | None, Query(max_length=32)] = None,
+        merchant_account_id: Annotated[
+            str | None, Query(alias="merchantAccountId", max_length=64)
+        ] = None,
     ) -> JSONResponse:
         with session_factory() as session, session.begin():
             page = list_operations_resource(
@@ -46,6 +49,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 after=after,
                 cursor_secret=derive_cursor_secret(settings.API_KEY_PEPPER.get_secret_value()),
                 status=status,
+                merchant_account_id=merchant_account_id,
             )
         return JSONResponse(content={"data": page.data, "nextCursor": page.next_cursor})
 
