@@ -2,62 +2,27 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
-import { SafeJson } from "@/components/evidence/safe-json";
-import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { ReviewNotice } from "@/components/review-notice";
-import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
+import { accountName, readMerchantAccounts } from "@/lib/merchant-accounts";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
+import type { ListPage } from "@/lib/types";
+import { resources, type ResourceKey } from "./resources";
 
 export const metadata: Metadata = { title: "Operations workspace" };
 
-type OperationsPage = { data: Array<Record<string, unknown>>; nextCursor: string | null };
-
-const resources = [
-  ["merchant-accounts", "Merchant accounts"],
-  ["settlements", "Settlements"],
-  ["beneficiaries", "Beneficiaries"],
-  ["payouts", "Payouts"],
-  ["connectors", "Connectors"],
-  ["inbound-webhooks", "Inbound webhooks"],
-  ["outbound-webhooks", "Outbound webhooks"],
-  ["dead-letters", "Dead letters"],
-  ["reconciliation", "Reconciliation"],
-  ["api-keys", "API keys"],
-  ["audit-logs", "Audit logs"],
-  ["operational-metrics", "Operational metrics"],
-] as const;
-
-function columnLabel(key: string): string {
-  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-const moneyColumns = new Set(["amount", "settledAmount"]);
-// Only fixed vocabularies are reworded. References, codes, routes and actions show as recorded.
-const vocabularyColumns = new Set(["kind", "type", "circuitState", "actorType", "targetType"]);
-
-const publicId = /^[a-z]{2,5}_[0-9a-f]{16,}$/;
-
-function Cell({ column, value }: { column: string; value: unknown }) {
-  if (typeof value === "string" && publicId.test(value)) return <code>{value}</code>;
-  if (typeof value === "string" && /(^|[a-z])status$/i.test(column)) return <StateBadge state={value} />;
-  if (typeof value === "number" && moneyColumns.has(column)) return <Money paise={value} />;
-  if (typeof value === "string" && /[a-z]At$/.test(column)) return <Timestamp value={value} />;
-  if (typeof value === "string" && vocabularyColumns.has(column)) return <>{value.replaceAll("_", " ")}</>;
-  return <>{displayValue(value)}</>;
-}
-
-function displayValue(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "object") return "Structured data";
-  return String(value);
-}
+const keys = Object.keys(resources) as ResourceKey[];
 
 export default async function OperationsWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ environment?: QueryValue; resource?: string; after?: string }>;
+  searchParams: Promise<{
+    environment?: QueryValue;
+    resource?: string;
+    status?: string;
+    merchantAccountId?: string;
+    after?: string;
+  }>;
 }) {
   const query = await searchParams;
   const session = await requireSession("/operations", query.environment);
@@ -65,24 +30,29 @@ export default async function OperationsWorkspace({
   const { environments, environment } = await selectEnvironment(query.environment, login);
   // "usage" was a second name for the same request log; keep its old links working.
   const requested = query.resource === "usage" ? "operational-metrics" : query.resource;
-  const resource = resources.find(([key]) => key === requested)?.[0] ?? resources[0][0];
+  const key = keys.find((item) => item === requested) ?? keys[0];
+  const { label, Records, statuses = [], byAccount = false } = resources[key];
+  const status = statuses.find((item) => item === query.status);
+  const account = byAccount ? query.merchantAccountId : undefined;
 
-  let page: OperationsPage = { data: [], nextCursor: null };
-  let error: string | null = null;
-  if (environment) {
-    const params = new URLSearchParams({ limit: "25" });
-    if (query.after) params.set("after", query.after);
-    const records = await readList<OperationsPage>(
-      `/api/admin/v1/environments/${environment.id}/operations/${resource}?${params}`,
-      login,
-    );
-    if (records) page = records;
-    else error = "This operational view is temporarily unavailable.";
-  }
+  // What this view shows, without its page; a filter the API route does not take is dropped.
+  const view = new URLSearchParams({ environment: environment?.id ?? "", resource: key });
+  const filters = new URLSearchParams();
+  if (status) filters.set("status", status);
+  if (account) filters.set("merchantAccountId", account);
+  for (const [name, value] of filters) view.set(name, value);
 
-  const columns = Array.from(
-    new Set(page.data.flatMap((item) => Object.keys(item).filter((key) => key !== "details"))),
-  ).slice(0, 6);
+  const [page, accounts] = environment
+    ? await Promise.all([
+        readList<ListPage<unknown>>(
+          `/api/admin/v1/environments/${environment.id}/operations/${key}?${new URLSearchParams([
+            ...filters, ["limit", "25"], ...(query.after ? [["after", query.after]] : []),
+          ])}`,
+          login,
+        ),
+        byAccount ? readMerchantAccounts(environment.id, login) : null,
+      ])
+    : [{ data: [], nextCursor: null }, null];
 
   return (
     <ConsoleShell session={session}>
@@ -93,20 +63,20 @@ export default async function OperationsWorkspace({
             <p>Inspect synthetic payment state without exposing credentials or raw request bytes.</p>
           </div>
           <EnvironmentPicker environments={environments} selected={environment}>
-            <input type="hidden" name="resource" value={resource} />
+            <input type="hidden" name="resource" value={key} />
           </EnvironmentPicker>
         </header>
 
         {environment ? <ReviewNotice environmentId={environment.id} loginPath={login} /> : null}
         <div className="operations-layout">
           <nav className="resource-nav" aria-label="Operational resources">
-            {resources.map(([key, label]) => (
+            {keys.map((item) => (
               <Link
-                key={key}
-                href={`/operations?environment=${environment?.id ?? ""}&resource=${key}`}
-                aria-current={resource === key ? "page" : undefined}
+                key={item}
+                href={`/operations?environment=${environment?.id ?? ""}&resource=${item}`}
+                aria-current={key === item ? "page" : undefined}
               >
-                {label}
+                {resources[item].label}
               </Link>
             ))}
           </nav>
@@ -114,46 +84,85 @@ export default async function OperationsWorkspace({
           <section className="resource-panel" aria-labelledby="resource-title">
             <div className="resource-heading">
               <div>
-                <h2 id="resource-title">
-                  {resources.find(([key]) => key === resource)?.[1]}
-                </h2>
+                <h2 id="resource-title">{label}</h2>
+                <p className="resource-note">Newest first</p>
               </div>
-              <span className="record-count">{page.data.length} records on this page</span>
+              {statuses.length || byAccount ? (
+                <form className="environment-picker" method="get" aria-label={`Filter ${label.toLowerCase()}`}>
+                  <input type="hidden" name="environment" value={environment?.id ?? ""} />
+                  <input type="hidden" name="resource" value={key} />
+                  {statuses.length ? (
+                    <>
+                      <label htmlFor="status">Status</label>
+                      <select id="status" name="status" defaultValue={status ?? ""}>
+                        <option value="">All statuses</option>
+                        {statuses.map((item) => (
+                          <option value={item} key={item}>{item.replaceAll("_", " ").toLowerCase()}</option>
+                        ))}
+                      </select>
+                    </>
+                  ) : null}
+                  {accounts ? (
+                    <>
+                      <label htmlFor="merchant-account">Merchant account</label>
+                      <select id="merchant-account" name="merchantAccountId" defaultValue={account ?? ""}>
+                        <option value="">All accounts</option>
+                        {accounts.map((item) => (
+                          <option value={item.id} key={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </>
+                  ) : null}
+                  <button className="button button-secondary" type="submit">Apply filter</button>
+                </form>
+              ) : null}
+              {page ? (
+                <span className="record-count">
+                  {page.data.length} {page.data.length === 1 ? "record" : "records"} on this page
+                </span>
+              ) : null}
             </div>
-            {error ? <div className="callout callout-danger" role="alert">{error}</div> : null}
-            {!environment ? (
+            {page === null ? (
+              <div className="callout callout-danger" role="alert">
+                This operational view is temporarily unavailable.
+              </div>
+            ) : !environment ? (
               <div className="resource-empty" role="status">
                 <h3>No active environments</h3>
                 <p>Create an organisation environment before opening operational views.</p>
               </div>
-            ) : null}
-            {environment && !error && page.data.length === 0 ? (
+            ) : page.data.length === 0 ? (
               <div className="resource-empty" role="status">
-                <h3>No {resources.find(([key]) => key === resource)?.[1].toLowerCase()}</h3>
-                <p>This scoped synthetic environment has no matching records yet.</p>
+                <h3>No {label.replace(/^\w(?=[a-z])/, (first) => first.toLowerCase())}</h3>
+                <p>
+                  {status || account
+                    ? "None match this filter. "
+                    : "This environment has none yet."}
+                  {status || account ? (
+                    <Link href={`/operations?environment=${environment.id}&resource=${key}`}>Show all</Link>
+                  ) : null}
+                </p>
               </div>
-            ) : null}
-            {page.data.length > 0 ? (
-              <div className="table-scroll" tabIndex={0} aria-label="Scrollable operational records">
-                <table className="operations-table">
-                  <thead><tr>{columns.map((column) => <th scope="col" key={column} className={moneyColumns.has(column) ? "numeric" : undefined}>{columnLabel(column)}</th>)}<th scope="col">Evidence</th></tr></thead>
-                  <tbody>
-                    {page.data.map((item, index) => (
-                      <tr key={String(item.id ?? index)}>
-                        {columns.map((column) => <td key={column} className={moneyColumns.has(column) ? "numeric" : undefined}><Cell column={column} value={item[column]} /></td>)}
-                        <td><SafeJson value={item} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
+            ) : (
+              <Records
+                rows={page.data}
+                scope={{
+                  href: (path) => withEnvironment(path, environment.id),
+                  accountName: (id) => accountName(accounts, id),
+                }}
+              />
+            )}
             <div className="pagination-actions">
               {query.after ? (
-                <Link className="button button-secondary" href={`/operations?environment=${environment?.id}&resource=${resource}`}>First page</Link>
+                <Link className="button button-secondary" href={`/operations?${view}`}>First page</Link>
               ) : <span />}
-              {page.nextCursor ? (
-                <Link className="button button-primary" href={`/operations?environment=${environment?.id}&resource=${resource}&after=${encodeURIComponent(page.nextCursor)}`}>Next page</Link>
+              {page?.nextCursor ? (
+                <Link
+                  className="button button-primary"
+                  href={`/operations?${view}&after=${encodeURIComponent(page.nextCursor)}`}
+                >
+                  Next page
+                </Link>
               ) : null}
             </div>
           </section>

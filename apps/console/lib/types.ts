@@ -21,13 +21,17 @@ export type ProviderOperation = {
   paymentIntentId: string;
   attemptCount: number;
   lastSentAt: string | null;
+  createdAt: string;
 };
 
 export type Payout = {
   id: string;
   amount: number;
   status: string;
+  failureCode: string | null;
   reviewReason: string | null;
+  attemptNumber: number | null;
+  merchantAccountId: string;
   beneficiaryName: string;
   createdAt: string;
 };

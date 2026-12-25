@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { formatUtc } from "@/lib/format-time";
 
-const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded", "processed", "resolved", "executed"]);
+const inked = new Set(["succeeded", "delivered", "captured", "authorized", "authorised", "refunded", "recovered", "posted", "active", "approved", "answered", "settled", "completed", "dispositioned", "submitted", "partially_refunded", "processed", "resolved", "executed", "in_effect", "paid"]);
 const struck = new Set(["failed", "declined", "dead_letter", "expired", "cancelled", "canceled", "terminated", "rejected", "error", "revoked"]);
 
 /** Ink = committed fact, pencil = provisional or ambiguous, struck = terminal failure. */
@@ -54,7 +54,9 @@ export function Money({ paise }: { paise: number }) {
 }
 
 export function Timestamp({ value }: { value: string }) {
-  return <time dateTime={value}>{formatUtc(value)}</time>;
+  // In a narrow column the line breaks between the date and the time, never inside either.
+  const text = formatUtc(value).replaceAll(" ", "\u00a0").replace(",\u00a0", ", ");
+  return <time dateTime={value}>{text}</time>;
 }
 
 /** A whole digest: a shortened one cannot be compared or searched for. */
