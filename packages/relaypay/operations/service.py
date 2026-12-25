@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, get_args
@@ -10,12 +11,15 @@ from sqlalchemy.orm import Session
 
 from relaypay.contracts import PaymentStatus
 from relaypay.errors import RelayPayError, not_found
+from relaypay.event_delivery.models import EventRecipient, MerchantEvent, WebhookDelivery
 from relaypay.identity.models import AuditRecord, Environment
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit, require_operator
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.pagination import CursorPosition, decode_cursor, encode_cursor
+from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
+from relaypay.provider_operations.models import ProviderOperation
 from relaypay.reconciliation.visibility import VISIBLE_MISMATCH_SQL
 
 PAYMENT_STATUSES = frozenset(get_args(PaymentStatus))
@@ -386,6 +390,72 @@ def list_operations_resource(
             secret=cursor_secret,
         )
     return OperationsPage(data=data, next_cursor=next_cursor)
+
+
+# Records without a page of their own, by the prefix of their id.
+_PAYMENT_RECORDS: dict[str, Any] = {
+    "op": ProviderOperation,
+    "auth": Authorization,
+    "cap": Capture,
+    "vod": Void,
+    "rfd": Refund,
+    "evt": MerchantEvent,
+}
+
+
+def payment_of_record(
+    session: Session, *, principal: Principal, environment_public_id: str, record_id: str
+) -> str:
+    """The payment whose evidence holds this operation, capture, refund, event or delivery."""
+    environment = _environment_scope(
+        session, principal=principal, environment_public_id=environment_public_id
+    )
+    prefix = record_id.partition("_")[0]
+    statement = select(PaymentIntent.public_id)
+    if prefix == "del":
+        statement = (
+            statement.join(MerchantEvent, MerchantEvent.payment_intent_id == PaymentIntent.id)
+            .join(EventRecipient, EventRecipient.merchant_event_id == MerchantEvent.id)
+            .join(WebhookDelivery, WebhookDelivery.event_recipient_id == EventRecipient.id)
+            .where(WebhookDelivery.public_id == record_id)
+        )
+    elif model := _PAYMENT_RECORDS.get(prefix):
+        statement = statement.join(model, model.payment_intent_id == PaymentIntent.id).where(
+            model.public_id == record_id
+        )
+    else:
+        raise not_found("Payment for this record")
+    payment = session.scalar(
+        statement.where(
+            PaymentIntent.organisation_id == principal.organisation_id,
+            PaymentIntent.environment_id == environment.id,
+        )
+    )
+    if payment is None:
+        raise not_found("Payment for this record")
+    return payment
+
+
+def journal_subjects(
+    session: Session, journal_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, object]]:
+    """The public id of each journal and the payment or payout that it books."""
+    rows = session.execute(
+        text(
+            "SELECT id, public_id, payment_public_id, merchant_reference, payout_public_id "  # noqa: S608
+            f"FROM ({JOURNAL_ROWS}) AS journal_rows WHERE id = ANY(:ids)"
+        ),
+        {"ids": list(journal_ids)},
+    )
+    return {
+        row.id: {
+            "journalId": row.public_id,
+            "paymentIntentId": row.payment_public_id,
+            "merchantReference": row.merchant_reference,
+            "payoutId": row.payout_public_id,
+        }
+        for row in rows
+    }
 
 
 def resolve_contradiction(

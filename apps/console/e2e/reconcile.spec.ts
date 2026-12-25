@@ -8,7 +8,7 @@ const fixtures = resolve(__dirname, "../../../examples/reconcile");
 test("administrator compares synthetic settlement and order exports", async ({ page }) => {
   await page.goto("/reconcile");
   await expect(page).toHaveURL(/\/login\?next=(?:\/|%2F)reconcile$/i);
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
 

@@ -7,11 +7,11 @@ import { AttemptTime, EvidenceSection, StateBadge, Timestamp } from "./shared";
 export function ProviderSection({
   evidence,
   csrfToken,
-  canAdminister,
+  canOperate,
 }: {
   evidence: Evidence;
   csrfToken: string;
-  canAdminister: boolean;
+  canOperate: boolean;
 }) {
   return (
     <EvidenceSection
@@ -30,7 +30,7 @@ export function ProviderSection({
               ? reviewReason(history.findLast((item) => item.to === "REQUIRES_REVIEW")?.reason)
               : null;
           return (
-            <article className="operation-card" key={operation.id}>
+            <article className="operation-card" key={operation.id} id={operation.id}>
               <header>
                 <div>
                   <h3>{operation.id}</h3>
@@ -61,14 +61,14 @@ export function ProviderSection({
                   <strong>{review.label}.</strong> {review.meaning}
                 </p>
               ) : null}
-              {canAdminister ? (
+              {canOperate ? (
                 <RetryLookupButton
                   operationId={operation.id}
                   status={operation.status}
                   csrfToken={csrfToken}
                 />
               ) : review ? (
-                <p className="supporting-copy">Retrying the status lookup {needsRole.administer}</p>
+                <p className="supporting-copy">Retrying the status lookup {needsRole.operate}</p>
               ) : null}
               {attempts.length ? (
                 <ol className="attempt-list" aria-label={`${operation.kind} provider attempts`}>

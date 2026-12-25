@@ -2,6 +2,7 @@ export type Session = {
   userId: string | null;
   displayName: string;
   organisationId: string;
+  organisationName: string | null;
   organisationRole: string | null;
   csrfToken: string;
   expiresAt: string | null;
@@ -60,6 +61,10 @@ export type Contradiction = {
   id: string;
   action: string;
   targetId: string;
-  details: { recordedStatus?: string; paymentIntentId?: string; caseId?: string };
+  status: "OPEN" | "RESOLVED";
+  details: { recordedStatus?: string; paymentIntentId?: string; caseId?: string; amount?: number };
+  resolutionNote: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
   createdAt: string;
 };

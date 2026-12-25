@@ -9,7 +9,7 @@ const shownContradictions = 10;
 
 export function readContradictions(environmentId: string, loginPath: string) {
   return readList<ListPage<Contradiction>>(
-    `/api/admin/v1/environments/${environmentId}/operations/contradictions?limit=${shownContradictions}`,
+    `/api/admin/v1/environments/${environmentId}/operations/contradictions?status=OPEN&limit=${shownContradictions}`,
     loginPath,
   );
 }

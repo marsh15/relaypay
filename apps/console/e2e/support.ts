@@ -17,11 +17,11 @@ export async function answer(response: Promise<APIResponse>): Promise<Json> {
 }
 
 /** One sign-in for a whole file, retried: the API allows ten a minute and every journey needs one. */
-export async function signIn(browser: Browser): Promise<Operator> {
+export async function signIn(browser: Browser, email = "admin@northstar.test"): Promise<Operator> {
   const context = await browser.newContext();
   await expect(async () => {
     const response = await context.request.post("/backend/api/session/login", {
-      data: { email: "admin@northstar.test", password: "RelayPay-Northstar-2026!" },
+      data: { email, password: "RelayPay-Northstar-2026!" },
     });
     expect(response.status()).toBe(200);
   }).toPass({ intervals: [15_000], timeout: 120_000 });
@@ -37,6 +37,15 @@ export async function signIn(browser: Browser): Promise<Operator> {
     base: `/backend/api/admin/v1/environments/${environment}`,
     headers: { "X-CSRF-Token": String(me.csrfToken) },
   };
+}
+
+/** Tells the provider simulator how to misbehave. */
+export async function provider(request: APIRequestContext, control: "chaos" | "faults", data: object) {
+  const response = await request.post(`http://localhost:8001/control/${control}`, {
+    headers: { "X-Provider-Control": process.env.PROVIDER_CONTROL_SECRET ?? "dev-provider-control-secret-change-me" },
+    data: { accountId: "acct_relaypay_demo", ...data },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
 }
 
 /** A merchant's own requests, sent with an API key made for this run. */
@@ -71,15 +80,24 @@ export class Merchant {
   }
 
   /** An authorised payment, ready to be captured. */
-  async authorised(amount: number): Promise<string> {
+  async authorised(amount: number, reference = `journey-${crypto.randomUUID()}`): Promise<string> {
     const payment = await this.post("/v1/payment_intents", {
-      customer_id: this.customer, merchant_reference: `journey-${crypto.randomUUID()}`, amount,
+      customer_id: this.customer, merchant_reference: reference, amount,
     });
     await this.post(`/v2/payment_intents/${String(payment.id)}/authorize`);
     return String(payment.id);
   }
 
-  async capture(payment: string): Promise<Json> {
-    return this.post(`/v2/payment_intents/${payment}/capture`);
+  /** Captures all of it, or part. */
+  async capture(payment: string, amount?: number): Promise<Json> {
+    return this.post(`/v2/payment_intents/${payment}/capture`, amount ? { amount } : {});
+  }
+
+  /** The provider simulator misbehaves until `provider(request, "chaos", { enabled: false })`. */
+  async captureWithoutAnAnswer(payment: string): Promise<void> {
+    // Without its webhook, one unreadable answer leaves the capture for a person to look up.
+    await provider(this.request, "chaos", { webhookDropBps: 10_000 });
+    await provider(this.request, "faults", { stableKey: `capture:${payment}`, faultType: "MALFORMED" });
+    await this.capture(payment);
   }
 }

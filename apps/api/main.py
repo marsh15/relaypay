@@ -76,6 +76,7 @@ class SessionResponse(BaseModel):
     userId: str
     displayName: str
     organisationId: str
+    organisationName: str | None
     organisationRole: str | None
     platformRole: str
     csrfToken: str
@@ -428,6 +429,7 @@ def create_app(
             userId=str(issued.principal.user_id),
             displayName=issued.principal.display_name,
             organisationId=issued.principal.organisation_public_id,
+            organisationName=issued.principal.organisation_name,
             organisationRole=issued.principal.membership_role,
             platformRole=issued.principal.platform_role,
             csrfToken=issued.csrf_token,
@@ -440,6 +442,7 @@ def create_app(
             userId=str(principal.user_id),
             displayName=principal.display_name,
             organisationId=principal.organisation_public_id,
+            organisationName=principal.organisation_name,
             organisationRole=principal.membership_role,
             platformRole=principal.platform_role,
             csrfToken=current_csrf_token(principal, resolved.CSRF_SECRET.get_secret_value()),

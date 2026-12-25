@@ -16,6 +16,7 @@ from relaypay.operations.service import (
     get_journal_detail,
     invalid_filter,
     list_operations_resource,
+    payment_of_record,
     resolve_contradiction,
 )
 from relaypay.pagination import derive_cursor_secret
@@ -69,6 +70,17 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 merchant_reference=merchant_reference,
             )
         return JSONResponse(content={"data": page.data, "nextCursor": page.next_cursor})
+
+    @router.get("/admin/v1/environments/{environment_id}/records/{record_id}")
+    def get_record(environment_id: str, record_id: str, principal: PrincipalDep) -> dict[str, str]:
+        with session_factory() as session, session.begin():
+            payment = payment_of_record(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                record_id=record_id,
+            )
+        return {"id": record_id, "paymentIntentId": payment}
 
     @router.post(
         "/admin/v1/environments/{environment_id}/contradictions/{contradiction_id}/resolve",

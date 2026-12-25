@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StateBadge, Timestamp } from "@/components/evidence/shared";
+import { mismatchCounted } from "@/lib/mismatch-types";
 import { needsRole } from "@/lib/permissions";
 import { RetryRun } from "./retry-run";
 
@@ -14,6 +15,7 @@ export type Run = {
   itemsTotal: number;
   matchedCount: number | null;
   mismatchCount: number | null;
+  mismatchTypes: Record<string, number>;
   errorCode: string | null;
   createdAt: string;
   completedAt: string | null;
@@ -42,6 +44,7 @@ export function ReconciliationRuns({
   runs,
   showAll,
   allHref,
+  mismatchesHref,
   path,
   csrfToken,
   permitted,
@@ -49,6 +52,7 @@ export function ReconciliationRuns({
   runs: Run[] | null;
   showAll: boolean;
   allHref: string;
+  mismatchesHref: (runId: string) => string;
   path: string;
   csrfToken: string;
   permitted: boolean;
@@ -120,7 +124,20 @@ export function ReconciliationRuns({
                     {run.itemsProcessed.toLocaleString("en-IN")} of {run.itemsTotal.toLocaleString("en-IN")}
                   </td>
                   <Count value={run.matchedCount} />
-                  <Count value={run.mismatchCount} />
+                  <td className="count">
+                    {run.mismatchCount ? (
+                      <Link href={mismatchesHref(run.id)} aria-label={`${run.mismatchCount} mismatches of ${run.sourceReference}`}>
+                        {run.mismatchCount.toLocaleString("en-IN")}
+                      </Link>
+                    ) : (
+                      (run.mismatchCount ?? "Not recorded")
+                    )}
+                    <ul className="cell-list">
+                      {Object.entries(run.mismatchTypes).map(([type, count]) => (
+                        <li key={type}>{count} {mismatchCounted(type)}</li>
+                      ))}
+                    </ul>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -128,7 +145,7 @@ export function ReconciliationRuns({
         </div>
       ) : null}
       {failed && !permitted ? (
-        <p className="supporting-copy">Retrying a failed run {needsRole.administer}</p>
+        <p className="supporting-copy">Retrying a failed run {needsRole.operate}</p>
       ) : null}
       {runs && shown.length < runs.length ? (
         <p className="supporting-copy"><Link href={allHref}>Show all {runs.length} runs</Link></p>

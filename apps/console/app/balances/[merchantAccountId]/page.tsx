@@ -8,7 +8,7 @@ import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/consol
 import { formatPercent, type FeeVersion } from "@/lib/fees";
 import { readBalances, readMerchantAccounts, type Balances } from "@/lib/merchant-accounts";
 import { needsRole, permissionsFor } from "@/lib/permissions";
-import { readList, requireEnvironmentId, requireSession } from "@/lib/server-reads";
+import { locateEnvironment, readList, requireSession } from "@/lib/server-reads";
 import type { ListPage } from "@/lib/types";
 import { FeeVersionForm } from "./fee-version-form";
 import { SettleBalance } from "./settle-balance";
@@ -66,7 +66,11 @@ export default async function MerchantAccountPage({
   const [{ merchantAccountId }, query] = await Promise.all([params, searchParams]);
   const path = `/balances/${encodeURIComponent(merchantAccountId)}`;
   const session = await requireSession(path, query.environment);
-  const environmentId = requireEnvironmentId(query.environment);
+  const environmentId = await locateEnvironment(
+    query.environment,
+    path,
+    (id) => `/api/admin/v1/environments/${id}/merchant-accounts/${encodeURIComponent(merchantAccountId)}/balances`,
+  );
   const login = consoleLoginPath(path, environmentId);
   const base = `/api/admin/v1/environments/${environmentId}`;
   const accountPath = `${base}/merchant-accounts/${encodeURIComponent(merchantAccountId)}`;

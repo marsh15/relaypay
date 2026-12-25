@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Money, Timestamp } from "@/components/evidence/shared";
+import { SubjectLink, type Subject } from "@/components/subject-link";
 import { withEnvironment } from "@/lib/console-redirect";
 
 export type BalanceEntry = {
@@ -11,7 +12,7 @@ export type BalanceEntry = {
   receivableDelta: number;
   payoutClearingDelta: number;
   createdAt: string;
-};
+} & Subject;
 
 /** The API returns at most this many, newest first. */
 const entryLimit = 500;
@@ -71,6 +72,7 @@ export function BalanceEntries({
                 <th scope="col" className="numeric">Available</th>
                 <th scope="col" className="numeric">Receivable</th>
                 <th scope="col" className="numeric">Payout clearing</th>
+                <th scope="col">For</th>
                 <th scope="col">Journal</th>
               </tr>
             </thead>
@@ -85,6 +87,7 @@ export function BalanceEntries({
                   <Delta paise={entry.availableDelta} />
                   <Delta paise={entry.receivableDelta} />
                   <Delta paise={entry.payoutClearingDelta} />
+                  <td><SubjectLink subject={entry} environmentId={environmentId} /></td>
                   <td>
                     <Link href={withEnvironment(`/ledger/${entry.journalId}`, environmentId)}>
                       <code>{entry.journalId}</code>

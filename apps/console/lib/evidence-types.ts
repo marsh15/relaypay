@@ -10,6 +10,7 @@ export type Evidence = {
     id: string;
     environmentId: string;
     merchantReference: string;
+    customer: { id: string; merchantCustomerReference: string; displayName: string | null };
     amount: number;
     currency: "INR";
     createdAt: string;
@@ -18,6 +19,7 @@ export type Evidence = {
   };
   resources: Array<{
     id: string;
+    operationId: string | null;
     type: string;
     status: string;
     amount: number;
@@ -97,6 +99,7 @@ export type OperationHistoryEvidence = {
 export type DeliveryEvidence = {
   id: string;
   eventId: string;
+  eventType: string | null;
   status: string;
   attemptCount: number;
   deliveredAt: string | null;

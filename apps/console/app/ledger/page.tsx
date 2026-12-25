@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
-import { Timestamp } from "@/components/evidence/shared";
+import { Money, Timestamp } from "@/components/evidence/shared";
+import { SubjectLink, type Subject } from "@/components/subject-link";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
@@ -11,11 +12,10 @@ export const metadata: Metadata = { title: "Ledger journals" };
 type Journal = {
   id: string;
   journalType: string;
-  referenceType: string;
-  currency: string;
+  /** The total of its debits, which equals its credits. */
+  amount: number;
   postedAt: string;
-  createdAt: string;
-};
+} & Subject;
 type JournalsPage = { data: Journal[]; nextCursor: string | null };
 
 export default async function LedgerWorkspace({
@@ -59,7 +59,9 @@ export default async function LedgerWorkspace({
             <div>
               <h2 id="journals-title">Journals</h2>
             </div>
-            <span className="record-count">{page.data.length} journals on this page</span>
+            <span className="record-count">
+              {page.data.length} {page.data.length === 1 ? "journal" : "journals"} on this page
+            </span>
           </div>
           {error ? <div className="callout callout-danger" role="alert">{error}</div> : null}
           {!environment ? (
@@ -81,9 +83,8 @@ export default async function LedgerWorkspace({
                 <thead>
                   <tr>
                     <th scope="col">Journal</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Reference</th>
-                    <th scope="col">Currency</th>
+                    <th scope="col" className="numeric">Amount</th>
+                    <th scope="col">For</th>
                     <th scope="col">Posted</th>
                   </tr>
                 </thead>
@@ -92,12 +93,12 @@ export default async function LedgerWorkspace({
                     <tr key={journal.id}>
                       <td>
                         <Link href={`/ledger/${encodeURIComponent(journal.id)}?${scope}`}>
-                          <code>{journal.id}</code>
+                          {journal.journalType.replaceAll("_", " ")}
                         </Link>
+                        <div><code>{journal.id}</code></div>
                       </td>
-                      <td>{journal.journalType.replaceAll("_", " ")}</td>
-                      <td>{journal.referenceType.replaceAll("_", " ")}</td>
-                      <td>{journal.currency}</td>
+                      <td className="numeric"><Money paise={journal.amount} /></td>
+                      <td><SubjectLink subject={journal} environmentId={environment?.id ?? ""} /></td>
                       <td><Timestamp value={journal.postedAt} /></td>
                     </tr>
                   ))}

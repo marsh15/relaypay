@@ -15,11 +15,16 @@ type Payment = {
   id: string;
   merchantReference: string;
   amount: number;
-  currency: string;
+  capturedAmount: number | null;
   status: string;
+  /** The kind of a request whose result is not known yet, which the status does not show. */
+  unverified: string | null;
   createdAt: string;
 };
 
+const unverified: Record<string, string> = {
+  AUTHORIZE: "Authorization", CAPTURE: "Capture", REFUND: "Refund", VOID: "Void",
+};
 const statuses = [
   "created",
   "requires_action",
@@ -39,6 +44,7 @@ export default async function PaymentsWorkspace({
     environment?: QueryValue;
     status?: string;
     merchantAccountId?: string;
+    merchantReference?: string;
     after?: string;
   }>;
 }) {
@@ -51,6 +57,8 @@ export default async function PaymentsWorkspace({
   const filters = new URLSearchParams();
   if (status) filters.set("status", status);
   if (query.merchantAccountId) filters.set("merchantAccountId", query.merchantAccountId);
+  const reference = query.merchantReference?.trim();
+  if (reference) filters.set("merchantReference", reference);
   const filtered = filters.size > 0;
 
   const [page, accounts] = environment
@@ -86,15 +94,29 @@ export default async function PaymentsWorkspace({
             </div>
             <form className="environment-picker" method="get" aria-label="Filter payments">
               {environment ? <input type="hidden" name="environment" value={environment.id} /> : null}
-              <label htmlFor="status">Status</label>
-              <select id="status" name="status" defaultValue={status ?? ""}>
-                <option value="">All statuses</option>
-                {statuses.map((item) => (
-                  <option value={item} key={item}>
-                    {item.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
+              <span className="filter-field">
+                <label htmlFor="merchantReference">Merchant reference</label>
+                <input
+                  id="merchantReference"
+                  name="merchantReference"
+                  type="text"
+                  defaultValue={reference}
+                  maxLength={128}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </span>
+              <span className="filter-field">
+                <label htmlFor="status">Status</label>
+                <select id="status" name="status" defaultValue={status ?? ""}>
+                  <option value="">All statuses</option>
+                  {statuses.map((item) => (
+                    <option value={item} key={item}>
+                      {item.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </span>
               <AccountFilter accounts={accounts} selected={query.merchantAccountId} />
               <button className="button button-secondary" type="submit">Apply filter</button>
             </form>
@@ -133,7 +155,8 @@ export default async function PaymentsWorkspace({
                   <tr>
                     <th scope="col">Merchant reference</th>
                     <th scope="col">Status</th>
-                    <th scope="col" className="numeric">Amount</th>
+                    <th scope="col" className="numeric">Ordered</th>
+                    <th scope="col" className="numeric">Captured</th>
                     <th scope="col">Created</th>
                   </tr>
                 </thead>
@@ -150,9 +173,15 @@ export default async function PaymentsWorkspace({
                       </td>
                       <td>
                         <StateBadge state={payment.status} />
+                        {payment.unverified && payment.status !== "requires_action" ? (
+                          <div>{unverified[payment.unverified] ?? payment.unverified} result not verified</div>
+                        ) : null}
                       </td>
                       <td className="numeric">
                         <Money paise={payment.amount} />
+                      </td>
+                      <td className="numeric">
+                        {payment.capturedAmount ? <Money paise={payment.capturedAmount} /> : "—"}
                       </td>
                       <td><Timestamp value={payment.createdAt} /></td>
                     </tr>

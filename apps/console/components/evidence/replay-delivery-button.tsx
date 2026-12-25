@@ -6,10 +6,12 @@ import { sendCommand } from "@/lib/console-command";
 
 export function ReplayDeliveryButton({
   deliveryId,
+  eventType,
   status,
   csrfToken,
 }: {
   deliveryId: string;
+  eventType: string | null;
   status: string;
   csrfToken: string;
 }) {
@@ -28,7 +30,7 @@ export function ReplayDeliveryButton({
 
   return (
     <ConfirmedAction
-      label="Replay delivery"
+      label={`Replay ${eventType ?? "delivery"}`}
       title="Replay this delivery?"
       confirmLabel="Confirm replay"
       busyLabel="Scheduling…"
@@ -36,8 +38,8 @@ export function ReplayDeliveryButton({
       send={replay}
     >
       <p>
-        RelayPay will create a linked execution using the exact stored event bytes and captured
-        endpoint version. The original attempt history remains unchanged.
+        RelayPay sends {eventType ?? "the event"} again, with the exact stored bytes, to the endpoint version it was
+        first sent to. The earlier attempts stay as they are.
       </p>
     </ConfirmedAction>
   );

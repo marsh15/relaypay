@@ -386,6 +386,7 @@ def test_a_lookup_that_contradicts_a_finished_operation_is_kept_and_reported(
     assert [(item["targetId"], item["details"]["paymentIntentId"]) for item in listed] == [
         (operation, payment)
     ]
+    assert listed[0]["details"]["amount"] == 100_000
     with factory() as session, session.begin():
         kept = session.scalar(
             select(ProviderAttempt.classification)

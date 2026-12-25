@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 test("administrator runs merchant risk reviews with hard-stop escalations", async ({ page }) => {
   await page.goto("/login?next=/risk");
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
 

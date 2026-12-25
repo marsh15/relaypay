@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 test("administrator proves and inspects one lost capture response", async ({ page }) => {
   await page.goto("/login?next=//untrusted.example");
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
 
@@ -29,7 +29,7 @@ test("administrator proves and inspects one lost capture response", async ({ pag
 
 test("administrator navigates every scoped operations view accessibly", async ({ page }) => {
   await page.goto("/login?next=/operations");
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/operations/);
@@ -51,7 +51,7 @@ test("administrator navigates every scoped operations view accessibly", async ({
 
 test("administrator opens the dispute response queue accessibly", async ({ page }) => {
   await page.goto("/login?next=/disputes");
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/^https?:\/\/[^/]+\/disputes(?:\?.*)?$/);
@@ -63,7 +63,7 @@ test("administrator opens the dispute response queue accessibly", async ({ page 
 
 test("administrator inspects terminal-safe subscription recovery accessibly", async ({ page }) => {
   await page.goto("/login?next=/recovery");
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/^https?:\/\/[^/]+\/recovery(?:\?.*)?$/);
@@ -75,7 +75,7 @@ test("administrator inspects terminal-safe subscription recovery accessibly", as
   await page.context().clearCookies();
   await page.goto(caseHref!);
   await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("next") === caseHref);
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL((url) => url.pathname + url.search === caseHref);

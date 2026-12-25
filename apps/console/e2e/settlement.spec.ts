@@ -5,7 +5,7 @@ test("administrator asks settlement questions with cited deterministic answers",
   page,
 }) => {
   await page.goto("/login?next=/settlement");
-  await page.getByLabel("Administrator email").fill("admin@northstar.test");
+  await page.getByLabel("Email").fill("admin@northstar.test");
   await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
   await page.getByRole("button", { name: "Sign in" }).click();
 

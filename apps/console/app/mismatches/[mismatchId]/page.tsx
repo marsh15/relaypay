@@ -5,8 +5,9 @@ import { SafeJson } from "@/components/evidence/safe-json";
 import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { formatGap } from "@/lib/format-time";
+import { mismatchMeaning } from "@/lib/mismatch-types";
 import { permissionsFor } from "@/lib/permissions";
-import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
+import { locateEnvironment, readRecord, requireSession } from "@/lib/server-reads";
 import { MismatchActions } from "./mismatch-actions";
 
 export const metadata: Metadata = { title: "Reconciliation mismatch" };
@@ -33,6 +34,10 @@ type Mismatch = {
   resolutionNote: string | null;
   resolvedAt: string | null;
   compensatingJournalId: string | null;
+  runId: string;
+  sourceReference: string;
+  paymentIntentId: string | null;
+  merchantReference: string | null;
   evidenceVersions: EvidenceVersion[];
 };
 
@@ -108,11 +113,10 @@ export default async function MismatchPage({
   const [{ mismatchId }, query] = await Promise.all([params, searchParams]);
   const path = `/mismatches/${encodeURIComponent(mismatchId)}`;
   const session = await requireSession(path, query.environment);
-  const environmentId = requireEnvironmentId(query.environment);
-  const item = await readRecord<Mismatch>(
-    `/api/admin/v1/environments/${environmentId}/reconciliation-mismatches/${encodeURIComponent(mismatchId)}`,
-    consoleLoginPath(path, environmentId),
-  );
+  const record = (id: string) =>
+    `/api/admin/v1/environments/${id}/reconciliation-mismatches/${encodeURIComponent(mismatchId)}`;
+  const environmentId = await locateEnvironment(query.environment, path, record);
+  const item = await readRecord<Mismatch>(record(environmentId), consoleLoginPath(path, environmentId));
   const latest = item.evidenceVersions[0];
 
   return (
@@ -121,10 +125,33 @@ export default async function MismatchPage({
         <header className="operations-header">
           <div>
             <Link className="back-link" href={withEnvironment("/mismatches", environmentId)}>← Mismatches</Link>
-            <h1>{item.id}</h1>
-            <p>{item.type.replaceAll("_", " ")} · found <Timestamp value={item.createdAt} /></p>
+            <h1>{item.type.replaceAll("_", " ").toLowerCase().replace(/^./, (first) => first.toUpperCase())}</h1>
+            <p>{mismatchMeaning(item.type)} <StateBadge state={item.status} /></p>
           </div>
-          <StateBadge state={item.status} />
+          <dl className="review-facts">
+            <div>
+              <dt>Payment</dt>
+              <dd>
+                {item.paymentIntentId ? (
+                  <Link href={withEnvironment(`/payments/${item.paymentIntentId}`, environmentId)}>
+                    {item.merchantReference}
+                  </Link>
+                ) : (
+                  "Not known to RelayPay"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Statement</dt>
+              <dd>
+                <Link href={`/mismatches?${new URLSearchParams({ environment: environmentId, run: item.runId })}`}>
+                  {item.sourceReference}
+                </Link>
+              </dd>
+            </div>
+            <div><dt>Found</dt><dd><Timestamp value={item.createdAt} /></dd></div>
+            <div><dt>Mismatch</dt><dd>{item.id}</dd></div>
+          </dl>
         </header>
         <section className="resource-panel mismatch-section" aria-labelledby="mismatch-evidence-title">
           <div className="resource-heading">
@@ -190,7 +217,7 @@ export default async function MismatchPage({
             path={`/api/admin/v1/environments/${environmentId}/reconciliation-mismatches/${item.id}`}
             csrfToken={session.csrfToken}
             status={item.status}
-            permitted={permissionsFor(session.organisationRole).administer}
+            permitted={permissionsFor(session.organisationRole).operate}
           />
         </section>
       </main>
