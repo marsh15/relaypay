@@ -82,6 +82,9 @@
   The recovery demo creates recurring-payment failures through an admin route.
 - The recovery network's "not found" is unsigned and held in memory, so a payment retry that never
   reached it holds back the case's later retries until the case closes (ADR-007).
+- While an attempt the merchant reported as `TRANSPORT_UNKNOWN` has no verified outcome, recovery does
+  not charge that invoice. If nobody ever reports the outcome, the case ends as `POLICY_EXPIRED`
+  without a retry.
 - Recovery sends at most one overdue charge and one overdue message per case at a time. After a stop
   the later ones move so that the policy's gaps count from the late send, and one that would fall
   after the recovery window is cancelled as `POLICY_EXPIRED`. A long stop therefore means fewer

@@ -25,8 +25,8 @@ is `PROMETHEUS_WORKER_PORT`, default 9100; before the v1.0.1 scheduler consolida
 the removed `worker` service). The Grafana dashboard "RelayPay Operations Evidence" is provisioned
 read-only with anonymous viewer access.
 
-`relaypay_contradictions_total{source="provider"|"bank"}` should stay at zero. It counts signed
-answers that contradict a finished operation or payout, which always need a person
+`relaypay_contradictions_total{source="provider"|"bank"|"recovery"}` should stay at zero. It counts
+answers that contradict a finished operation, payout or recovery action, which always need a person
 ([runbook](runbook.md#contradicted-results)).
 
 `/metrics` on the API and the poller port are unauthenticated and expose route shapes, latencies,

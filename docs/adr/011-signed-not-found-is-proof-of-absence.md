@@ -42,8 +42,9 @@ between the recorded send and the request becoming visible to lookups. Two thing
 - **When the request leaves.** The process can be suspended between committing `SENT` and calling
   the provider: a stopped container, a sleeping laptop, a starved host. If it woke after the grace
   period it would charge a customer whose payment had just failed, or pay a payout beside its retry.
-  So the sender checks the clock first. More than 30 seconds (`SEND_WINDOW`) after the recorded send
-  it does not call the provider at all, and the outcome is left to lookups.
+  So the sender checks the clock first. More than 30 seconds (`relaypay/send_window.py`) after the
+  recorded send it does not call the provider at all, and the outcome is left to lookups. Recovery
+  charges, recovery messages and dispute submissions follow the same rule.
 - **How long the request takes.** The client times out after 2 seconds per phase. A real PSP adapter
   must add that provider's documented consistency guarantee.
 
@@ -64,6 +65,7 @@ between the recorded send and the request becoming visible to lookups. Two thing
   unnoticed. A signed success that arrives afterwards is kept as evidence and written to the audit
   log (`PROVIDER_EVIDENCE_CONTRADICTS_RESULT`, `BANK_EVIDENCE_CONTRADICTS_RESULT`), the provider's
   statement gives a `STATUS_MISMATCH`, and invariants 17 and 18 compare every finished operation and
-  payout with its counterparty.
+  payout with its counterparty. That evidence also blocks a repeat: the payout cannot be retried, and
+  the refund still counts against the captured amount.
 - Operations already in `REQUIRES_REVIEW` from v1 clear on the next admin `retry_lookup` once
   the provider answers with a signed not-found.

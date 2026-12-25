@@ -24,5 +24,9 @@ case can be overdue together. Sending one now holds the others to their policy g
 that send, and an action that would then fall outside the recovery window is cancelled with
 `POLICY_EXPIRED`. A cancelled action keeps its reason. A retry declined with a code the policy does
 not retry cancels the case's other retries but not its messages. An attempt reported as
-`TRANSPORT_UNKNOWN` can be resolved once, by a verified failure or a verified success. A
-subscription becomes `RECOVERED` only when none of its other open cases still has an unpaid invoice.
+`TRANSPORT_UNKNOWN` can be resolved once, by a verified failure or a verified success. Until then no
+retry of that invoice is sent, because the attempt may have charged the customer. A subscription
+becomes `RECOVERED` only when none of its other open cases still has an unpaid invoice. A sender that
+was suspended after recording its send looks up instead of sending
+([ADR-011](011-signed-not-found-is-proof-of-absence.md)). A success that arrives for an action already
+settled as never sent, or for an invoice already paid, is written to the audit log.

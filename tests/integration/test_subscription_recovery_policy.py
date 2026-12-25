@@ -288,6 +288,34 @@ def test_two_invoices_paid_at_the_same_moment_still_recover_the_subscription(
     assert recovery.outcome()[3] == "RECOVERED"
 
 
+def test_an_invoice_that_fails_while_another_is_being_paid_keeps_the_subscription_past_due(
+    factory: sessionmaker[Session],
+) -> None:
+    recovery = Recovery(factory, "Second invoice fails during a payment")
+    second_invoice = _new_invoice(recovery)
+
+    def pay_the_first(session: Session) -> None:
+        case = session.get_one(RecoveryCase, recovery.case_id, with_for_update=True)
+        session.get_one(SubscriptionInvoice, case.invoice_id).status = "PAID"
+        record_recovered_payment(session, case=case, now=recovery.now)
+
+    reported = overlapping(
+        factory,
+        APPLICATION,
+        pay_the_first,
+        lambda: _report(
+            recovery,
+            invoice_id=second_invoice,
+            attempt_id=uuid.uuid4().hex,
+            code="INSUFFICIENT_FUNDS",
+            outcome="VERIFIED_FAILED",
+        ),
+    )
+
+    assert reported.case is not None and reported.case.status == "SCHEDULED"
+    assert recovery.outcome()[3] == "PAST_DUE"
+
+
 def test_a_second_failure_of_an_invoice_in_recovery_starts_no_second_run(
     factory: sessionmaker[Session],
 ) -> None:

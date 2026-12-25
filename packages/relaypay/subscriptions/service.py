@@ -298,6 +298,17 @@ def settle_invoice(
     logger.error("subscription invoice %s was paid twice", invoice.public_id)
 
 
+def _locked_subscription(session: Session, subscription_id: uuid.UUID) -> Subscription:
+    """The subscription as it is now, locked, so that its status follows all of its invoices.
+
+    Two invoices can fail or recover at once. The lock makes the second one see the first, and
+    without the refresh SQLAlchemy would compare a new status with a stale one and write nothing.
+    """
+    return session.get_one(
+        Subscription, subscription_id, with_for_update=True, populate_existing=True
+    )
+
+
 def open_recovery_case(
     session: Session,
     *,
@@ -359,7 +370,7 @@ def open_recovery_case(
         terminated_at=now if closed_because else None,
         termination_reason=closed_because,
     )
-    subscription.status = "PAST_DUE"
+    _locked_subscription(session, subscription.id).status = "PAST_DUE"
     session.add(item)
     session.flush([item])
     if closed_because:
@@ -415,8 +426,7 @@ def record_recovered_payment(session: Session, *, case: RecoveryCase, now: datet
     published outcome, but the money moved. Callers hold the case's row lock.
     """
     terminate_case(session, case=case, reason="PAYMENT_SUCCEEDED", now=now, recovered=True)
-    # Locked, so that two invoices recovering at once cannot each see the other as unpaid.
-    subscription = session.get_one(Subscription, case.subscription_id, with_for_update=True)
+    subscription = _locked_subscription(session, case.subscription_id)
     still_failing = session.scalar(
         select(RecoveryCase.id)
         .join(SubscriptionInvoice, SubscriptionInvoice.id == RecoveryCase.invoice_id)

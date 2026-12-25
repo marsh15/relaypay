@@ -71,7 +71,12 @@ A finished operation or payout never changes. If signed evidence later says the 
 recorded as failed was charged, or a failed payout was paid), RelayPay keeps the evidence and writes an
 audit entry, `PROVIDER_EVIDENCE_CONTRADICTS_RESULT` or `BANK_EVIDENCE_CONTRADICTS_RESULT`, that names
 the operation or payout. `relaypay_contradictions_total{source}` counts them; any increase needs a
-person.
+person. RelayPay then refuses what would pay twice: retrying that payout answers
+`409 PAYOUT_ALREADY_PAID`, and the failed refund still counts against the captured amount.
+
+Subscription recovery writes `RECOVERY_ANSWER_CONTRADICTS_RESULT` when a charge or message it had
+settled as never sent took effect after all, and `INVOICE_PAID_TWICE` when a second attempt for a paid
+invoice succeeds. Refund the second payment with the recurring-payment provider.
 
 1. Find the entry in `GET {E}/operations/audit-logs` and read the evidence it points to.
 2. Confirm with the provider's or bank's own records. A statement import of that day shows a
