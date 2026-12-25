@@ -7,15 +7,18 @@ from collections.abc import Iterator
 import pytest
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
-from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder
+from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder, CommercePaymentLink
 from relaypay.mock_commerce.service import create_order, link_payment, synchronize_event
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.support.db import commerce_database_url
+from tests.support.overlap import overlapping
 
 pytestmark = pytest.mark.integration
 
 COMMERCE_URL = commerce_database_url()
+APPLICATION = "commerce-orders-test"
 CAPTURED, FAILED, REFUNDED = "payment.captured.v1", "payment.failed.v1", "refund.succeeded.v1"
 
 
@@ -56,7 +59,7 @@ class Order:
 
 @pytest.fixture
 def order() -> Iterator[Order]:
-    engine = build_engine(COMMERCE_URL, application_name="commerce-orders-test")
+    engine = build_engine(COMMERCE_URL, application_name=APPLICATION)
     try:
         yield Order(build_session_factory(engine))
     finally:
@@ -114,6 +117,25 @@ def test_an_event_that_arrives_before_its_link_is_asked_for_again(
 
     expected = {CAPTURED: "PAID", FAILED: "OPEN", REFUNDED: "REFUNDED"}
     assert order.receive(payment, event_type) == expected[event_type]
+
+
+def test_two_payments_that_arrive_together_pay_the_order(order: Order) -> None:
+    first, second = order.link(12_000), order.link(8_000)
+
+    def first_is_paid(session: Session) -> None:
+        session.get_one(CommerceOrder, order.order.id, with_for_update=True)
+        session.execute(
+            update(CommercePaymentLink)
+            .where(CommercePaymentLink.relaypay_payment_id == first)
+            .values(status="PAID")
+        )
+
+    assert (
+        overlapping(
+            order.factory, APPLICATION, first_is_paid, lambda: order.receive(second, CAPTURED)
+        )
+        == "PAID"
+    )
 
 
 def test_a_refunded_order_can_be_paid_again(order: Order) -> None:

@@ -6,6 +6,8 @@ from collections.abc import Iterator
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from relaypay.identity.models import Environment
+from relaypay.identity.service import create_api_key
 from relaypay_sdk import IdempotencyKey, RelayPayAPIError, RelayPayClient
 from relaypay_sdk._generated._relaypay_generated.api.payments import (
     post_refund_api_v1_payment_intents_payment_intent_id_refunds_post as post_refund,
@@ -16,6 +18,7 @@ from relaypay_sdk._generated._relaypay_generated.models import (
     OperationResult,
     RefundCreate,
 )
+from sqlalchemy import select
 
 from apps.api.main import create_app
 from tests.support.db import relaypay_factory, require_postgres
@@ -143,21 +146,66 @@ def test_payments_can_be_listed_by_the_status_a_merchant_acts_on(
     )
 
 
-def test_one_merchant_cannot_read_another_s_customers_or_refunds(
+def _another_key(world: World, *, environment_type: str, scopes: list[str]) -> dict[str, str]:
+    """The header of a new API key of the same organisation."""
+    with relaypay_factory("sdk-journey-key") as factory, factory() as session, session.begin():
+        environment = session.scalars(
+            select(Environment.public_id).where(
+                Environment.organisation_id == world.organisation_id,
+                Environment.environment_type == environment_type,
+            )
+        ).one()
+        _, _, issued = create_api_key(
+            session,
+            principal=world.admin_principal,
+            environment_public_id=environment,
+            name="Another key",
+            scopes=scopes,
+            pepper=api_settings().API_KEY_PEPPER.get_secret_value(),
+        )
+        return {"Authorization": f"Bearer {issued.plaintext}"}
+
+
+def _reads(world: World, payment: str) -> tuple[list[str], list[str]]:
+    """Every v2 read: of one record, and of a list."""
+    return [
+        f"/api/v2/customers/{world.customer_public_id}",
+        f"/api/v2/payment_intents/{payment}",
+        f"/api/v2/payment_intents/{payment}/refunds",
+    ], ["/api/v2/customers", "/api/v2/payment_intents"]
+
+
+@pytest.mark.parametrize("reader", ["another organisation", "the live environment"])
+def test_a_key_reads_only_its_own_environment(
+    http: TestClient, merchant: RelayPayClient, world: World, reader: str
+) -> None:
+    payment = _paid(merchant, world.customer_public_id)
+    if reader == "another organisation":
+        with relaypay_factory("sdk-journey-stranger") as factory:
+            stranger = build_world(factory, label="sdk-stranger")
+        headers = {"Authorization": f"Bearer {stranger.api_key}"}
+    else:
+        headers = _another_key(world, environment_type="LIVE_LIKE", scopes=["payments:read"])
+
+    records, lists = _reads(world, payment)
+    for path in records:
+        assert http.get(path, headers=headers).status_code == 404, path
+    for path in lists:
+        seen = {item["id"] for item in http.get(path, headers=headers).json()["data"]}
+        assert not seen & {world.customer_public_id, payment}, path
+
+
+def test_every_read_needs_the_read_scope(
     http: TestClient, merchant: RelayPayClient, world: World
 ) -> None:
     payment = _paid(merchant, world.customer_public_id)
-    with relaypay_factory("sdk-journey-stranger") as factory:
-        stranger = build_world(factory, label="sdk-stranger")
-    headers = {"Authorization": f"Bearer {stranger.api_key}"}
+    headers = _another_key(
+        world, environment_type="TEST", scopes=["customers:write", "payments:write"]
+    )
 
-    for path in (
-        f"/api/v2/customers/{world.customer_public_id}",
-        f"/api/v2/payment_intents/{payment}/refunds",
-    ):
-        assert http.get(path, headers=headers).status_code == 404
-    customers = http.get("/api/v2/customers", headers=headers).json()["data"]
-    assert [item["id"] for item in customers] == [stranger.customer_public_id]
+    records, lists = _reads(world, payment)
+    for path in records + lists:
+        assert http.get(path, headers=headers).status_code == 403, path
 
 
 def test_another_hold_for_an_authorized_payment_is_refused(

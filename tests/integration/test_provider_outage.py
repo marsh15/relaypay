@@ -73,7 +73,7 @@ def _tick(factory: sessionmaker[Session], world: World, provider: object, **opti
 
 
 def _next_lookup_in(factory: sessionmaker[Session], world: World) -> timedelta:
-    with factory() as session:
+    with factory() as session, session.begin():
         [due] = session.scalars(
             select(ProviderOperation.next_lookup_at - ProviderOperation.updated_at).where(
                 ProviderOperation.organisation_id == world.organisation_id

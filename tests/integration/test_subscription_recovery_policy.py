@@ -76,22 +76,42 @@ def _report(
 ) -> RecoveryIntakeResult:
     """Report one attempt, by default for the invoice already in recovery."""
     with recovery.factory() as session, session.begin():
-        case = session.get_one(RecoveryCase, recovery.case_id)
-        return consume_recurring_payment_failed(
+        return _report_in(
             session,
-            _envelope(
-                organisation=session.get_one(Organisation, case.organisation_id),
-                environment=session.get_one(Environment, case.environment_id),
-                subscription_id=session.get_one(Subscription, case.subscription_id).public_id,
-                invoice_id=session.get_one(
-                    SubscriptionInvoice, invoice_id or case.invoice_id
-                ).public_id,
-                provider_attempt_id=attempt_id,
-                provider_code=code,
-                outcome=outcome,
-                occurred_at=at or recovery.now,
-            ),
+            recovery,
+            attempt_id=attempt_id,
+            code=code,
+            outcome=outcome,
+            invoice_id=invoice_id,
+            at=at,
         )
+
+
+def _report_in(
+    session: Session,
+    recovery: Recovery,
+    *,
+    attempt_id: str,
+    code: str,
+    outcome: str,
+    invoice_id: uuid.UUID | None = None,
+    at: datetime | None = None,
+) -> RecoveryIntakeResult:
+    case = session.get_one(RecoveryCase, recovery.case_id)
+    invoice = session.get_one(SubscriptionInvoice, invoice_id or case.invoice_id)
+    return consume_recurring_payment_failed(
+        session,
+        _envelope(
+            organisation=session.get_one(Organisation, case.organisation_id),
+            environment=session.get_one(Environment, case.environment_id),
+            subscription_id=session.get_one(Subscription, case.subscription_id).public_id,
+            invoice_id=invoice.public_id,
+            provider_attempt_id=attempt_id,
+            provider_code=code,
+            outcome=outcome,
+            occurred_at=at or recovery.now,
+        ),
+    )
 
 
 def _actions(
@@ -424,6 +444,31 @@ def test_no_charge_is_sent_while_an_earlier_attempt_may_have_succeeded(
     _report(recovery, attempt_id=attempt_id, code="INSUFFICIENT_FUNDS", outcome="VERIFIED_FAILED")
     _run_worker(recovery, network, recovery.payment_due)
     assert _actions(recovery, "PAYMENT_RETRY")[0].status == "EXECUTED"
+
+
+def test_a_charge_waits_for_a_report_that_is_being_recorded(
+    factory: sessionmaker[Session],
+) -> None:
+    """The merchant says that its own attempt may have succeeded just as the worker would charge."""
+    recovery = Recovery(factory, "Report beside a retry")
+    network = DeterministicRecurringPaymentNetwork(outcome="SUCCEEDED")
+
+    def report(session: Session) -> None:
+        unknown = "TRANSPORT_UNKNOWN"
+        _report_in(session, recovery, attempt_id=uuid.uuid4().hex, code=unknown, outcome=unknown)
+
+    def charge() -> str:
+        with pytest.raises(RelayPayError) as refused:
+            execute_payment_action(
+                factory,
+                action_public_id=recovery.payment,
+                network=network,
+                now=recovery.payment_due,
+            )
+        return refused.value.code
+
+    assert overlapping(factory, APPLICATION, report, charge) == "RECOVERY_PAYMENT_UNRESOLVED"
+    assert network.effect_count == 0
 
 
 def test_a_customer_who_paid_an_invoice_twice_is_reported(factory: sessionmaker[Session]) -> None:

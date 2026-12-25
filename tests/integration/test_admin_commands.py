@@ -1,14 +1,20 @@
 """An administrator's Idempotency-Key is honoured, and the operator lists name what they show."""
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from relaypay.contracts import EmptyCommand
 from relaypay.fees.service import active_fee_schedule
+from relaypay.idempotency import build_fingerprint
+from relaypay.identity.admin_commands import run_admin_command
+from relaypay.identity.models import AdminCommandAnswer
 from relaypay.provider_operations.recovery import claim_specific_operation, recover_claim
+from sqlalchemy import delete
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.support.db import relaypay_factory, require_postgres
@@ -274,3 +280,50 @@ def test_lists_name_records_by_the_ids_their_pages_use(
     assert [
         (version["version"], version["prefix"], version["status"]) for version in key["versions"]
     ] == [(1, world.api_key.split(".", 1)[0], "ACTIVE")]
+
+
+def test_a_command_repeated_while_the_first_copy_still_runs_takes_effect_once(
+    factory: sessionmaker[Session], world: World
+) -> None:
+    scope = (world.organisation_id, world.environment_id)
+    ran: list[str] = []
+
+    def send(name: str, meanwhile: Callable[[], object] = lambda: None) -> tuple[bytes, bool]:
+        def command(*_: object) -> dict[str, object]:
+            ran.append(name)
+            if len(ran) == 1:
+                meanwhile()
+            return {"answeredBy": name}
+
+        return run_admin_command(
+            factory,
+            scope=lambda _: scope,
+            idempotency_key="sent-twice",
+            key_pepper="admin-command-tests-pepper",
+            fingerprint=build_fingerprint(
+                api_version="admin-v1",
+                method="POST",
+                route_template="/settlement-policies",
+                path_params={},
+                body=EmptyCommand(),
+            ),
+            command=command,
+        )
+
+    answers: list[tuple[bytes, bool]] = []
+    slow = send("the slow copy", meanwhile=lambda: answers.append(send("the quick copy")))
+
+    assert answers == [(b'{"answeredBy":"the quick copy"}', False)]
+    assert slow == (b'{"answeredBy":"the quick copy"}', True)
+    assert ran == ["the slow copy", "the quick copy"]  # the slow copy's work was rolled back
+    with (
+        factory() as session,
+        pytest.raises(DBAPIError) as refused,
+        session.begin(),
+    ):
+        session.execute(
+            delete(AdminCommandAnswer).where(
+                AdminCommandAnswer.environment_id == world.environment_id
+            )
+        )
+    assert getattr(refused.value.orig, "sqlstate", None) == "55000"  # a stored answer never changes

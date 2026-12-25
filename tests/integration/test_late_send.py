@@ -39,6 +39,7 @@ from tests.support.world import (
     balances,
     build_world,
     capture,
+    contradiction_count,
     create_payment,
     dispatch,
     fund_available,
@@ -245,6 +246,7 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
 ) -> None:
     """A bank that hides a transfer past the grace period makes RelayPay fail a paid payout."""
     world, transport = build_world(factory, label="late-bank-answer"), LocalBankTransport(bank)
+    counted = contradiction_count("bank")
     payout = _payout(factory, world)
 
     class ForgetfulBank:
@@ -292,6 +294,7 @@ def test_a_bank_payment_that_contradicts_a_failed_payout_is_kept_and_reported(
         ).one()
     assert (status, last_evidence) == ("FAILED", "VERIFIED_SUCCESS")
     assert reported_contradictions(factory, world) == [("BANK_EVIDENCE_CONTRADICTS_RESULT", payout)]
+    assert contradiction_count("bank") == counted + 1
     with pytest.raises(RelayPayError) as refused:
         _retry(factory, world, payout)  # would pay the beneficiary a second time
     assert refused.value.code == "PAYOUT_ALREADY_PAID"
@@ -366,13 +369,16 @@ def test_a_lookup_that_contradicts_a_finished_operation_is_kept_and_reported(
     payment = create_payment(factory, world)
     operation = authorize(factory, world, payment, provider)
     forgets = partial(_provider_forgets, factory, world, operation)
+    counted = contradiction_count("provider")
 
     # The merchant repeats its request, which looks the operation up.
     dispatch(factory, world, operation, _ProviderAnswersAfter(provider, forgets))
+    make_beneficiary(factory, world)  # audited too, and no contradiction
 
     assert reported_contradictions(factory, world) == [
         ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation)
     ]
+    assert contradiction_count("provider") == counted + 1
     with admin_client(console_user(factory, world, role="VIEWER")) as client:
         listed = client.get(
             f"/api/admin/v1/environments/{world.environment_public_id}/operations/contradictions"

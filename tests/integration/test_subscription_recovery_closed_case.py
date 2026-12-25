@@ -42,6 +42,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tests.integration.test_m12_subscription_recovery import _open_case
 from tests.support.db import relaypay_factory, require_postgres
+from tests.support.world import contradiction_count
 
 pytestmark = pytest.mark.integration
 
@@ -419,6 +420,7 @@ def test_a_charge_that_succeeded_after_it_was_settled_as_never_sent_is_reported(
 ) -> None:
     """The network hides a charge past the grace period and answers for it afterwards."""
     recovery = Recovery(factory, "Charge hidden by the network")
+    counted = contradiction_count("recovery")
 
     class Forgetful(DeterministicRecurringPaymentNetwork):
         def retry(self, **request: Any) -> RecoveryNetworkObservation:
@@ -440,8 +442,37 @@ def test_a_charge_that_succeeded_after_it_was_settled_as_never_sent_is_reported(
         now=recovery.payment_due,
     )
 
+    assert _audited(factory, recovery.payment) == ["RECOVERY_ANSWER_CONTRADICTS_RESULT"]
+    assert contradiction_count("recovery") == counted + 1
+
+
+def test_a_message_that_was_sent_after_it_was_settled_as_never_sent_is_reported(
+    factory: sessionmaker[Session],
+) -> None:
+    recovery = Recovery(factory, "Message hidden by the network")
+
+    class Forgetful(DeterministicCommunicationNetwork):
+        def send(self, **request: Any) -> RecoveryNetworkObservation:
+            answer = super().send(**request)
+            recovery.opt_out(recovery.message_due)
+            settled = execute_message_action(
+                factory,
+                action_public_id=recovery.message,
+                network=DeterministicCommunicationNetwork(),
+                now=recovery.message_due + CLOSED_CASE_NOT_FOUND_GRACE,
+            )
+            assert settled.status == "CANCELLED"
+            return answer
+
+    execute_message_action(
+        factory, action_public_id=recovery.message, network=Forgetful(), now=recovery.message_due
+    )
+
+    assert _audited(factory, recovery.message) == ["RECOVERY_ANSWER_CONTRADICTS_RESULT"]
+
+
+def _audited(factory: sessionmaker[Session], target_id: str) -> list[str]:
     with factory() as session, session.begin():
-        reported = session.scalars(
-            select(AuditRecord.action).where(AuditRecord.target_id == recovery.payment)
-        ).all()
-    assert reported == ["RECOVERY_ANSWER_CONTRADICTS_RESULT"]
+        return list(
+            session.scalars(select(AuditRecord.action).where(AuditRecord.target_id == target_id))
+        )

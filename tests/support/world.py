@@ -37,6 +37,7 @@ from relaypay.merchant_balances.service import (
     ensure_default_merchant_account,
     run_settlement,
 )
+from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import PaymentIntent
 from relaypay.payments.service import (
     create_customer,
@@ -429,6 +430,12 @@ def reported_contradictions(factory: sessionmaker[Session], world: World) -> lis
             .order_by(AuditRecord.created_at)
         )
         return [(action, target) for action, target in rows]
+
+
+def contradiction_count(source: str) -> float:
+    """What the metric an operator alerts on says in this process."""
+    registry = operations_metrics().registry
+    return registry.get_sample_value("relaypay_contradictions_total", {"source": source}) or 0
 
 
 def paid_payment(
