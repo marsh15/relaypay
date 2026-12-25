@@ -66,7 +66,7 @@ def link_payment(
             session.scalar(
                 select(func.coalesce(func.sum(CommercePaymentLink.linked_amount), 0)).where(
                     CommercePaymentLink.commerce_order_id == order.id,
-                    CommercePaymentLink.status != "REFUNDED",
+                    CommercePaymentLink.status.not_in(("REFUNDED", "FAILED")),
                 )
             )
             or 0
@@ -117,9 +117,7 @@ def synchronize_event(
             .where(CommercePaymentLink.relaypay_payment_id == payment_id)
             .with_for_update()
         )
-        if link is None:
-            if event_type == "payment.failed.v1":
-                return  # an earlier copy of this event already removed the link
+        if link is None:  # the caller tries again, so an event may arrive before its link
             raise RelayPayError(
                 "COMMERCE_PAYMENT_LINK_NOT_FOUND",
                 "Payment link was not found",
@@ -132,7 +130,7 @@ def synchronize_event(
                 link.status = "PAID"
         elif event_type == "payment.failed.v1":
             if link.status == "LINKED":
-                session.delete(link)  # no money moved, so another payment may take its place
+                link.status = "FAILED"  # no money moved, so another payment may take its place
         elif event_type == "refund.succeeded.v1":
             # The total refunded so far. An event without it reports a full refund.
             if int(data.get("refundedAmount", link.linked_amount)) >= link.linked_amount:

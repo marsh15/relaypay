@@ -23,6 +23,7 @@ from tests.support.world import (
     make_beneficiary,
     paid_payment,
     request_payout,
+    settle,
 )
 
 pytestmark = pytest.mark.integration
@@ -95,6 +96,28 @@ def test_a_repeated_forecast_request_records_one_forecast(
     first = admin.post(url, headers=headers)
     paid_payment(factory, world, FakeProvider(), amount=70_000)
     assert admin.post(url, headers=headers).content == first.content
+
+
+def test_a_new_forecast_lists_what_is_unsettled_now(
+    admin: TestClient, world: World, factory: sessionmaker[Session]
+) -> None:
+    """Two customers who pay the same price used to look like a repeated request."""
+    assert _policy(admin, world, uuid.uuid4().hex, 23).status_code == 201
+    url = _url(world, f"/merchant-accounts/{world.merchant_public_id}/settlement-forecasts")
+
+    def forecast() -> tuple[int, set[str]]:
+        made = admin.post(url, headers={"Idempotency-Key": uuid.uuid4().hex}).json()
+        detail = admin.get(_url(world, f"/settlement-forecasts/{made['id']}")).json()
+        return made["sequence"], {item["captureId"] for item in detail["items"]}
+
+    paid_payment(factory, world, FakeProvider(), amount=49_900)
+    _, settled = forecast()
+    settle(factory, world)
+    paid_payment(factory, world, FakeProvider(), amount=49_900)
+    sequence, unsettled = forecast()
+
+    assert sequence == 2
+    assert len(unsettled) == 1 and unsettled.isdisjoint(settled)
 
 
 def test_an_administrator_sets_the_fee_of_later_captures(

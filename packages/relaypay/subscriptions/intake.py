@@ -24,6 +24,7 @@ from relaypay.subscriptions.models import (
 from relaypay.subscriptions.service import (
     ensure_default_policy,
     open_recovery_case,
+    record_decline,
     record_payment_attempt,
     record_recovered_payment,
 )
@@ -208,9 +209,13 @@ def consume_recurring_payment_failed(
         if case is not None:
             record_recovered_payment(session, case=case, now=occurred_at)
         return RecoveryIntakeResult(attempt, case)
-    if already_paid or case is not None:
-        # Keep the attempt as evidence. A paid invoice needs no recovery, and one that already
-        # has a case needs no second workflow run.
+    if already_paid:
+        return RecoveryIntakeResult(attempt, case)  # kept as evidence; nothing to recover
+    if case is not None:
+        # The case goes on, unless this decline rules out charging again.
+        record_decline(
+            session, case=case, classification=attempt.failure_classification, now=occurred_at
+        )
         return RecoveryIntakeResult(attempt, case)
     definition = ensure_active_definition(
         session,

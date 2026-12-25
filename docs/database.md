@@ -16,7 +16,7 @@ of an empty data volume. It does not run again.
 | `relaypay` | `relaypay_migrator` | `relaypay_app` | `migrations/relaypay` | `0041_one_active_connector` |
 | `provider` | `provider_migrator` | `provider_app` | `migrations/provider` | `0009_whole_fee_terms` |
 | `bank` | `bank_migrator` | `bank_app` | `migrations/bank` | `0001_bank` |
-| `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0001_commerce` |
+| `commerce` | `commerce_migrator` | `commerce_app` | `migrations/commerce` | `0002_failed_links` |
 | `relaypay`, schema `receiver` | `receiver_app` (owner) | `receiver_app` | `migrations/receiver` | `0001_receiver` |
 
 - `CONNECT` is revoked from `PUBLIC` on every database. `CREATE` on schema `public` is revoked

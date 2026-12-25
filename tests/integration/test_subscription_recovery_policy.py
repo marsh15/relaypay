@@ -385,6 +385,26 @@ def test_an_unknown_attempt_verified_as_paid_ends_the_recovery(
         assert {item.status for item in _actions(recovery, kind)} == {"CANCELLED"}
 
 
+@pytest.mark.parametrize(
+    ("code", "case_status", "retries"),
+    [
+        ("LOST_OR_STOLEN", "TERMINATED", "CANCELLED"),
+        ("EXPIRED_METHOD", "SCHEDULED", "CANCELLED"),
+        ("TEMPORARY_DECLINE", "SCHEDULED", "SCHEDULED"),
+    ],
+)
+def test_a_decline_the_merchant_reports_stops_what_it_rules_out(
+    factory: sessionmaker[Session], code: str, case_status: str, retries: str
+) -> None:
+    """The same rule as for a decline of recovery's own charge."""
+    recovery = Recovery(factory, f"Merchant reports {code}")
+
+    _report(recovery, attempt_id=uuid.uuid4().hex, code=code, outcome="VERIFIED_FAILED")
+
+    assert recovery.outcome()[0] == case_status
+    assert {item.status for item in _actions(recovery, "PAYMENT_RETRY")} == {retries}
+
+
 def test_no_charge_is_sent_while_an_earlier_attempt_may_have_succeeded(
     factory: sessionmaker[Session],
 ) -> None:

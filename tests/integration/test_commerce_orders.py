@@ -36,8 +36,8 @@ class Order:
             total_amount=20_000,
         )
 
-    def link(self, amount: int = 20_000) -> str:
-        payment_id = f"pay_{uuid.uuid4().hex}"
+    def link(self, amount: int = 20_000, payment_id: str | None = None) -> str:
+        payment_id = payment_id or f"pay_{uuid.uuid4().hex}"
         link_payment(
             self.factory,
             order_public_id=self.order.public_id,
@@ -99,6 +99,21 @@ def test_a_failed_payment_frees_its_amount_for_another(order: Order) -> None:
     assert order.receive(failed, FAILED) == "OPEN"
     assert order.receive(failed, FAILED) == "OPEN"
     assert order.receive(order.link(), CAPTURED) == "PAID"
+
+
+@pytest.mark.parametrize("event_type", [CAPTURED, FAILED, REFUNDED])
+def test_an_event_that_arrives_before_its_link_is_asked_for_again(
+    order: Order, event_type: str
+) -> None:
+    payment = f"pay_{uuid.uuid4().hex}"
+    with pytest.raises(RelayPayError) as early:
+        order.receive(payment, event_type)
+    assert early.value.code == "COMMERCE_PAYMENT_LINK_NOT_FOUND"  # the worker retries it
+
+    order.link(payment_id=payment)
+
+    expected = {CAPTURED: "PAID", FAILED: "OPEN", REFUNDED: "REFUNDED"}
+    assert order.receive(payment, event_type) == expected[event_type]
 
 
 def test_a_refunded_order_can_be_paid_again(order: Order) -> None:

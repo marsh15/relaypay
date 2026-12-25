@@ -22,8 +22,9 @@ missed retry rather than a second charge.
 **Amended 2026-12-25.** After a stopped worker or a late answer, several retries or messages of one
 case can be overdue together. Sending one now holds the others to their policy gap, counted from
 that send, and an action that would then fall outside the recovery window is cancelled with
-`POLICY_EXPIRED`. A cancelled action keeps its reason. A retry declined with a code the policy does
-not retry cancels the case's other retries but not its messages. An attempt reported as
+`POLICY_EXPIRED`. A cancelled action keeps its reason. A decline with a code the policy does not
+retry cancels the case's retries but not its messages, and a hard decline closes the case, whether
+the charge was recovery's own or one the merchant reports. An attempt reported as
 `TRANSPORT_UNKNOWN` can be resolved once, by a verified failure or a verified success. Until then no
 retry of that invoice is sent, because the attempt may have charged the customer. A subscription
 becomes `RECOVERED` only when none of its other open cases still has an unpaid invoice. A sender that

@@ -29,7 +29,7 @@ from relaypay.subscriptions.network import RecoveryNetworkObservation
 from relaypay.subscriptions.policy import PROVIDER_CODE_CLASSIFICATION
 from relaypay.subscriptions.service import (
     TERMINAL_CASE_STATES,
-    cancel_waiting_actions,
+    record_decline,
     record_recovered_payment,
     settle_invoice,
     terminate_case,
@@ -513,21 +513,12 @@ def execute_payment_action(
         if observation.status == "SUCCEEDED":
             settle_invoice(session, invoice=invoice, attempt=attempt)
             record_recovered_payment(session, case=case, now=timestamp)
-        elif classification == "NON_RETRYABLE_HARD_DECLINE":
-            terminate_case(session, case=case, reason="NON_RETRYABLE_FAILURE", now=timestamp)
-        elif classification is None:
-            # Nothing says the customer may be charged again, so stop.
-            terminate_case(session, case=case, reason="UNCLASSIFIED_FAILURE", now=timestamp)
-        elif case.payment_retry_count >= 3:
-            terminate_case(session, case=case, reason="PAYMENT_RETRIES_EXHAUSTED", now=timestamp)
-        elif classification != "RETRYABLE_SOFT_DECLINE":
-            # The policy charges again only after a soft decline. A message may still help.
-            cancel_waiting_actions(
-                session,
-                case=case,
-                reason="NON_RETRYABLE_FAILURE",
-                action_types=("PAYMENT_RETRY",),
-            )
+        else:
+            record_decline(session, case=case, classification=classification, now=timestamp)
+            if case.payment_retry_count >= 3:
+                terminate_case(
+                    session, case=case, reason="PAYMENT_RETRIES_EXHAUSTED", now=timestamp
+                )
         return action
 
 

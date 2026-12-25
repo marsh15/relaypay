@@ -419,6 +419,25 @@ def cancel_waiting_actions(
     )
 
 
+def record_decline(
+    session: Session, *, case: RecoveryCase, classification: str | None, now: datetime
+) -> None:
+    """Stop what a verified decline rules out, whoever made the charge.
+
+    The policy charges again only after a soft decline. Callers hold the case's row lock.
+    """
+    if classification == "NON_RETRYABLE_HARD_DECLINE":
+        terminate_case(session, case=case, reason="NON_RETRYABLE_FAILURE", now=now)
+    elif classification is None:
+        # Nothing says the customer may be charged again.
+        terminate_case(session, case=case, reason="UNCLASSIFIED_FAILURE", now=now)
+    elif classification != "RETRYABLE_SOFT_DECLINE":
+        # A message may still help the customer to replace the payment method.
+        cancel_waiting_actions(
+            session, case=case, reason="NON_RETRYABLE_FAILURE", action_types=("PAYMENT_RETRY",)
+        )
+
+
 def record_recovered_payment(session: Session, *, case: RecoveryCase, now: datetime) -> None:
     """The case's invoice is paid: close the case, and mark the subscription when that settles it.
 
