@@ -58,6 +58,15 @@ Menu disclosure below that. It contains:
 - **Open record by ID**, which jumps to `pay_…` or `jrn_…` records;
 - the sandbox note, organisation ID and Sign out.
 
+## Actions
+
+- An action that moves money or asks a counterparty opens a dialog that says what will happen
+  (`ConfirmedAction`, or `ConfirmDialog` behind a form). Then the page says in place how it ended.
+- A lost answer is never called a failure. The message says that the command may have been recorded, and
+  a repeat uses the same key (`lib/console-command.ts`).
+- Actions a role cannot use are not shown. One line says which role can.
+- An empty list says why it is empty: nothing yet, nothing for this filter, or not known.
+
 ## Motion
 
 - State transitions run for 160ms (`--quick`).
@@ -79,7 +88,7 @@ Menu disclosure below that. It contains:
 The Playwright and axe journeys in `apps/console/e2e` pin these elements:
 - heading names and levels ("Payments" h1, "Trace the committed proof", "Capture finalized",
   "Questions", "Findings" …);
-- link names ("Settlement" and "Payments" must stay unique);
+- link names ("Settlement", "Payments", "Balances" and "Review queue" must stay unique);
 - form labels;
 - the `.state-badge` and `.assertion-mismatch` classes.
 

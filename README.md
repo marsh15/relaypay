@@ -24,11 +24,11 @@ The default runtime uses local counterparties and deterministic workflow adapter
 The Scenario Lab shows the provider lookup, single capture, balanced journal, and acknowledged
 merchant webhook from one run.
 
-![Scenario Lab showing the seven verified checks for a recovered capture](docs/evidence/assets/console-scenario-lab.png)
+![Scenario Lab showing the seven verified checks for a recovered capture](docs/evidence/assets/console-scenario-lab-2026-12-25.png)
 
 The payment record ties the lifecycle to the two capture keys and their matching response digests.
 
-![Payment evidence showing the recovered capture and matching response digests](docs/evidence/assets/console-payment-evidence.png)
+![Payment evidence showing the recovered capture and matching response digests](docs/evidence/assets/console-payment-evidence-2026-12-25.png)
 
 ## Quick start
 
@@ -128,11 +128,11 @@ delivers the webhook separately. Expiring leases let restarted workers reclaim d
 
 | Area | What you can run |
 | --- | --- |
-| Payments | Customers and payment intents, route-aware idempotency, persisted state and history, refunds, and v2 holds, UPI collect, single partial capture, void, and expiry. |
-| Ledger and payouts | Balanced, immutable journals, trigger-maintained balances, fee and GST accounting, settlement, reserved payouts, and status-only bank recovery. |
-| Events and reconciliation | Signed PSP inbox, signed merchant webhooks with retry and replay, immutable statement imports, resumable matching, and an offline seller CSV tool. |
+| Payments | Customers, payment intents and refunds that merchants can create and read back, route-aware idempotency, persisted state and history, and v2 holds, UPI collect, single partial capture, void, and expiry. |
+| Ledger and payouts | Balanced, immutable journals, trigger-maintained balances, versioned fees with GST for each merchant account, settlement, reserved payouts, and status-only bank recovery. |
+| Events and reconciliation | Signed PSP inbox, signed merchant webhooks with retry and replay, immutable statement imports, resumable matching runs an operator can follow and retry, and an offline seller CSV tool. |
 | Connectors and identity | Versioned connector credentials, signed inbound events, commerce sync, TEST and LIVE_LIKE environments, scoped API keys, session and CSRF protection. |
-| Operator workflows | Scenario Lab, dispute maker-checker approval, consent-aware subscription recovery, settlement questions with evidence citations, and deterministic merchant risk review. |
+| Operator workflows | Scenario Lab, a review queue for results RelayPay could not verify or later found contradicted, dispute maker-checker approval, consent-aware subscription recovery, settlement questions with evidence citations, and deterministic merchant risk review. |
 
 ## Development and testing
 

@@ -1,0 +1,51 @@
+# Unreleased changes since v2.0.0
+
+`/api/v1` keeps its [frozen contract](../../contracts/openapi/api-v1-frozen.json). New routes and fields are
+in v2 and the operator API.
+
+## Money safety
+
+- A process that was suspended after recording a send no longer sends when it wakes. The provider's "not
+  found" may have failed the operation meanwhile, so it looks the operation up instead. The rule covers
+  provider operations, payouts, recovery charges and messages, and dispute submissions
+  ([ADR-011](../adr/011-signed-not-found-is-proof-of-absence.md)).
+- Evidence that contradicts a finished result is kept, reported in the audit log and listed for operators.
+  It also blocks a repeat: such a payout cannot be retried, and such a refund still counts against the capture.
+- A new organisation can take its first payment. Its clearing account used to exist only in seed data.
+- Subscription recovery does not charge an invoice while an earlier attempt may have succeeded, stops when the
+  merchant reports a hard decline, and spreads overdue actions instead of sending them together
+  ([ADR-007](../adr/007-terminal-subscription-recovery.md)).
+- Three more invariants (19 in all) compare every finished operation and payout with its counterparty, and every
+  payout with its reservation.
+- Unresolved payouts are looked up less often the longer they wait, instead of every second.
+
+## For merchants
+
+- Customers and refunds can be read back, payment intents can be listed by status, and a refund returns its
+  `merchant_refund_reference` ([API reference](../api/reference.md)).
+- Every error has the documented envelope and a request id, including unknown routes and unexpected failures.
+- The Python SDK covers customers, refunds and operations, retries a lost response only with its original key, and
+  raises errors that can be copied and pickled ([SDK guide](../api/python-sdk.md)).
+
+## For operators
+
+- **Review queue:** operations without a verified result, payouts that wait for the bank, and contradicted results.
+- **Balances:** what each merchant account holds, its settlement, its fee versions and its balance entries.
+- **Reconciliation runs:** status, counts and retry, and an honest answer to what an empty mismatch list means.
+- Settlement questions name their merchant account, and a timing mismatch shows both times.
+- Administrator commands that take an `Idempotency-Key` now honour it.
+- One large reconciliation run no longer holds back the others.
+
+## Upgrading
+
+1. Back up PostgreSQL and apply the migrations: RelayPay `0042` and `0043`, commerce `0002`. Downgrading `0043` is
+   refused once an unknown attempt has been resolved. Downgrading commerce `0002` deletes the links of failed payments.
+2. `PROVIDER_NOT_FOUND_GRACE_SECONDS` below 60 now stops the service at start.
+3. A repeated `merchant_refund_reference` answers `MERCHANT_REFUND_REFERENCE_CONFLICT` with the refund's id, not
+   `COMMAND_CONFLICT`. Other new codes are in the [error catalog](../api/error-catalog.md).
+4. A settlement `Idempotency-Key` used before the upgrade is not recognised after it, because those keys were hashed with
+   the wrong secret. Repeating one starts a new run, which settles only what is still pending.
+5. Analytics are version 2, so figures from before and after differ: an action that a payment made unnecessary is not
+   invalid, a run that needed a person counts once, and only submitted dispute packages count as completed.
+6. Alert on any increase of `relaypay_contradictions_total`. Each one needs a person
+   ([runbook](../operations/runbook.md#contradicted-results)).

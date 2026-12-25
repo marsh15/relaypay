@@ -677,6 +677,13 @@ label {
   color: var(--ink-2);
 }
 
+/* A long account name must not make the filter wider than a phone. */
+.environment-picker,
+.environment-picker select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* ---------- sections and ledger tables ---------- */
 
 .page > * + .resource-panel,

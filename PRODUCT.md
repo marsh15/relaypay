@@ -9,8 +9,9 @@ web
 ## Users
 
 Primary: payment operators working a synthetic RelayPay tenant. They investigate payment intents,
-follow a capture through provider evidence, ledger journals and merchant webhooks, work recovery
-cases, reconciliation mismatches, disputes and merchant risk reviews, and ask settlement questions.
+follow a capture through provider evidence, ledger journals and merchant webhooks, clear the review
+queue, settle merchant balances and set fees, work recovery cases, reconciliation mismatches, disputes
+and merchant risk reviews, and ask settlement questions.
 They work at a desk for long sessions and need density, trustworthy numbers and fast traversal
 between linked records.
 
@@ -37,10 +38,13 @@ never presents an annotation as financial truth.
 ## Operating Context
 
 Routes: Scenario Lab (lost-response proof), Payments and payment evidence, Ledger journals,
-Operations workspace (merchant accounts, settlements, beneficiaries, payouts, connectors,
-webhooks, dead letters, reconciliation, API keys, audit logs, metrics), Reconcile (offline
-seller CSV), Mismatches (acknowledge, resolve and re-record evidence), Recovery cases, Merchant risk reviews, Settlement questions and forecasts,
-Disputes (maker-checker), Agent runs. Records are scoped by organisation and environment
+Operations workspace (merchant accounts, fee schedules, settlements, beneficiaries, payouts, provider
+operations, contradicted results, connectors, webhooks, dead letters, reconciliation, API keys, audit
+logs, metrics), Balances (each account's balance, settlement, fee versions and entries), Settlement
+questions and forecasts, Reconcile (offline seller CSV), Mismatches (reconciliation runs, then
+acknowledge, resolve and re-record evidence), Review queue (operations and payouts without a verified
+result, and contradicted results), Recovery cases, Disputes (maker-checker), Merchant risk reviews,
+Agent runs. Records are scoped by organisation and environment
 (TEST and LIVE_LIKE). Session login with CSRF; a Next.js backend proxy to the FastAPI API.
 
 ## Capabilities and Constraints

@@ -271,7 +271,16 @@ export const resources = {
       details: Record<string, unknown>;
     }
   >("Audit logs", [
-    ["Action", (row) => <>{row.action}<div>{row.scope === "ORGANISATION" ? "Whole organisation" : "This environment"}</div></>],
+    ["Action", (row) => (
+      <>
+        {row.action.replaceAll("_", " ")}
+        <div>
+          {row.scope === "ORGANISATION" ? "Whole organisation" : "This environment"}, by{" "}
+          {row.actorType.replaceAll("_", " ").toLowerCase()}
+        </div>
+      </>
+    )],
+    ["Recorded", (row) => <Timestamp value={row.createdAt} />],
     ["Target", (row) => <Named id={row.targetId}>{row.targetType.replaceAll("_", " ")}</Named>],
     ["Details", (row) => (
       <ul className="cell-list cell-details">
@@ -282,8 +291,6 @@ export const resources = {
         ))}
       </ul>
     )],
-    ["By", (row) => row.actorType.replaceAll("_", " ")],
-    ["Recorded", (row) => <Timestamp value={row.createdAt} />],
   ]),
   "operational-metrics": resource<
     Recorded & { method: string; route: string; statusCode: number; durationMs: number }
