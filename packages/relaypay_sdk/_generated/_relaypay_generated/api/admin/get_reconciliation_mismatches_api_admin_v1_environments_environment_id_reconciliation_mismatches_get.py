@@ -20,6 +20,7 @@ def _get_kwargs(
     environment_id: str,
     *,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -46,6 +47,13 @@ def _get_kwargs(
     else:
         json_status = status
     params["status"] = json_status
+
+    json_run_id: None | str | Unset
+    if isinstance(run_id, Unset):
+        json_run_id = UNSET
+    else:
+        json_run_id = run_id
+    params["runId"] = json_run_id
 
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
@@ -104,6 +112,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -114,6 +123,7 @@ def sync_detailed(
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -129,6 +139,7 @@ def sync_detailed(
     kwargs = _get_kwargs(
         environment_id=environment_id,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -145,6 +156,7 @@ def sync(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -155,6 +167,7 @@ def sync(
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -171,6 +184,7 @@ def sync(
         environment_id=environment_id,
 client=client,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -181,6 +195,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -191,6 +206,7 @@ async def asyncio_detailed(
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -206,6 +222,7 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         environment_id=environment_id,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -222,6 +239,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -232,6 +250,7 @@ async def asyncio(
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -248,6 +267,7 @@ async def asyncio(
         environment_id=environment_id,
 client=client,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 

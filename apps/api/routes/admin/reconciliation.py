@@ -24,6 +24,8 @@ from relaypay.reconciliation.service import (
     list_mismatches,
     list_reconciliation_runs,
     manual_import_environment,
+    mismatch_context,
+    mismatch_types_by_run,
     read_mismatch,
     read_reconciliation_run,
     refresh_mismatch_evidence,
@@ -76,7 +78,10 @@ def _mismatch_view(
 
 
 def _reconciliation_run_view(
-    run: ReconciliationRun, statement: StatementImport, total_items: int
+    run: ReconciliationRun,
+    statement: StatementImport,
+    total_items: int,
+    mismatch_types: dict[uuid.UUID, dict[str, int]],
 ) -> dict[str, object]:
     # Algorithm 1 runs completed before it stored its counts have none to report.
     uncounted = run.status == "COMPLETED" and run.progress_ordinal < total_items
@@ -94,6 +99,7 @@ def _reconciliation_run_view(
         "itemsTotal": total_items,
         "matchedCount": None if uncounted else run.matched_count,
         "mismatchCount": None if uncounted else run.mismatch_count,
+        "mismatchTypes": mismatch_types.get(run.id, {}),
         "errorCode": run.safe_error_code,
         "createdAt": run.created_at.isoformat(),
         "startedAt": run.started_at.isoformat() if run.started_at else None,
@@ -247,26 +253,24 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
     ) -> list[dict[str, object]]:
         with session_factory() as session, session.begin():
-            return [
-                _reconciliation_run_view(*row)
-                for row in list_reconciliation_runs(
-                    session, principal=principal, environment_public_id=environment_id, limit=limit
-                )
-            ]
+            rows = list_reconciliation_runs(
+                session, principal=principal, environment_public_id=environment_id, limit=limit
+            )
+            types = mismatch_types_by_run(session, [run.id for run, _, _ in rows])
+            return [_reconciliation_run_view(*row, types) for row in rows]
 
     @router.get("/admin/v1/environments/{environment_id}/reconciliation-runs/{run_id}")
     def get_reconciliation_run(
         environment_id: str, run_id: str, principal: PrincipalDep
     ) -> dict[str, object]:
         with session_factory() as session, session.begin():
-            return _reconciliation_run_view(
-                *read_reconciliation_run(
-                    session,
-                    principal=principal,
-                    environment_public_id=environment_id,
-                    run_public_id=run_id,
-                )
+            row = read_reconciliation_run(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                run_public_id=run_id,
             )
+            return _reconciliation_run_view(*row, mismatch_types_by_run(session, [row[0].id]))
 
     @router.post(
         "/admin/v1/environments/{environment_id}/reconciliation-runs/{run_id}/retry",
@@ -278,20 +282,20 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         principal: WriterDep,
     ) -> dict[str, object]:
         with session_factory() as session, session.begin():
-            return _reconciliation_run_view(
-                *retry_reconciliation_run(
-                    session,
-                    principal=principal,
-                    environment_public_id=environment_id,
-                    run_public_id=run_id,
-                )
+            row = retry_reconciliation_run(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                run_public_id=run_id,
             )
+            return _reconciliation_run_view(*row, mismatch_types_by_run(session, [row[0].id]))
 
     @router.get("/admin/v1/environments/{environment_id}/reconciliation-mismatches")
     def get_reconciliation_mismatches(
         environment_id: str,
         principal: PrincipalDep,
         status: Literal["OPEN", "ACKNOWLEDGED", "RESOLVED"] | None = None,
+        run_id: Annotated[str | None, Query(alias="runId", max_length=64)] = None,
     ) -> list[dict[str, object]]:
         with session_factory() as session, session.begin():
             items = list_mismatches(
@@ -299,9 +303,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 principal=principal,
                 environment_public_id=environment_id,
                 workflow_status=status,
+                run_public_id=run_id,
             )
             journals = journal_public_ids(session, items)
-            return [_mismatch_view(item, journals) for item in items]
+            context = mismatch_context(session, items)
+            return [{**_mismatch_view(item, journals), **context[item.id]} for item in items]
 
     @router.get("/admin/v1/environments/{environment_id}/reconciliation-mismatches/{mismatch_id}")
     def get_reconciliation_mismatch(
@@ -316,6 +322,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             )
             return {
                 **_mismatch_view(item, journal_public_ids(session, [item])),
+                **mismatch_context(session, [item])[item.id],
                 "evidenceVersions": [
                     {
                         "version": version.version,

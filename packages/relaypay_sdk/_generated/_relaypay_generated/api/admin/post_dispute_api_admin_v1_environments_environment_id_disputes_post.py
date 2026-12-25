@@ -8,9 +8,9 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
+from ...models.dispute_create import DisputeCreate
 from ...models.error_response import ErrorResponse
-from ...models.recurring_failure_create import RecurringFailureCreate
-from ...models.response_post_recurring_failure_api_admin_v1_environments_environment_id_subscription_invoices_invoice_id_failures_post import ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
+from ...models.response_post_dispute_api_admin_v1_environments_environment_id_disputes_post import ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost
 from ...types import UNSET, Unset
 from typing import cast
 
@@ -18,18 +18,14 @@ from typing import cast
 
 def _get_kwargs(
     environment_id: str,
-    invoice_id: str,
     *,
-    body: RecurringFailureCreate,
-    idempotency_key: str,
+    body: DisputeCreate,
     x_csrf_token: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
-    headers["Idempotency-Key"] = idempotency_key
-
     if not isinstance(x_csrf_token, Unset):
         headers["X-CSRF-Token"] = x_csrf_token
 
@@ -48,7 +44,7 @@ def _get_kwargs(
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/admin/v1/environments/{environment_id}/subscription-invoices/{invoice_id}/failures".format(environment_id=quote(str(environment_id), safe=""),invoice_id=quote(str(invoice_id), safe=""),),
+        "url": "/api/admin/v1/environments/{environment_id}/disputes".format(environment_id=quote(str(environment_id), safe=""),),
         "cookies": cookies,
     }
 
@@ -61,13 +57,17 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
-    if response.status_code == 202:
-        response_202 = ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost.from_dict(response.json())
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost | None:
+    if response.status_code == 200:
+        response_200 = cast(Any, None)
+        return response_200
+
+    if response.status_code == 201:
+        response_201 = ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost.from_dict(response.json())
 
 
 
-        return response_202
+        return response_201
 
     if response.status_code == 422:
         response_422 = ErrorResponse.from_dict(response.json())
@@ -82,7 +82,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -93,41 +93,35 @@ def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Res
 
 def sync_detailed(
     environment_id: str,
-    invoice_id: str,
     *,
     client: AuthenticatedClient | Client,
-    body: RecurringFailureCreate,
-    idempotency_key: str,
+    body: DisputeCreate,
     x_csrf_token: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
-    """ Post Recurring Failure
+) -> Response[Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost]:
+    """ Post Dispute
 
     Args:
         environment_id (str):
-        invoice_id (str):
-        idempotency_key (str):
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
-        body (RecurringFailureCreate):
+        body (DisputeCreate):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]
+        Response[Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost]
      """
 
 
     kwargs = _get_kwargs(
         environment_id=environment_id,
-invoice_id=invoice_id,
 body=body,
-idempotency_key=idempotency_key,
 x_csrf_token=x_csrf_token,
 authorization=authorization,
 relaypay_session=relaypay_session,
@@ -142,42 +136,36 @@ relaypay_session=relaypay_session,
 
 def sync(
     environment_id: str,
-    invoice_id: str,
     *,
     client: AuthenticatedClient | Client,
-    body: RecurringFailureCreate,
-    idempotency_key: str,
+    body: DisputeCreate,
     x_csrf_token: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
-    """ Post Recurring Failure
+) -> Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost | None:
+    """ Post Dispute
 
     Args:
         environment_id (str):
-        invoice_id (str):
-        idempotency_key (str):
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
-        body (RecurringFailureCreate):
+        body (DisputeCreate):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
+        Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost
      """
 
 
     return sync_detailed(
         environment_id=environment_id,
-invoice_id=invoice_id,
 client=client,
 body=body,
-idempotency_key=idempotency_key,
 x_csrf_token=x_csrf_token,
 authorization=authorization,
 relaypay_session=relaypay_session,
@@ -186,41 +174,35 @@ relaypay_session=relaypay_session,
 
 async def asyncio_detailed(
     environment_id: str,
-    invoice_id: str,
     *,
     client: AuthenticatedClient | Client,
-    body: RecurringFailureCreate,
-    idempotency_key: str,
+    body: DisputeCreate,
     x_csrf_token: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
-    """ Post Recurring Failure
+) -> Response[Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost]:
+    """ Post Dispute
 
     Args:
         environment_id (str):
-        invoice_id (str):
-        idempotency_key (str):
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
-        body (RecurringFailureCreate):
+        body (DisputeCreate):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]
+        Response[Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost]
      """
 
 
     kwargs = _get_kwargs(
         environment_id=environment_id,
-invoice_id=invoice_id,
 body=body,
-idempotency_key=idempotency_key,
 x_csrf_token=x_csrf_token,
 authorization=authorization,
 relaypay_session=relaypay_session,
@@ -235,42 +217,36 @@ relaypay_session=relaypay_session,
 
 async def asyncio(
     environment_id: str,
-    invoice_id: str,
     *,
     client: AuthenticatedClient | Client,
-    body: RecurringFailureCreate,
-    idempotency_key: str,
+    body: DisputeCreate,
     x_csrf_token: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
-    """ Post Recurring Failure
+) -> Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost | None:
+    """ Post Dispute
 
     Args:
         environment_id (str):
-        invoice_id (str):
-        idempotency_key (str):
         x_csrf_token (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
-        body (RecurringFailureCreate):
+        body (DisputeCreate):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
+        Any | ErrorResponse | ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost
      """
 
 
     return (await asyncio_detailed(
         environment_id=environment_id,
-invoice_id=invoice_id,
 client=client,
 body=body,
-idempotency_key=idempotency_key,
 x_csrf_token=x_csrf_token,
 authorization=authorization,
 relaypay_session=relaypay_session,

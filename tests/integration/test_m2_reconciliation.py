@@ -832,6 +832,16 @@ def test_an_operator_works_a_mismatch_from_evidence_to_resolution() -> None:
                 run_reconciliation_batch(factory)
             found = client.get(mismatches).json()[0]
             one = f"{mismatches}/{found['id']}"
+            # Enough to choose what to work on without opening each one.
+            assert found["statementAmount"] == 100_000 and found["recordedAmount"] is None
+            [run] = client.get(f"{base}/reconciliation-runs").json()
+            assert (found["runId"], found["sourceReference"]) == (
+                run["id"],
+                run["sourceReference"],
+            )
+            assert run["mismatchTypes"] == {"MISSING_INTERNAL_TRANSACTION": 1}
+            assert client.get(mismatches, params={"runId": run["id"]}).json() == [found]
+            assert client.get(mismatches, params={"runId": "rec_other"}).json() == []
 
             detail = client.get(one).json()
             assert detail["status"] == "OPEN"

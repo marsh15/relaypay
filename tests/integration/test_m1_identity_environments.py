@@ -32,7 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from scripts.bootstrap_platform_admin import bootstrap_platform_admin
-from scripts.seed import DemoOrganisation, disable_demo_access
+from scripts.seed import DemoOrganisation, _seed_colleagues, disable_demo_access
 from tests.support.db import relaypay_database_url
 
 pytestmark = pytest.mark.integration
@@ -47,8 +47,10 @@ def test_production_seed_disables_existing_demo_sessions_and_keys(
     email = f"demo-{uuid.uuid4().hex}@example.test"
     password = "Synthetic-Production-Migration-Test!"
     name = "Synthetic public demo"
+    colleague = f"approver-{uuid.uuid4().hex}@example.test"
     monkeypatch.setattr(
-        "scripts.seed.DEMO_ORGANISATIONS", (DemoOrganisation(name, email, password),)
+        "scripts.seed.DEMO_ORGANISATIONS",
+        (organisation := DemoOrganisation(name, email, password, ((colleague, "APPROVER"),)),),
     )
     engine = build_engine(DATABASE_URL, application_name="m1-production-seed-test")
     factory = build_session_factory(engine)
@@ -86,9 +88,22 @@ def test_production_seed_disables_existing_demo_sessions_and_keys(
         assert authenticate_session(session, token=issued.token, session_secret=PEPPER)
         assert authenticate_api_key(session, plaintext=key.plaintext, pepper=PEPPER)
 
+        # The same people exist after every seed, once.
+        for _ in range(2):
+            _seed_colleagues(session, organisation)
+            session.flush()
+        approver = issue_session(
+            session, email=colleague, password=password, session_secret=PEPPER, csrf_secret=PEPPER
+        )
+        session.flush()
+        signed_in = authenticate_session(session, token=approver.token, session_secret=PEPPER)
+        assert signed_in.membership_role == "APPROVER"
+
         disable_demo_access(session)
         disable_demo_access(session)
 
+        with pytest.raises(RelayPayError):
+            authenticate_session(session, token=approver.token, session_secret=PEPPER)
         assert other.status == "ACTIVE"
         with pytest.raises(RelayPayError) as login_error:
             issue_session(

@@ -24,6 +24,7 @@ from relaypay.subscriptions.intake import (
 )
 from relaypay.subscriptions.models import (
     RecoveryCase,
+    RecoveryOptOut,
     RecurringPaymentAttempt,
     ScheduledRecoveryAction,
     Subscription,
@@ -414,6 +415,11 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             )
             if case is None:
                 raise not_found("Recovery case")
+            known = session.scalar(
+                select(RecoveryOptOut.id).where(
+                    RecoveryOptOut.source_event_id == payload.source_event_id
+                )
+            )
             item = record_opt_out(
                 session,
                 case=case,
@@ -421,7 +427,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 channel=payload.channel,
                 received_at=datetime.now(UTC),
             )
-            if item in session.new:  # a repeat of the same opt-out changes nothing
+            if known is None:  # a repeat of the same opt-out changes nothing
                 append_audit(
                     session,
                     principal=principal,

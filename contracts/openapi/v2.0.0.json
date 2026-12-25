@@ -411,6 +411,22 @@
         "title": "ConnectorVersionCreate",
         "type": "object"
       },
+      "ContradictionResolution": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "ContradictionResolution",
+        "type": "object"
+      },
       "CreatedCustomer": {
         "properties": {
           "displayName": {
@@ -571,6 +587,64 @@
           "createdAt"
         ],
         "title": "CustomerView",
+        "type": "object"
+      },
+      "DisputeCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000000.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "dueAt": {
+            "format": "date-time",
+            "title": "Dueat",
+            "type": "string"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxProperties": 8,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "networkDisputeId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Networkdisputeid",
+            "type": "string"
+          },
+          "paymentIntentId": {
+            "pattern": "^pay_[0-9a-f]{32}$",
+            "title": "Paymentintentid",
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "FRAUD",
+              "PRODUCT_NOT_RECEIVED",
+              "NOT_AS_DESCRIBED",
+              "DUPLICATE",
+              "CREDIT_NOT_PROCESSED",
+              "OTHER"
+            ],
+            "title": "Reasoncode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paymentIntentId",
+          "networkDisputeId",
+          "reasonCode",
+          "amount",
+          "dueAt"
+        ],
+        "title": "DisputeCreate",
         "type": "object"
       },
       "EmptyCommand": {
@@ -3255,6 +3329,108 @@
         ]
       }
     },
+    "/api/admin/v1/environments/{environment_id}/contradictions/{contradiction_id}/resolve": {
+      "post": {
+        "operationId": "post_contradiction_resolution_api_admin_v1_environments__environment_id__contradictions__contradiction_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "title": "Environment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contradiction_id",
+            "required": true,
+            "schema": {
+              "title": "Contradiction Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "relaypay_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Relaypay Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContradictionResolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Post Contradiction Resolution",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/v1/environments/{environment_id}/dispute-packages/{package_id}/download": {
       "get": {
         "operationId": "get_dispute_package_api_admin_v1_environments__environment_id__dispute_packages__package_id__download_get",
@@ -3523,6 +3699,109 @@
           }
         },
         "summary": "Get Disputes",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "post_dispute_api_admin_v1_environments__environment_id__disputes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "title": "Environment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "relaypay_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Relaypay Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisputeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "This network dispute was already recorded"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Dispute Api Admin V1 Environments  Environment Id  Disputes Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Post Dispute",
         "tags": [
           "admin"
         ]
@@ -4788,6 +5067,24 @@
             }
           },
           {
+            "in": "query",
+            "name": "merchantReference",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Merchantreference"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -5180,6 +5477,23 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runid"
             }
           },
           {

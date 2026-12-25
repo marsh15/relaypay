@@ -226,6 +226,7 @@ def test_an_operator_reads_every_run_newest_first(
             "itemsTotal": len(items),
             "matchedCount": 0,
             "mismatchCount": 0,
+            "mismatchTypes": {},
             "errorCode": None,
             "createdAt": pending["createdAt"],
             "startedAt": None,
@@ -262,7 +263,7 @@ def test_a_run_finished_before_counts_were_stored_reports_none(
 
 
 @pytest.mark.parametrize("algorithm", [1, 2])
-def test_an_admin_retries_a_failed_run(
+def test_an_analyst_retries_a_failed_run(
     factory: sessionmaker[Session],
     admin: TestClient,
     world: World,
@@ -285,10 +286,10 @@ def test_an_admin_retries_a_failed_run(
     failed = admin.get(_runs_path(world, f"/{run.public_id}")).json()
     assert (failed["status"], failed["errorCode"]) == ("FAILED", "RECONCILIATION_FAILED")
     assert failed["completedAt"] is not None
+    with admin_client(console_user(factory, world, role="VIEWER")) as viewer:
+        assert viewer.post(retry).status_code == 403
     with admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as analyst:
-        assert analyst.post(retry).status_code == 403
-
-    accepted = admin.post(retry)
+        accepted = analyst.post(retry)
     assert accepted.status_code == 202, accepted.text
     body = accepted.json()
     assert (body["status"], body["errorCode"], body["completedAt"]) == ("PENDING", None, None)

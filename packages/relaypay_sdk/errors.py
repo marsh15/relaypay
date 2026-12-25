@@ -1,7 +1,19 @@
 from typing import Any
 
 
-class RelayPayAPIError(Exception):
+class RelayPayError(Exception):
+    """Every error this SDK raises for a request."""
+
+
+class RelayPayConnectionError(RelayPayError):
+    """No response arrived, so the request may or may not have taken effect.
+
+    Repeat it with the same idempotency key: RelayPay answers with the original result if the first
+    copy arrived, and does the work once if it did not.
+    """
+
+
+class RelayPayAPIError(RelayPayError):
     """A request the API refused or could not finish."""
 
     def __init__(

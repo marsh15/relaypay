@@ -180,6 +180,9 @@ def test_the_day_is_compared_after_the_refund_offset_like_the_forecast(
     assert numbers["actualReceivableOffsetTotal"] == 278
     assert numbers["unexplainedDelta"] == 0
     assert f"kept back {format_rupees(278)} the merchant owed for refunds" in narrative
+    assert narrative.startswith(
+        "It is not lower. The completed runs today credited ₹97.22, exactly"
+    )
 
 
 def test_captures_after_the_cutoff_settled_the_same_day_are_explained(
@@ -264,6 +267,7 @@ def test_a_day_without_a_run_is_explained_by_what_is_still_unsettled(
     assert (numbers["notSettledCount"], numbers["notSettledTotal"]) == (1, 20_000)
     assert (numbers["lateCaptureTotal"], numbers["unexplainedDelta"]) == (0, 0)
     assert f"{format_rupees(20_000)} of the forecast has not been settled" in narrative
+    assert narrative.startswith("The completed runs today credited ₹0.00, ₹250.00 less than the")
 
 
 def test_a_difference_no_record_explains_is_stated_in_words(
@@ -302,7 +306,13 @@ def test_forecast_question_and_arrival_agree_after_a_friday_cutoff(
     assert forecast.expected_arrival_date == date(2026, 10, 27)
     unsettled, _ = _ask(factory, *tenant, QUESTION_UNSETTLED, "u", friday_evening)
     assert _dates(unsettled)["expectedArrival"] == "2026-10-27"
+    answer = unsettled["answer"]
+    assert isinstance(answer, dict)
+    [payment] = answer["payments"]
+    assert payment["paymentIntentId"].startswith("pay_") and payment["merchantReference"]
+    assert (payment["amount"], payment["expectedArrival"]) == (10_000, "2026-10-27")
     arrival, _ = _ask(factory, *tenant, QUESTION_ARRIVAL, "a", friday_evening)
+    assert _narrative(arrival).startswith("The next business date, 2026-10-26, is expected")
     assert _dates(arrival)["businessDate"] == "2026-10-26"
     assert _dates(arrival)["expectedArrival"] == "2026-10-27"
 

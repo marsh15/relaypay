@@ -23,7 +23,7 @@ from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit, require_operator, require_organisation_admin
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.models import Journal
-from relaypay.payments.models import Authorization, Capture, Refund, Void
+from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.reconciliation.models import (
     MismatchEvidenceVersion,
@@ -1233,12 +1233,90 @@ def refresh_mismatch_evidence(
     return version
 
 
+def mismatch_context(
+    session: Session, mismatches: Sequence[ReconciliationMismatch]
+) -> dict[uuid.UUID, dict[str, object]]:
+    """What decides which mismatch to work on: its payment, both amounts and its statement."""
+    ids = [item.id for item in mismatches]
+    evidence = dict(
+        session.execute(
+            select(
+                MismatchEvidenceVersion.reconciliation_mismatch_id, MismatchEvidenceVersion.evidence
+            )
+            .distinct(MismatchEvidenceVersion.reconciliation_mismatch_id)
+            .where(MismatchEvidenceVersion.reconciliation_mismatch_id.in_(ids))
+            .order_by(
+                MismatchEvidenceVersion.reconciliation_mismatch_id,
+                MismatchEvidenceVersion.version.desc(),
+            )
+        )
+        .tuples()
+        .all()
+    )
+    rows = session.execute(
+        select(
+            ReconciliationMismatch.id,
+            ReconciliationRun.public_id,
+            StatementImport.source_reference,
+            PaymentIntent.public_id,
+            PaymentIntent.merchant_reference,
+        )
+        .join(
+            ReconciliationRun, ReconciliationRun.id == ReconciliationMismatch.reconciliation_run_id
+        )
+        .join(StatementImport, StatementImport.id == ReconciliationRun.statement_import_id)
+        .outerjoin(
+            ProviderOperation, ProviderOperation.id == ReconciliationMismatch.provider_operation_id
+        )
+        .outerjoin(PaymentIntent, PaymentIntent.id == ProviderOperation.payment_intent_id)
+        .where(ReconciliationMismatch.id.in_(ids))
+    )
+
+    def amount(mismatch_id: uuid.UUID, side: str) -> object:
+        recorded = evidence.get(mismatch_id, {}).get(side)
+        return recorded.get("amount") if isinstance(recorded, dict) else None
+
+    return {
+        mismatch_id: {
+            "runId": run_id,
+            "sourceReference": reference,
+            "paymentIntentId": payment_id,
+            "merchantReference": merchant_reference,
+            "statementAmount": amount(mismatch_id, "statementItem"),
+            "recordedAmount": amount(mismatch_id, "internal"),
+        }
+        for mismatch_id, run_id, reference, payment_id, merchant_reference in rows
+    }
+
+
+def mismatch_types_by_run(
+    session: Session, run_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, int]]:
+    """How many mismatches of each type every run found."""
+    found: dict[uuid.UUID, dict[str, int]] = {}
+    for run_id, mismatch_type, count in session.execute(
+        select(
+            ReconciliationMismatch.reconciliation_run_id,
+            ReconciliationMismatch.mismatch_type,
+            func.count(),
+        )
+        .where(ReconciliationMismatch.reconciliation_run_id.in_(run_ids))
+        .group_by(
+            ReconciliationMismatch.reconciliation_run_id, ReconciliationMismatch.mismatch_type
+        )
+        .order_by(ReconciliationMismatch.mismatch_type)
+    ):
+        found.setdefault(run_id, {})[mismatch_type] = count
+    return found
+
+
 def list_mismatches(
     session: Session,
     *,
     principal: Principal,
     environment_public_id: str,
     workflow_status: str | None = None,
+    run_public_id: str | None = None,
     limit: int = 500,
 ) -> list[ReconciliationMismatch]:
     query = (
@@ -1261,4 +1339,8 @@ def list_mismatches(
                 http_status=422,
             )
         query = query.where(ReconciliationMismatch.workflow_status == workflow_status)
+    if run_public_id is not None:
+        query = query.join(
+            ReconciliationRun, ReconciliationRun.id == ReconciliationMismatch.reconciliation_run_id
+        ).where(ReconciliationRun.public_id == run_public_id)
     return list(session.scalars(query))

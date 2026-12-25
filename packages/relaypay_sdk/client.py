@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import httpx
 
-from relaypay_sdk.errors import RelayPayAPIError
+from relaypay_sdk.errors import RelayPayAPIError, RelayPayConnectionError
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +122,12 @@ class RelayPayClient:
         return cast(dict[str, Any], self._request(method, path, **kwargs).json())
 
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        response = self._client.request(method, path, **kwargs)
+        try:
+            response = self._client.request(method, path, **kwargs)
+        except httpx.TransportError as lost:
+            raise RelayPayConnectionError(
+                f"No response to {method} {path}: {type(lost).__name__}"
+            ) from lost
         if response.is_success:
             return response
         try:

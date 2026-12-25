@@ -10,6 +10,8 @@ from relaypay_sdk import (
     IdempotencyKey,
     RelayPayAPIError,
     RelayPayClient,
+    RelayPayConnectionError,
+    RelayPayError,
     retry_guidance,
     verify_webhook,
 )
@@ -174,6 +176,28 @@ def test_a_lost_response_may_be_retried_only_with_the_original_key() -> None:
     assert retry_guidance(method="POST", status_code=None, idempotency_key="same-key").retryable
     assert retry_guidance(method="GET", status_code=None).retryable
     assert not retry_guidance(method="POST", status_code=None).retryable
+
+
+def test_a_lost_response_is_a_documented_error_and_the_repeat_uses_the_same_key() -> None:
+    keys: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers["Idempotency-Key"])
+        if len(keys) == 1:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(200, json={"status": "SUCCEEDED"})
+
+    key = IdempotencyKey.new()
+    with RelayPayClient(
+        base_url="https://api.test",
+        api_key="rpk_test_abcdefgh.secret",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        with pytest.raises(RelayPayConnectionError) as lost:
+            client.capture("pay_1", idempotency_key=key)
+        assert isinstance(lost.value, RelayPayError)
+        assert client.capture("pay_1", idempotency_key=key)["status"] == "SUCCEEDED"
+    assert keys == [key.value, key.value]
 
 
 def test_an_api_error_survives_copying_and_process_boundaries() -> None:

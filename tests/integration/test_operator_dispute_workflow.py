@@ -425,6 +425,21 @@ def test_the_workflow_run_completes_when_the_dispute_is_submitted(
     assert run_state() == ("SUCCEEDED", True, 1)
 
 
+def test_an_analysis_never_reports_a_negative_duration(
+    factory: sessionmaker[Session], dispute: Dispute
+) -> None:
+    """The start and the end of a run can be stamped by two clocks."""
+    with factory() as session, session.begin():
+        case = session.get_one(DisputeCase, dispute.case_id)
+        run = session.get_one(WorkflowRun, case.workflow_run_id)
+        run.status, run.completed_at = "SUCCEEDED", run.created_at - timedelta(seconds=1)
+        session.flush()
+        kinds = handling_time(session, (case.organisation_id, case.environment_id))["kinds"]
+        assert isinstance(kinds, dict)
+        assert kinds["dispute-response"]["automatedMinutes"] == 0
+        assert kinds["dispute-response"]["reduction"] == 1
+
+
 def test_dispute_analytics_count_submitted_packages_and_each_edited_case_once(
     factory: sessionmaker[Session], dispute: Dispute
 ) -> None:

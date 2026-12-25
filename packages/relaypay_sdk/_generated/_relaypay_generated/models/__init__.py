@@ -19,16 +19,18 @@ from .connector_verify import ConnectorVerify
 from .connector_verify_kind import ConnectorVerifyKind
 from .connector_version_create import ConnectorVersionCreate
 from .connector_version_create_kind import ConnectorVersionCreateKind
+from .contradiction_resolution import ContradictionResolution
 from .created_customer import CreatedCustomer
 from .created_payment_intent import CreatedPaymentIntent
 from .customer_create import CustomerCreate
 from .customer_page import CustomerPage
 from .customer_view import CustomerView
+from .dispute_create import DisputeCreate
+from .dispute_create_reasoncode import DisputeCreateReasoncode
 from .empty_command import EmptyCommand
 from .error_detail import ErrorDetail
 from .error_detail_details_type_0 import ErrorDetailDetailsType0
 from .error_response import ErrorResponse
-from .evidence import Evidence
 from .fee_schedule_create import FeeScheduleCreate
 from .get_beneficiaries_api_admin_v1_environments_environment_id_beneficiaries_get_response_200_item import GetBeneficiariesApiAdminV1EnvironmentsEnvironmentIdBeneficiariesGetResponse200Item
 from .get_disputes_api_admin_v1_environments_environment_id_disputes_get_response_200_item import GetDisputesApiAdminV1EnvironmentsEnvironmentIdDisputesGetResponse200Item
@@ -72,8 +74,6 @@ from .payment_intent_view_v2_status import PaymentIntentViewV2Status
 from .payout_create import PayoutCreate
 from .recovery_opt_out_create import RecoveryOptOutCreate
 from .recovery_opt_out_create_channel import RecoveryOptOutCreateChannel
-from .recurring_failure_create import RecurringFailureCreate
-from .recurring_failure_create_outcome import RecurringFailureCreateOutcome
 from .refund_create import RefundCreate
 from .refund_page import RefundPage
 from .refund_view import RefundView
@@ -105,6 +105,7 @@ from .response_post_approval_decision_api_admin_v1_environments_environment_id_a
 from .response_post_beneficiary_api_admin_v1_environments_environment_id_beneficiaries_post import ResponsePostBeneficiaryApiAdminV1EnvironmentsEnvironmentIdBeneficiariesPost
 from .response_post_connector_version_api_admin_v1_environments_environment_id_connector_versions_post import ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost
 from .response_post_delivery_replay_api_v1_webhook_deliveries_delivery_id_replay_post import ResponsePostDeliveryReplayApiV1WebhookDeliveriesDeliveryIdReplayPost
+from .response_post_dispute_api_admin_v1_environments_environment_id_disputes_post import ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost
 from .response_post_dispute_package_api_admin_v1_environments_environment_id_disputes_case_id_packages_post import ResponsePostDisputePackageApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdPackagesPost
 from .response_post_dispute_submission_api_admin_v1_environments_environment_id_dispute_packages_package_id_submit_post import ResponsePostDisputeSubmissionApiAdminV1EnvironmentsEnvironmentIdDisputePackagesPackageIdSubmitPost
 from .response_post_merchant_account_api_admin_v1_environments_environment_id_merchant_accounts_post import ResponsePostMerchantAccountApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsPost
@@ -162,16 +163,18 @@ __all__ = (
     "ConnectorVerifyKind",
     "ConnectorVersionCreate",
     "ConnectorVersionCreateKind",
+    "ContradictionResolution",
     "CreatedCustomer",
     "CreatedPaymentIntent",
     "CustomerCreate",
     "CustomerPage",
     "CustomerView",
+    "DisputeCreate",
+    "DisputeCreateReasoncode",
     "EmptyCommand",
     "ErrorDetail",
     "ErrorDetailDetailsType0",
     "ErrorResponse",
-    "Evidence",
     "FeeScheduleCreate",
     "GetBeneficiariesApiAdminV1EnvironmentsEnvironmentIdBeneficiariesGetResponse200Item",
     "GetDisputesApiAdminV1EnvironmentsEnvironmentIdDisputesGetResponse200Item",
@@ -215,8 +218,6 @@ __all__ = (
     "PayoutCreate",
     "RecoveryOptOutCreate",
     "RecoveryOptOutCreateChannel",
-    "RecurringFailureCreate",
-    "RecurringFailureCreateOutcome",
     "RefundCreate",
     "RefundPage",
     "RefundView",
@@ -248,6 +249,7 @@ __all__ = (
     "ResponsePostBeneficiaryApiAdminV1EnvironmentsEnvironmentIdBeneficiariesPost",
     "ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost",
     "ResponsePostDeliveryReplayApiV1WebhookDeliveriesDeliveryIdReplayPost",
+    "ResponsePostDisputeApiAdminV1EnvironmentsEnvironmentIdDisputesPost",
     "ResponsePostDisputePackageApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdPackagesPost",
     "ResponsePostDisputeSubmissionApiAdminV1EnvironmentsEnvironmentIdDisputePackagesPackageIdSubmitPost",
     "ResponsePostMerchantAccountApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsPost",

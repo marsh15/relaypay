@@ -22,6 +22,7 @@ def _get_kwargs(
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
     merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -62,6 +63,13 @@ def _get_kwargs(
     else:
         json_merchant_account_id = merchant_account_id
     params["merchantAccountId"] = json_merchant_account_id
+
+    json_merchant_reference: None | str | Unset
+    if isinstance(merchant_reference, Unset):
+        json_merchant_reference = UNSET
+    else:
+        json_merchant_reference = merchant_reference
+    params["merchantReference"] = json_merchant_reference
 
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
@@ -116,6 +124,7 @@ def sync_detailed(
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
     merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -129,6 +138,7 @@ def sync_detailed(
         after (None | str | Unset):
         status (None | str | Unset):
         merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -148,6 +158,7 @@ limit=limit,
 after=after,
 status=status,
 merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -168,6 +179,7 @@ def sync(
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
     merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -181,6 +193,7 @@ def sync(
         after (None | str | Unset):
         status (None | str | Unset):
         merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -201,6 +214,7 @@ limit=limit,
 after=after,
 status=status,
 merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -215,6 +229,7 @@ async def asyncio_detailed(
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
     merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -228,6 +243,7 @@ async def asyncio_detailed(
         after (None | str | Unset):
         status (None | str | Unset):
         merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -247,6 +263,7 @@ limit=limit,
 after=after,
 status=status,
 merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -267,6 +284,7 @@ async def asyncio(
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
     merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -280,6 +298,7 @@ async def asyncio(
         after (None | str | Unset):
         status (None | str | Unset):
         merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -300,6 +319,7 @@ limit=limit,
 after=after,
 status=status,
 merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 

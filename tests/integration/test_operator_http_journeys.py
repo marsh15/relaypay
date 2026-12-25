@@ -109,8 +109,13 @@ def test_subscription_recovery_from_invoice_to_opt_out(admin: Operator, world: W
             "evidence": {"source": "test"},
         },
     )
-    case_id = admin("GET", "/recovery-cases")[0]["id"]
+    listed = admin("GET", "/recovery-cases")[0]
+    case_id = listed["id"]
     case = admin("GET", f"/recovery-cases/{case_id}")
+    # Whose payment failed, for how much and why.
+    assert (listed["customer"], listed["amount"]) == (case["customer"], 10_000)
+    assert case["customer"]["id"] == world.customer_public_id
+    assert case["failedAttempt"]["code"] == "INSUFFICIENT_FUNDS"
     message = next(item for item in case["actions"] if item["due"])
     assert admin("POST", f"/recovery-actions/{message['id']}/execute")["status"] == "EXECUTED"
     admin(
@@ -119,6 +124,23 @@ def test_subscription_recovery_from_invoice_to_opt_out(admin: Operator, world: W
         {"sourceEventId": f"bev_{uuid.uuid4().hex}", "channel": "ALL"},
     )
     assert admin("GET", f"/recovery-cases/{case_id}")["terminationReason"] == "CUSTOMER_OPT_OUT"
+    assert _audited(admin, case_id) == ["RECOVERY_OPT_OUT_RECORDED", "RECOVERY_ACTION_REQUESTED"]
+    assert admin("GET", "/workflow-runs")
+    run = admin("GET", f"/workflow-runs/{admin('GET', '/workflow-runs')[0]['id']}")
+    assert run["source"] == {"type": "RECOVERY_CASE", "id": case_id}
+
+
+def _audited(admin: Operator, target_id: str) -> list[str]:
+    entries = admin("GET", "/operations/audit-logs?limit=100")["data"]
+    return [item["action"] for item in entries if item["targetId"] == target_id]
+
+
+def test_a_step_that_the_finished_run_did_not_need_is_skipped(admin: Operator) -> None:
+    question = admin("POST", "/settlement-questions", {"question": "What is the weather like?"})
+    assert question["status"] == "CLARIFICATION"
+    run = admin("GET", f"/workflow-runs/{admin('GET', '/workflow-runs')[0]['id']}")
+    assert run["source"] == {"type": "SETTLEMENT_QUESTION", "id": question["id"]}
+    assert [step["status"] for step in run["steps"]] == ["SUCCEEDED", "SKIPPED"]
 
 
 def test_merchant_money_from_account_to_payout(
@@ -221,7 +243,15 @@ def test_risk_review_escalation_is_dispositioned(admin: Operator) -> None:
         f"{path}/escalation/disposition",
         {"disposition": "REJECT_ONBOARDING", "note": "Prohibited"},
     )
-    assert admin("GET", path)["escalation"]["disposition"] == "REJECT_ONBOARDING"
+    stored = admin("GET", path)
+    assert stored["escalation"]["disposition"] == "REJECT_ONBOARDING"
+    assert stored["escalation"]["dispositionedBy"] == "ORGANISATION_ADMIN"
+    [annotation] = stored["annotations"]
+    assert (annotation["note"], annotation["author"]) == ("Looked at it", "ORGANISATION_ADMIN")
+    assert _audited(admin, review["id"]) == [
+        "RISK_ESCALATION_DISPOSITIONED",
+        "RISK_REVIEW_ANNOTATED",
+    ]
 
 
 def test_tenancy_keys_and_connectors(

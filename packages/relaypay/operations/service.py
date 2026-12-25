@@ -60,7 +60,9 @@ class ResourceQuery:
 # What a delivery carried, about which record, why it last failed, and how its newest replay went.
 _DELIVERIES = (
     "(SELECT d.*, e.event_type, p.public_id AS payment_public_id, o.public_id AS payout_public_id, "
-    "n.status AS replay_status, (SELECT a.safe_error_code FROM webhook_delivery_attempts a "
+    "n.status AS replay_status, (SELECT COALESCE(a.safe_error_code, "
+    "CASE WHEN a.response_http_status >= 300 THEN 'HTTP_' || a.response_http_status END) "
+    "FROM webhook_delivery_attempts a "
     "WHERE a.webhook_delivery_id = d.id ORDER BY a.sequence DESC LIMIT 1) AS last_error_code "
     "FROM webhook_deliveries d "
     "JOIN event_recipients r ON r.id = d.event_recipient_id "
