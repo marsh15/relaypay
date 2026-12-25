@@ -2,8 +2,7 @@
 
 The first test asserts harness-level success only (no unexpected exceptions, quiescence,
 provider exactly-once, injected crashes and lost responses, every acknowledged command
-recorded). The second also runs the hand-written invariant checker and stays red until the
-maintainer implements ``relaypay/proof/invariants.py``.
+recorded). The second also runs the invariant checker over each seed's final state.
 """
 
 import pytest
@@ -62,7 +61,6 @@ def test_ci_chaos_records_every_acknowledged_command(results: list[SeedResult]) 
 @pytest.mark.chaos
 @pytest.mark.core_spec
 def test_ci_chaos_snapshots_satisfy_every_invariant(results: list[SeedResult]) -> None:
-    """Red until the maintainer implements ``check_invariants``."""
     for result in results:
         assert check_invariants(result.snapshot, quiesced=result.quiesced) == [], (
             f"seed {result.seed}"

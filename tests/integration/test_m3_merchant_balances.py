@@ -13,7 +13,7 @@ from relaypay.idempotency import Fingerprint, build_fingerprint, canonical_json_
 from relaypay.identity.models import Environment, Organisation, OrganisationMembership, User
 from relaypay.identity.security import Principal, hash_password
 from relaypay.ids import new_public_id, new_uuid
-from relaypay.ledger.models import Journal, LedgerAccount, Posting
+from relaypay.ledger.models import Journal, Posting
 from relaypay.ledger.service import account, post_capture_journal, post_refund_journal
 from relaypay.merchant_balances.models import BalanceTransaction, MerchantAccount, SettlementItem
 from relaypay.merchant_balances.service import derive_balances, run_settlement
@@ -61,16 +61,6 @@ def _identity() -> tuple[Engine, Principal, Environment]:
             )
         )
         assert environment is not None
-        session.add(
-            LedgerAccount(
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                code="PROVIDER_CLEARING_ASSET",
-                name="Provider clearing",
-                account_type="ASSET",
-                currency="INR",
-            )
-        )
         principal = Principal(
             kind="SESSION",
             organisation_id=organisation.id,

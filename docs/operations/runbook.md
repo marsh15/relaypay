@@ -120,7 +120,7 @@ or is falling behind; check its logs.
   Reproduce it with the `repro seed` line the run prints.
 - Exit status is `1` when any seed has a harness failure, such as an unexpected exception, an
   operation that does not converge after quiesce, or a broken provider exactly-once check. Otherwise
-  it is `0`. `--require-invariants` returns `2` if the checker cannot run.
+  it is `0`.
 - A failing seed writes `output/chaos/seed-<N>.json`. It holds the seed's summary, its failure
   messages (at most 25), any violations, the operation schedule, and the operation log. The run
   prints a repro line: `uv run python -m scripts.chaos.run --mode ci --seeds-list <N> --ops 1000`.

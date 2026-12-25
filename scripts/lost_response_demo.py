@@ -18,7 +18,7 @@ from relaypay.event_delivery.models import (
 from relaypay.idempotency import Fingerprint, build_fingerprint
 from relaypay.identity.models import Organisation
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import Journal, LedgerAccount, Posting
+from relaypay.ledger.models import Journal, Posting
 from relaypay.mock_provider.models import ProviderEffect
 from relaypay.mock_provider.service import (
     EffectCommand,
@@ -136,24 +136,6 @@ def run(settings: Settings) -> dict[str, object]:
                 merchant_customer_reference=f"demo-{uuid.uuid4().hex}",
             )
             session.add(customer)
-            session.add_all(
-                [
-                    LedgerAccount(
-                        organisation_id=organisation.id,
-                        code="PROVIDER_CLEARING_ASSET",
-                        name="Provider clearing",
-                        account_type="ASSET",
-                        currency="INR",
-                    ),
-                    LedgerAccount(
-                        organisation_id=organisation.id,
-                        code="MERCHANT_PAYABLE_LIABILITY",
-                        name="Merchant payable",
-                        account_type="LIABILITY",
-                        currency="INR",
-                    ),
-                ]
-            )
             endpoint = WebhookEndpoint(
                 public_id=new_public_id("wh"),
                 organisation_id=organisation.id,

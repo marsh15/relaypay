@@ -25,6 +25,7 @@ from relaypay.proof.snapshot_types import (
     AckedOp,
     AuthorizationSnap,
     BalanceTransactionSnap,
+    BankEffectSnap,
     CaptureSnap,
     IdempotencyRecordSnap,
     InvariantCode,
@@ -59,8 +60,15 @@ AVAILABLE = "acct-available"
 PAYOUT_CLEARING = "acct-payout-clearing"
 RECEIVABLE = "acct-receivable"
 
-# Invariants 13 and 15 are only evaluated when the caller says the system is quiesced.
-QUIESCED_ONLY = frozenset({InvariantCode.UNKNOWN_PROVIDER_EFFECT, InvariantCode.NOT_QUIESCED})
+# Invariants 13, 15, 17 and 18 are only evaluated when the caller says the system is quiesced.
+QUIESCED_ONLY = frozenset(
+    {
+        InvariantCode.UNKNOWN_PROVIDER_EFFECT,
+        InvariantCode.NOT_QUIESCED,
+        InvariantCode.PROVIDER_OUTCOME_MISMATCH,
+        InvariantCode.BANK_OUTCOME_MISMATCH,
+    }
+)
 
 
 def _sha(label: str) -> bytes:
@@ -289,6 +297,7 @@ def golden_snapshot() -> SystemSnapshot:
         settlement_items=(SettlementItemSnap("si_2", "cap_2", "jrn_s2", 50_000),),
         payouts=(PayoutSnap("po_1", "public_po_1", MERCHANT, 20_000, "PROCESSING", None),),
         payout_reservations=(PayoutReservationSnap("po_1", MERCHANT, 1, "RESERVED", 20_000),),
+        bank_effects=(),  # the payout is still being sent
         merchant_balances=(
             MerchantBalanceSnap(MERCHANT, ORG, ENV, 70_000, 50_000, 0, 20_000, 30_000),
         ),
@@ -498,6 +507,43 @@ def _stored_balance_drift(snapshot: SystemSnapshot) -> SystemSnapshot:
     )
 
 
+def _provider_outcome_mismatch(snapshot: SystemSnapshot) -> SystemSnapshot:
+    # The provider declined a capture this side booked as succeeded.
+    return replace(
+        snapshot,
+        provider_effects=_update(
+            snapshot.provider_effects, lambda e: e.stable_key == "capture:pi_2", status="DECLINED"
+        ),
+    )
+
+
+def _bank_outcome_mismatch(snapshot: SystemSnapshot) -> SystemSnapshot:
+    # The bank paid a payout this side recorded as failed.
+    return replace(
+        snapshot,
+        payouts=(
+            *snapshot.payouts,
+            PayoutSnap("po_2", "public_po_2", MERCHANT, 5_000, "FAILED", None),
+        ),
+        bank_effects=(BankEffectSnap("payout:2:attempt:1", "public_po_2", 5_000, "SUCCEEDED"),),
+    )
+
+
+def _reservation_drift(snapshot: SystemSnapshot) -> SystemSnapshot:
+    # A failed payout still holds its reservation.
+    return replace(
+        snapshot,
+        payouts=(
+            *snapshot.payouts,
+            PayoutSnap("po_2", "public_po_2", MERCHANT, 5_000, "FAILED", None),
+        ),
+        payout_reservations=(
+            *snapshot.payout_reservations,
+            PayoutReservationSnap("po_2", MERCHANT, 1, "RESERVED", 5_000),
+        ),
+    )
+
+
 MUTATIONS: dict[InvariantCode, Callable[[SystemSnapshot], SystemSnapshot]] = {
     InvariantCode.JOURNAL_UNBALANCED: _unbalanced_journals,
     InvariantCode.LEDGER_EQUATION: _ledger_equation,
@@ -515,6 +561,9 @@ MUTATIONS: dict[InvariantCode, Callable[[SystemSnapshot], SystemSnapshot]] = {
     InvariantCode.ACKED_OP_MISSING: _acked_op_missing,
     InvariantCode.NOT_QUIESCED: with_in_flight_operation,
     InvariantCode.STORED_BALANCE_DRIFT: _stored_balance_drift,
+    InvariantCode.PROVIDER_OUTCOME_MISMATCH: _provider_outcome_mismatch,
+    InvariantCode.BANK_OUTCOME_MISMATCH: _bank_outcome_mismatch,
+    InvariantCode.RESERVATION_DRIFT: _reservation_drift,
 }
 
 

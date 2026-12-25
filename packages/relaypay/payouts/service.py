@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -34,7 +35,11 @@ from relaypay.payouts.models import (
     PayoutReservationHistory,
 )
 from relaypay.proof.crashpoints import maybe_crash
-from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.provider_operations.service_types import (
+    ProviderObservation,
+    send_window_passed,
+    storable_code,
+)
 from relaypay.signatures import constant_time_equal
 
 logger = logging.getLogger(__name__)
@@ -96,6 +101,7 @@ class PreparedAttempt:
     request_bytes: bytes
     lookup_only: bool
     terminal: bool
+    sent_at: datetime | None = None  # set for a first send only
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +242,8 @@ def _history(
             to_status=to_status,
             reason_code=reason_code,
             actor_type=actor_type,
+            # Not the transaction's start: this one may have waited for the payout lock.
+            created_at=func.clock_timestamp(),
         )
     )
 
@@ -258,6 +266,12 @@ def _payout_body(
             "status": payout.status,
         }
     )
+
+
+def _store_response(payout: Payout, http_status: int, body: bytes) -> None:
+    payout.response_http_status = http_status
+    payout.response_bytes = body
+    payout.response_sha256 = hashlib.sha256(body).digest()
 
 
 def _payout_replay(
@@ -397,9 +411,7 @@ def _create_payout_transaction(
         actor_type="ADMIN",
     )
     body = _payout_body(payout, beneficiary, attempt)
-    payout.response_http_status = 202
-    payout.response_bytes = body
-    payout.response_sha256 = hashlib.sha256(body).digest()
+    _store_response(payout, 202, body)
     append_audit(
         session,
         principal=principal,
@@ -611,6 +623,7 @@ def _create_retry_transaction(
         )
         body = _payout_body(payout, beneficiary, attempt)
         attempt.response_bytes = body
+        _store_response(payout, 202, body)  # what repeating the original request now answers
         append_audit(
             session,
             principal=principal,
@@ -690,7 +703,7 @@ def prepare_attempt_send(
             )
         )
     return PreparedAttempt(
-        payout.id, attempt.id, attempt.stable_provider_key, request_bytes, False, False
+        payout.id, attempt.id, attempt.stable_provider_key, request_bytes, False, False, sent_at=now
     )
 
 
@@ -716,10 +729,12 @@ def _classify(
     signature_valid = provided is not None and constant_time_equal(provided, expected_signature)
     if not signature_valid:
         return BankClassification(False, False, True, False, "BANK_SIGNATURE_INVALID")
+    request = json.loads(expected_request)
     try:
         response = json.loads(observation.body)
-        request = json.loads(expected_request)
     except (UnicodeDecodeError, json.JSONDecodeError):
+        response = None
+    if not isinstance(response, dict):
         return BankClassification(False, False, True, True, "BANK_RESPONSE_INVALID")
     expected_fields = {
         "accountId": request["accountId"],
@@ -742,7 +757,8 @@ def _classify(
     if response.get("outcome") == "SUCCEEDED":
         return BankClassification(True, True, False, True, None)
     if response.get("outcome") == "DECLINED" and response.get("declineCode"):
-        return BankClassification(True, False, False, True, str(response["declineCode"]))
+        code = storable_code(str(response["declineCode"]))
+        return BankClassification(True, False, False, True, code)
     return BankClassification(False, False, True, True, "BANK_OUTCOME_PENDING")
 
 
@@ -818,6 +834,23 @@ def record_bank_observation(
         if payout is None or attempt is None:
             raise RuntimeError("payout graph is missing")
         if attempt.status in {"SUCCEEDED", "FAILED"}:
+            if classification.terminal and classification.succeeded != (
+                attempt.status == "SUCCEEDED"
+            ):
+                # The money moved, or did not, against our record. Nothing here may change a
+                # finished payout, so keep the bank's signed answer and tell the operator.
+                _append_evidence(
+                    session,
+                    payout,
+                    attempt,
+                    lookup_only=prepared.lookup_only,
+                    observation=observation,
+                    classification=classification,
+                )
+                logger.error(
+                    "bank answer contradicts finished payout attempt %s", attempt.public_id
+                )
+                operations_metrics().contradictions.labels("bank").inc()
             return
         if (
             classification.code == BANK_NOT_FOUND_CODE
@@ -972,10 +1005,7 @@ def record_bank_observation(
                 reason_code="VERIFIED_BANK_SUCCESS",
                 actor_type="FINALIZER",
             )
-        body = _payout_body(payout, beneficiary, attempt)
-        payout.response_http_status = 200
-        payout.response_bytes = body
-        payout.response_sha256 = hashlib.sha256(body).digest()
+        _store_response(payout, 200, _payout_body(payout, beneficiary, attempt))
 
 
 def dispatch_payout_attempt(
@@ -994,14 +1024,14 @@ def dispatch_payout_attempt(
     if prepared.terminal:
         return
     maybe_crash("payout.after_prepare_send")
-    try:
-        observation = (
-            transport.lookup(account_id=bank_account_id, stable_key=prepared.stable_key)
-            if prepared.lookup_only
-            else transport.mutate(prepared.request_bytes)
-        )
-    except Exception:
-        observation = None
+    observation = None
+    with suppress(Exception):
+        if prepared.lookup_only:
+            observation = transport.lookup(
+                account_id=bank_account_id, stable_key=prepared.stable_key
+            )
+        elif prepared.sent_at is not None and not send_window_passed(prepared.sent_at):
+            observation = transport.mutate(prepared.request_bytes)
     maybe_crash("payout.after_bank_response")
     classification = _classify(
         observation,

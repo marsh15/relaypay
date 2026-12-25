@@ -30,6 +30,9 @@ class InvariantCode(StrEnum):
     ACKED_OP_MISSING = "ACKED_OP_MISSING"  # 14
     NOT_QUIESCED = "NOT_QUIESCED"  # 15 (quiesced only)
     STORED_BALANCE_DRIFT = "STORED_BALANCE_DRIFT"  # 16
+    PROVIDER_OUTCOME_MISMATCH = "PROVIDER_OUTCOME_MISMATCH"  # 17 (quiesced only)
+    BANK_OUTCOME_MISMATCH = "BANK_OUTCOME_MISMATCH"  # 18 (quiesced only)
+    RESERVATION_DRIFT = "RESERVATION_DRIFT"  # 19
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,6 +246,16 @@ class ProviderEffectSnap:
 
 
 @dataclass(frozen=True, slots=True)
+class BankEffectSnap:
+    """A transfer recorded by the bank (BANK database)."""
+
+    stable_key: str
+    payout_reference: str  # public id of the payout the transfer was made for
+    amount: int
+    status: str  # PENDING | SUCCEEDED | DECLINED
+
+
+@dataclass(frozen=True, slots=True)
 class BalanceTransactionSnap:
     id: str
     journal_id: str
@@ -278,3 +291,5 @@ class SystemSnapshot:
     # None when the stored balances were not captured (hand-built snapshots); invariant 16 is
     # then skipped. ``capture_snapshot`` always reads them.
     ledger_account_balances: tuple[LedgerAccountBalanceSnap, ...] | None = None
+    # None when the bank was not read; invariant 18 is then skipped.
+    bank_effects: tuple[BankEffectSnap, ...] | None = None

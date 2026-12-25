@@ -1,4 +1,4 @@
-"""Interface types for the fee calculator (agent-owned; the calculator itself is hand-written)."""
+"""Interface types for the fee calculator."""
 
 from dataclasses import dataclass
 from typing import Literal

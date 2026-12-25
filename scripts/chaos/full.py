@@ -56,6 +56,7 @@ from sqlalchemy.exc import OperationalError
 from scripts.chaos.driver import (
     SeedResult,
     _key,
+    bank_factory,
     processing_operations,
     review_operations,
 )
@@ -618,10 +619,14 @@ class FullSeed:
             result.failures.append("did not quiesce: operations still PROCESSING after the drain")
         if self.unanswered:
             result.failures.append(f"{len(self.unanswered)} commands never got an answer")
-        with provider_factory("chaos-full-provider") as provider_sessions:
+        with (
+            provider_factory("chaos-full-provider") as provider_sessions,
+            bank_factory(pool_size=1, ensure_account=False) as bank_sessions,
+        ):
             snapshot = capture_snapshot(
                 self.factory,
                 provider_sessions,
+                bank_factory=bank_sessions,
                 organisation_ids=[self.world.organisation_id],
                 acked_ops=sorted(
                     self.acked.values(),
@@ -633,11 +638,7 @@ class FullSeed:
             for name in snapshot.__dataclass_fields__
             if isinstance(getattr(snapshot, name), tuple)
         }
-        try:
-            violations = check_invariants(snapshot, quiesced=result.quiesced)
-        except NotImplementedError:
-            result.invariants = "SKIPPED"
-            return
+        violations = check_invariants(snapshot, quiesced=result.quiesced)
         result.invariants = {
             "violations": len(violations),
             "codes": dict(sorted(Counter(v.code for v in violations).items())),
@@ -651,7 +652,7 @@ class FullSeed:
 
 
 def run_full(args: argparse.Namespace) -> int:
-    from scripts.chaos.run import NOT_EVALUATED, resolve_seeds
+    from scripts.chaos.run import resolve_seeds
 
     seeds = resolve_seeds(args)
     n_ops = int(args.ops)
@@ -724,7 +725,6 @@ def run_full(args: argparse.Namespace) -> int:
 
     elapsed = time.monotonic() - started
     failing = [r for r in results if r.failed]
-    skipped = [r.seed for r in results if r.invariants == "SKIPPED"]
     gate_failed = bool(failing or not chaos.verified)
     summary = {
         "mode": "full",
@@ -737,10 +737,10 @@ def run_full(args: argparse.Namespace) -> int:
         "process_fault_failures": chaos.failures,
         "process_faults_verified": chaos.verified,
         "elapsed_seconds": round(elapsed, 2),
-        "invariants": "SKIPPED"
-        if len(skipped) == len(results)
-        else {"violations": sum(len(r.violations) for r in results)},
-        "invariants_skipped_seeds": skipped,
+        "invariants": {
+            "violations": sum(len(r.violations) for r in results),
+            "seeds_evaluated": sum(r.invariants is not None for r in results),
+        },
         "failed_seeds": [r.seed for r in failing],
         "per_seed": [r.summary() for r in results],
     }
@@ -764,13 +764,6 @@ def run_full(args: argparse.Namespace) -> int:
             f"--seeds-list {result.seed} --ops {n_ops}"
         )
     print(f"elapsed={elapsed:.1f}s process_faults_fired={len(chaos.fired)}/{len(plan)}")
-    if skipped:
-        print(f"{NOT_EVALUATED}: {skipped}")
-        gate_failed |= args.require_invariants
     print(f"harness: {'FAIL' if gate_failed else 'PASS'} ({len(failing)} failing seeds)")
     print(f"summary: {path}")
-    if failing or not chaos.verified:
-        return 1
-    if skipped and args.require_invariants:
-        return 2
-    return 0
+    return 1 if gate_failed else 0

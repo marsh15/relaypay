@@ -12,6 +12,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any, Literal
 
 import pytest
@@ -41,7 +42,7 @@ from relaypay.payments.service import (
     read_payment,
 )
 from relaypay.provider_operations.models import IdempotencyRecord, ProviderOperation
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.support.db import relaypay_factory, require_postgres
@@ -249,17 +250,29 @@ class PaymentMachine(RuleBasedStateMachine):
 
     def _dispatch(self, op: Op) -> None:
         """Real ``dispatch_operation``: first send, or a lookup when it was already sent."""
-        was_terminal = op.status in TERMINAL
+        settled = op.status != "PROCESSING"  # finished, or held for an administrator
+        if op.sent and not settled:
+            self._postpone_scheduled_lookup(op)
         dispatch(self.factory, self.world, op.op_id, self.provider)
-        if was_terminal:
+        if settled:
             return
         if op.sent:
-            self._observe(op, lookup=True)
+            # Ahead of the schedule: it applies an outcome, but "still pending" does not count.
+            self._observe(op, lookup=False)
             return
         op.sent = True
         op.effect = EFFECT[op.scripted]
         if op.scripted not in LOST:
             self._observe(op, lookup=False)
+
+    def _postpone_scheduled_lookup(self, op: Op) -> None:
+        """Keep the next scheduled lookup ahead, however slowly this test runs."""
+        with self.factory() as session, session.begin():
+            session.execute(
+                update(ProviderOperation)
+                .where(ProviderOperation.public_id == op.op_id)
+                .values(next_lookup_at=func.now() + timedelta(minutes=5))
+            )
 
     def _stable_key(self, op_id: str) -> str:
         with self.factory() as session, session.begin():

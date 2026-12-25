@@ -1,5 +1,7 @@
 import hashlib
+import logging
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -9,6 +11,7 @@ from sqlalchemy import and_, func, select, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from relaypay.database import is_transient_database_error
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.payments.models import Authorization, Capture, Refund, Void
@@ -19,15 +22,18 @@ from relaypay.provider_operations.finalizer import (
     mark_operation_for_review,
     mark_requires_action,
     record_apply_failure,
+    report_contradiction,
 )
 from relaypay.provider_operations.models import ProviderAttempt, ProviderOperation
-from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.provider_operations.service_types import ProviderObservation, send_window_passed
 from relaypay.provider_operations.validation import (
     ClassifiedProviderResult,
     ExpectedProviderResult,
     classify_provider_observation,
     transport_error_result,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ProviderTransport(Protocol):
@@ -66,6 +72,7 @@ class PreparedOperation:
     request_bytes: bytes
     already_sent: bool
     terminal: bool  # nothing to dispatch: finished, or held in REQUIRES_REVIEW
+    sent_at: datetime | None = None  # set for a first send only
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +204,7 @@ def prepare_first_send(
             )
         )
     return PreparedOperation(
-        operation.id, operation.stable_provider_key, request_bytes, False, False
+        operation.id, operation.stable_provider_key, request_bytes, False, False, sent_at=now
     )
 
 
@@ -273,18 +280,37 @@ def _complete_mutation(
         now = datetime.now(UTC)
         _record_classification(attempt, observation=observation, classified=classified, now=now)
         if operation.status not in {"SUCCEEDED", "FAILED"}:
-            # A lookup or webhook may have finished the operation while this reply was on its
-            # way. The reply is still recorded as evidence, but there is nothing left to schedule.
             operation.next_lookup_at = (
                 now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
             )
             _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
+        elif classified.action in {"FINALIZE_SUCCESS", "FINALIZE_FAILURE"} and (
+            (classified.action == "FINALIZE_SUCCESS") != (operation.status == "SUCCEEDED")
+        ):
+            # A lookup or webhook finished the operation while this reply was on its way.
+            report_contradiction(operation)
         return RecordedOutcome(
             attempt.id,
             classified.action,
             "INVALID_EVIDENCE" if classified.action == "REVIEW" else None,
             classified.next_action,
         )
+
+
+def _learned_nothing_early(
+    operation: ProviderOperation, classified: ClassifiedProviderResult, now: datetime
+) -> bool:
+    """Whether a repeated client request looked up ahead of schedule and changed nothing.
+
+    A client may repeat its request to refresh a pending payment, so the lookup is made. Recording
+    each one would let a few quick repeats spend the whole review budget.
+    """
+    return (
+        operation.next_lookup_at is not None
+        and operation.next_lookup_at > now
+        and classified.action in {"LOOKUP", "PROCESSING", "NOT_FOUND"}
+        and (classified.next_action is None or operation.pending_deadline_at is not None)
+    )
 
 
 def record_lookup_observation(
@@ -305,6 +331,9 @@ def record_lookup_observation(
         if operation is None or operation.status in {"SUCCEEDED", "FAILED"}:
             return None
         if lease_token is not None and operation.lookup_lease_token != lease_token:
+            return None
+        now = datetime.now(UTC)
+        if lease_token is None and _learned_nothing_early(operation, classified, now):
             return None
         sequence = (
             int(
@@ -338,7 +367,6 @@ def record_lookup_observation(
             )
             or 0
         )
-        now = datetime.now(UTC)
         request_sha = hashlib.sha256(
             canonical_json_bytes(
                 {"accountId": "configured", "stableKey": operation.stable_provider_key}
@@ -418,7 +446,12 @@ def apply_recorded_outcome(
                 actor_type=actor_type,
                 correlation_id=correlation_id,
             )
-        except (RelayPayError, SQLAlchemyError):
+        except (RelayPayError, SQLAlchemyError) as error:
+            if is_transient_database_error(error):
+                # Not a fault of this operation, so it must not count toward its review. The
+                # answer is recorded, and the next lookup applies it.
+                logger.warning("outcome of operation %s not applied yet", operation_id)
+                return
             record_apply_failure(
                 factory,
                 operation_id=operation_id,
@@ -533,10 +566,10 @@ def dispatch_operation(
         )
     else:
         maybe_crash("provider.after_prepare_send")
-        try:
-            observation = transport.mutate(prepared.request_bytes)
-        except Exception:
-            observation = None
+        observation = None
+        if prepared.sent_at is not None and not send_window_passed(prepared.sent_at):
+            with suppress(Exception):
+                observation = transport.mutate(prepared.request_bytes)
         maybe_crash("provider.after_mutate_response")
         classified = (
             transport_error_result()

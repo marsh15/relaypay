@@ -533,8 +533,74 @@ def _stored_balance_drift(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Vio
     return found
 
 
+# 17
+def _provider_outcome_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    amounts = {
+        **{authorization.id: authorization.amount for authorization in snapshot.authorizations},
+        **{capture.id: capture.amount for capture in snapshot.captures},
+        **{refund.id: refund.amount for refund in snapshot.refunds},
+    }
+    effects = {effect.stable_key: effect for effect in snapshot.provider_effects}
+    agreeing = {"SUCCEEDED": {"SUCCEEDED"}, "FAILED": {"DECLINED", "absent"}}
+    found: list[Violation] = []
+    for operation in snapshot.provider_operations:
+        if operation.status not in TERMINAL_STATUSES:
+            continue
+        effect = effects.get(operation.stable_provider_key)
+        outcome = effect.status if effect is not None else "absent"
+        if outcome not in agreeing[operation.status]:
+            problem = f"operation is {operation.status} but the provider effect is {outcome}"
+        elif effect is not None and effect.kind != operation.kind:
+            problem = f"{operation.kind} operation has a {effect.kind} effect"
+        elif effect is not None and effect.amount != amounts.get(
+            operation.resource_id, effect.amount
+        ):
+            problem = f"provider amount {effect.amount} != {amounts[operation.resource_id]}"
+        else:
+            continue
+        found.append(_violation(InvariantCode.PROVIDER_OUTCOME_MISMATCH, operation.id, problem))
+    return found
+
+
+# 18
+def _bank_outcome_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    if snapshot.bank_effects is None:
+        return []
+    transfers: dict[str, list[int]] = defaultdict(list)
+    for effect in snapshot.bank_effects:
+        if effect.status != "DECLINED":
+            transfers[effect.payout_reference].append(effect.amount)
+    return [
+        _violation(
+            InvariantCode.BANK_OUTCOME_MISMATCH,
+            payout.id,
+            f"{payout.status} payout of {payout.amount} has bank transfers "
+            f"{transfers[payout.public_id]}",
+        )
+        for payout in snapshot.payouts
+        if payout.status in TERMINAL_STATUSES
+        and transfers[payout.public_id] != ([payout.amount] if payout.status == "SUCCEEDED" else [])
+    ]
+
+
+# 19
+def _reservation_drift(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    held: dict[str, int] = defaultdict(int)
+    for reservation in snapshot.payout_reservations:
+        held[reservation.payout_id] += reservation.amount_delta
+    return [
+        _violation(
+            InvariantCode.RESERVATION_DRIFT,
+            payout.id,
+            f"{payout.status} payout of {payout.amount} holds {held[payout.id]}",
+        )
+        for payout in snapshot.payouts
+        if held[payout.id] != (0 if payout.status in TERMINAL_STATUSES else payout.amount)
+    ]
+
+
 Check = Callable[[SystemSnapshot, _Ledger], list[Violation]]
-# In invariant order; the flag marks the checks evaluated only when quiesced (13 and 15).
+# In invariant order; the flag marks the checks evaluated only when quiesced (13, 15, 17, 18).
 CHECKS: tuple[tuple[Check, bool], ...] = (
     (_journal_unbalanced, False),
     (_ledger_equation, False),
@@ -552,6 +618,9 @@ CHECKS: tuple[tuple[Check, bool], ...] = (
     (_acked_op_missing, False),
     (_not_quiesced, True),
     (_stored_balance_drift, False),
+    (_provider_outcome_mismatch, True),
+    (_bank_outcome_mismatch, True),
+    (_reservation_drift, False),
 )
 
 
@@ -565,7 +634,7 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
     one code that names it and under no other code.
 
     ``quiesced`` is True only when the caller guarantees no request is in flight and every
-    recovery worker has drained; invariants 13 and 15 are evaluated only then. All other
+    recovery worker has drained; invariants 13, 15, 17 and 18 are evaluated only then. All other
     invariants hold at every instant, including mid-flight, and must not flag legitimately
     in-flight (PROCESSING) work.
 
@@ -657,6 +726,18 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
         platform account (``merchant_account_id`` None) has one, and every row names a ledger
         account in the snapshot (subject: account id). The stored row is a cache of the
         ledger (ADR-014); this is the proof that it equals the ledger.
+
+    17. PROVIDER_OUTCOME_MISMATCH. Only when ``quiesced``: a finished operation says what the
+        provider did. A SUCCEEDED operation has a SUCCEEDED effect of the same kind and amount; a
+        FAILED one has a DECLINED effect or none (subject: operation id). An operation in
+        REQUIRES_REVIEW claims nothing and is not compared.
+
+    18. BANK_OUTCOME_MISMATCH. Only when ``quiesced`` and ``bank_effects`` is not None: over all
+        attempts of a payout, the bank transferred its amount exactly once when it is SUCCEEDED
+        and never when it is FAILED (subject: payout id). A transfer still PENDING counts as made.
+
+    19. RESERVATION_DRIFT. A finished payout holds no reserved balance, and an unfinished one
+        holds exactly its amount (subject: payout id).
     """
     ledger = _Ledger.of(snapshot)
     found: list[Violation] = []

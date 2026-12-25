@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from relaypay.event_delivery.service import append_merchant_event
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.ledger.service import post_capture_journal, post_refund_journal
+from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
 from relaypay.payments.transitions import PaymentStatus, transition
 from relaypay.proof.crashpoints import maybe_crash
@@ -19,6 +21,8 @@ from relaypay.provider_operations.models import (
     ProviderAttempt,
     ProviderOperation,
 )
+
+logger = logging.getLogger(__name__)
 
 ActorType = Literal["REQUEST", "RECOVERY_WORKER", "ADMIN_LOOKUP", "FINALIZER", "WEBHOOK"]
 
@@ -306,6 +310,20 @@ def finalize_verified_attempt(
     return _terminal_result(operation, already=False)
 
 
+def report_contradiction(operation: ProviderOperation) -> None:
+    """Tell the operator that signed evidence disagrees with a finished operation.
+
+    A finished operation never changes, so the evidence is kept and a person settles it with the
+    provider. The operations list marks such an operation as contradicted.
+    """
+    logger.error(
+        "signed provider evidence contradicts %s operation %s",
+        operation.status,
+        operation.public_id,
+    )
+    operations_metrics().contradictions.labels("provider").inc()
+
+
 def mark_requires_action(
     factory: sessionmaker[Session],
     *,
@@ -347,6 +365,11 @@ def mark_operation_for_review(
         if operation.status in {"SUCCEEDED", "FAILED"}:
             return
         prior_status = operation.status
+        if evidence_attempt_id is None and (prior_status, operation.review_reason) == (
+            "REQUIRES_REVIEW",
+            reason,
+        ):
+            return  # a webhook event processed again after a crash: nothing new to record
         operation.status = "REQUIRES_REVIEW"
         operation.review_reason = reason
         operation.next_lookup_at = None

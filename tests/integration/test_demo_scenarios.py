@@ -17,7 +17,6 @@ from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersi
 from relaypay.identity.models import Organisation, OrganisationMembership, User
 from relaypay.identity.security import hash_password
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
 from relaypay.mock_provider.service import (
     EffectCommand,
@@ -195,24 +194,6 @@ def scenario_client(
                 role="ORGANISATION_ADMIN",
                 status="ACTIVE",
             )
-        )
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
         )
         endpoint = WebhookEndpoint(
             public_id=new_public_id("wh"),

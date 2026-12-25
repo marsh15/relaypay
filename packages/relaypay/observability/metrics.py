@@ -139,6 +139,12 @@ class OperationsMetrics:
             ("kind",),
             registry=self.registry,
         )
+        self.contradictions = Counter(
+            "relaypay_contradictions",
+            "Signed provider or bank answers that contradict a finished operation or payout.",
+            ("source",),
+            registry=self.registry,
+        )
         self.circuit_state = Gauge(
             "relaypay_connector_circuit_state",
             "Connector circuit state as a one-hot gauge.",

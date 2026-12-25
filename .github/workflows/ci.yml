@@ -124,7 +124,7 @@ jobs:
         run: |
           seeds=$(seq "$FIRST_SEED" "$((FIRST_SEED + 19))" | paste -sd, -)
           uv run python -m scripts.chaos.run --mode full --seeds-list "$seeds" \
-            --ops 10000 --require-invariants
+            --ops 10000
 
       - name: Save service logs
         if: failure()

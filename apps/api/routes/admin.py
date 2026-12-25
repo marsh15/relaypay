@@ -609,7 +609,7 @@ def build_admin_router(
             merchant_public_id=merchant_account_id,
             idempotency_key=idempotency_key,
             fingerprint=fingerprint,
-            key_pepper=settings.API_KEY_PEPPER.get_secret_value(),
+            key_pepper=settings.IDEMPOTENCY_KEY_PEPPER.get_secret_value(),
         )
         headers = {"Content-Type": "application/json"}
         if result.replayed:

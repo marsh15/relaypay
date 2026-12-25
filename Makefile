@@ -34,7 +34,7 @@ chaos:
 	uv run python -m scripts.chaos.run --mode ci --seeds 20 --ops 1000
 
 chaos-full:
-	uv run python -m scripts.chaos.run --mode full --seeds 200 --ops 10000 --require-invariants
+	uv run python -m scripts.chaos.run --mode full --seeds 200 --ops 10000
 
 evaluations:
 	uv run python -m scripts.run_evaluations

@@ -9,7 +9,6 @@ from relaypay.errors import RelayPayError
 from relaypay.fees.models import FeeScheduleVersion
 from relaypay.identity.models import Environment, Organisation
 from relaypay.ids import new_public_id, new_uuid
-from relaypay.ledger.models import LedgerAccount
 from relaypay.ledger.service import post_capture_journal, post_refund_journal
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import (
@@ -76,16 +75,6 @@ def _organisation(
             )
         )
         assert environment is not None
-        session.add(
-            LedgerAccount(
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                code="PROVIDER_CLEARING_ASSET",
-                name="Provider clearing",
-                account_type="ASSET",
-                currency="INR",
-            )
-        )
         account = ensure_default_merchant_account(
             session, organisation_id=organisation.id, environment_id=environment.id
         )

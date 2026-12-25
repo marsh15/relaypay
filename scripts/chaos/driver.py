@@ -207,7 +207,7 @@ class SeedResult:
     webhooks: dict[str, int] = field(default_factory=dict)
     findings: dict[str, int] = field(default_factory=dict)
     failures: list[str] = field(default_factory=list)
-    invariants: str | dict[str, Any] = "SKIPPED"
+    invariants: dict[str, Any] | None = None  # None: the seed failed before the check
     violations: list[dict[str, str]] = field(default_factory=list)
     snapshot_counts: dict[str, int] = field(default_factory=dict)
     schedule: list[dict[str, Any]] = field(default_factory=list)
@@ -1031,6 +1031,7 @@ def _finish(ctx: SeedContext, *, keep_snapshot: bool = False) -> None:
             ctx.acked.values(), key=lambda a: (a.kind, a.resource_id, a.idempotency_key_hint)
         ),
         extra_provider_effects=fake_provider_effects(provider),
+        bank_factory=ctx.bank,
     )
     if keep_snapshot:
         result.snapshot = snapshot
@@ -1039,11 +1040,7 @@ def _finish(ctx: SeedContext, *, keep_snapshot: bool = False) -> None:
         for name in snapshot.__dataclass_fields__
         if isinstance(getattr(snapshot, name), tuple)
     }
-    try:
-        violations = check_invariants(snapshot, quiesced=result.quiesced)
-    except NotImplementedError:
-        result.invariants = "SKIPPED"
-        return
+    violations = check_invariants(snapshot, quiesced=result.quiesced)
     result.invariants = {
         "violations": len(violations),
         "codes": dict(sorted(Counter(v.code for v in violations).items())),

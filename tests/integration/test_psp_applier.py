@@ -292,3 +292,83 @@ def test_one_failing_event_does_not_stall_the_batch(factory: sessionmaker[Sessio
     assert _event(factory, poison).attempt_count == 1
     assert _event(factory, healthy).status == "APPLIED"
     assert _operation(factory, second_id).status == "SUCCEEDED"
+
+
+def test_a_crash_before_the_operation_is_marked_for_review_loses_nothing(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The event used to be finished first, so the operation was never marked."""
+    world, operation, provider = _lost_authorization(factory, "psp-review-crash")
+    effect = _effect(provider, operation)
+    event = _deliver(factory, effect | {"amount": effect["amount"] + 1})
+
+    def crash(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated crash before the review")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(applier, "mark_operation_for_review", crash)
+        assert _run(factory, world, _apply) == 1
+    assert _event(factory, event).status == "PROCESSING"
+
+    for _ in range(2):  # once more, as after a crash between the review and finishing the event
+        with factory() as session, session.begin():
+            session.execute(
+                update(PspEvent)
+                .where(PspEvent.id == event.id)
+                .values(status="PROCESSING", lease_expires_at=datetime.now(UTC))
+            )
+        assert _run(factory, world, _apply) == 1
+
+    assert _event(factory, event).status == "REVIEW"
+    assert _operation(factory, operation.public_id).status == "REQUIRES_REVIEW"
+    with factory() as session, session.begin():
+        reviews = session.scalar(
+            select(func.count()).where(
+                OperationHistory.provider_operation_id == operation.id,
+                OperationHistory.to_status == "REQUIRES_REVIEW",
+            )
+        )
+    assert reviews == 1
+
+
+def test_an_event_about_an_unsent_request_does_not_stop_it_from_being_sent(
+    factory: sessionmaker[Session],
+) -> None:
+    """The operation went to review, where it could be neither sent nor looked up."""
+    world = build_world(factory, label="psp-unsent")
+    operation_id = authorize(factory, world, create_payment(factory, world))
+    operation = _operation(factory, operation_id)
+    effect = {
+        "accountId": ACCOUNT_ID,
+        "amount": 1,
+        "currency": "INR",
+        "declineCode": None,
+        "effectId": "effect-invented",
+        "operationKind": "AUTHORIZE",
+        "outcome": "SUCCEEDED",
+        "reference": "auth_invented",
+        "stableKey": operation.stable_provider_key,
+    }
+    event = _deliver(factory, effect)
+
+    assert _run(factory, world, _apply) == 1
+
+    row = _event(factory, event)
+    assert (row.status, row.outcome_code) == ("REVIEW", "OPERATION_NOT_SENT")
+    dispatch(factory, world, operation_id, FakeProvider())
+    assert _operation(factory, operation_id).status == "SUCCEEDED"
+
+
+def test_a_decline_code_too_long_to_store_still_finishes_the_operation(
+    factory: sessionmaker[Session],
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-long-code")
+    code = "ISSUER_DECLINED_" * 10
+    event = _deliver(
+        factory, _effect(provider, operation, outcome="DECLINED", declineCode=code + "\n")
+    )
+
+    assert _run(factory, world, _apply) == 1
+
+    assert _event(factory, event).status == "APPLIED"
+    assert _operation(factory, operation.public_id).status == "FAILED"

@@ -29,7 +29,6 @@ from relaypay.identity.models import (
 )
 from relaypay.identity.security import Principal, hash_password, issue_api_key
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import (
     MerchantBalances,
@@ -141,16 +140,6 @@ def build_world(factory: sessionmaker[Session], *, label: str = "world") -> Worl
         )
         if environment is None:
             raise RuntimeError("organisation was created without a TEST environment")
-        session.add(
-            LedgerAccount(
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                code="PROVIDER_CLEARING_ASSET",
-                name="Provider clearing",
-                account_type="ASSET",
-                currency="INR",
-            )
-        )
         merchant = ensure_default_merchant_account(
             session, organisation_id=organisation.id, environment_id=environment.id
         )

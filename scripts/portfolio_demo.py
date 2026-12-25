@@ -23,7 +23,6 @@ from relaypay.disputes.service import create_draft, open_case
 from relaypay.idempotency import Fingerprint, build_fingerprint
 from relaypay.identity.models import Environment, Organisation
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.merchant_balances.service import ensure_default_merchant_account
 from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import Customer
@@ -94,24 +93,6 @@ def _run(factory: sessionmaker[Session], settings: Settings) -> dict[str, object
             merchant_customer_reference=f"demo-customer-{uuid.uuid4().hex}",
         )
         session.add(customer)
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
-        )
         session.flush([customer])
         environment = session.scalar(
             select(Environment).where(

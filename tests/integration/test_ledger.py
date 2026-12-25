@@ -11,7 +11,12 @@ from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.models import Organisation
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
-from relaypay.ledger.service import post_capture_journal, post_refund_journal
+from relaypay.ledger.service import (
+    PROVIDER_CLEARING,
+    platform_account,
+    post_capture_journal,
+    post_refund_journal,
+)
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.provider_operations.models import ProviderOperation
 from sqlalchemy import select, text
@@ -107,24 +112,6 @@ def ledger_context(session_factory: sessionmaker[Session]) -> LedgerContext:
         session.flush([payment])
         session.add_all([authorization_operation, authorization])
         session.flush([authorization_operation, authorization])
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation_id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation_id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
-        )
     return LedgerContext(
         organisation_id,
         customer.environment_id,
@@ -300,14 +287,12 @@ def test_journal_requires_at_least_two_postings(
         session.begin(),
     ):
         operation, capture = _capture_operation(session, ledger_context)
-        account = session.scalar(
-            select(LedgerAccount).where(
-                LedgerAccount.organisation_id == ledger_context.organisation_id,
-                LedgerAccount.environment_id == ledger_context.environment_id,
-                LedgerAccount.code == "PROVIDER_CLEARING_ASSET",
-            )
+        account = platform_account(
+            session,
+            ledger_context.organisation_id,
+            ledger_context.environment_id,
+            PROVIDER_CLEARING,
         )
-        assert account is not None
         journal = Journal(
             public_id=new_public_id("jrn"),
             organisation_id=ledger_context.organisation_id,

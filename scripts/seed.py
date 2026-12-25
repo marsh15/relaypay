@@ -20,7 +20,6 @@ from relaypay.identity.models import (
 )
 from relaypay.identity.security import hash_password, issue_api_key
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.mock_bank.models import BankAccount
 from relaypay.mock_commerce.models import CommerceAccount
 from relaypay.mock_provider.models import ProviderAccount
@@ -150,26 +149,6 @@ def seed() -> list[tuple[DemoOrganisation, str]]:
                     status="ACTIVE",
                     activated_at=datetime.now(UTC),
                 )
-            )
-            session.add_all(
-                [
-                    LedgerAccount(
-                        organisation_id=organisation.id,
-                        environment_id=test_environment.id,
-                        code="PROVIDER_CLEARING_ASSET",
-                        name="Provider clearing",
-                        account_type="ASSET",
-                        currency="INR",
-                    ),
-                    LedgerAccount(
-                        organisation_id=organisation.id,
-                        environment_id=test_environment.id,
-                        code="MERCHANT_PAYABLE_LIABILITY",
-                        name="Merchant payable",
-                        account_type="LIABILITY",
-                        currency="INR",
-                    ),
-                ]
             )
             issued_keys.append((demo, issued.plaintext))
         for organisation in session.scalars(
