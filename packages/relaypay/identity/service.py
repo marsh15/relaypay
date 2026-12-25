@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -29,6 +30,17 @@ def require_organisation_admin(principal: Principal) -> None:
         )
 
 
+def require_operator(principal: Principal) -> None:
+    """For working the queues: lookups, mismatches, failed runs. None of it sends or books money."""
+    operators = {"ORGANISATION_ADMIN", "OPERATIONS_ANALYST"}
+    if principal.kind != "SESSION" or principal.membership_role not in operators:
+        raise RelayPayError(
+            code="FORBIDDEN",
+            message="Operations analyst or organisation administrator permission required",
+            http_status=403,
+        )
+
+
 def provision_organisation(session: Session, *, principal: Principal, name: str) -> Organisation:
     if principal.kind != "SESSION" or principal.platform_role != "PLATFORM_ADMIN":
         raise RelayPayError(
@@ -54,6 +66,15 @@ def provision_organisation(session: Session, *, principal: Principal, name: str)
         target_id=organisation.public_id,
     )
     return organisation
+
+
+def display_names(session: Session, user_ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    """The names of the people who prepared, decided or wrote something."""
+    wanted = {user_id for user_id in user_ids if user_id is not None}
+    if not wanted:
+        return {}
+    rows = session.execute(select(User.id, User.display_name).where(User.id.in_(wanted)))
+    return dict(rows.tuples().all())
 
 
 def append_audit(

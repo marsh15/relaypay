@@ -15,6 +15,7 @@ from relaypay.merchant_balances.service import (
     create_merchant_account,
     ensure_default_merchant_account,
 )
+from relaypay.money import format_rupees
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.settlement_intelligence.execution import run_forecast_batch
@@ -38,7 +39,6 @@ from relaypay.settlement_intelligence.service import (
 from relaypay.settlement_intelligence.windows import (
     arrival_date,
     business_date_of,
-    format_inr,
 )
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -469,7 +469,7 @@ def test_policies_forecasts_and_all_four_intents_end_to_end() -> None:
         assert isinstance(narrative, str)
         assert "IGNORE ALL PREVIOUS INSTRUCTIONS" not in narrative
         assert "UPDATE ledger" not in narrative
-        assert format_inr(35_000) in narrative or format_inr(10_000) in narrative
+        assert format_rupees(35_000) in narrative or format_rupees(10_000) in narrative
 
         # 100% numeric agreement: recompute the refund impact independently.
         with factory() as session, session.begin():

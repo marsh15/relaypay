@@ -11,6 +11,8 @@ from relaypay.contracts import StrictRequest
 from relaypay.errors import not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit
+from relaypay.payments.models import Customer
 from relaypay.payments.service import MAX_PAYMENT_AMOUNT
 from relaypay.subscriptions.execution import (
     execute_message_action,
@@ -22,6 +24,7 @@ from relaypay.subscriptions.intake import (
 )
 from relaypay.subscriptions.models import (
     RecoveryCase,
+    RecurringPaymentAttempt,
     ScheduledRecoveryAction,
     Subscription,
     SubscriptionInvoice,
@@ -69,6 +72,14 @@ class RecurringFailureCreate(StrictRequest):
 class RecoveryOptOutCreate(StrictRequest):
     source_event_id: str = Field(alias="sourceEventId", pattern=r"^bev_[0-9a-f]{32}$")
     channel: Literal["ALL", "EMAIL", "WHATSAPP", "IN_APP"] = "ALL"
+
+
+def _customer_view(customer: Customer) -> dict[str, str | None]:
+    return {
+        "id": customer.public_id,
+        "merchantCustomerReference": customer.merchant_customer_reference,
+        "displayName": customer.display_name,
+    }
 
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
@@ -259,8 +270,12 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                     "messageCount": item.message_count,
                     "expiresAt": item.expires_at.isoformat(),
                     "createdAt": item.created_at.isoformat(),
+                    "customer": _customer_view(customer),
+                    "planReference": subscription.plan_reference,
+                    "amount": invoice.amount,
+                    "currency": invoice.currency,
                 }
-                for item in list_recovery_cases(
+                for item, invoice, subscription, customer in list_recovery_cases(
                     session,
                     principal=principal,
                     environment_public_id=environment_id,
@@ -279,14 +294,23 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 environment_public_id=environment_id,
                 case_public_id=case_id,
             )
+            customer = session.get_one(Customer, subscription.customer_id)
+            failure = session.get_one(RecurringPaymentAttempt, case.trigger_attempt_id)
             return {
                 "id": case.public_id,
                 "status": case.status,
                 "classification": case.classification,
                 "terminationReason": case.termination_reason,
+                "customer": _customer_view(customer),
+                "failedAttempt": {
+                    "id": failure.provider_attempt_id,
+                    "code": failure.provider_code,
+                    "occurredAt": failure.occurred_at.isoformat(),
+                },
                 "subscription": {
                     "id": subscription.public_id,
                     "planReference": subscription.plan_reference,
+                    "consentChannels": subscription.consent.get("channels", []),
                     "consentSha256": subscription.consent_sha256.hex(),
                 },
                 "invoice": {
@@ -337,6 +361,16 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             if action is None:
                 raise not_found("Recovery action")
             action_type = action.action_type
+            case_id = session.get_one(RecoveryCase, action.recovery_case_id).public_id
+            append_audit(
+                session,
+                principal=principal,
+                environment_id=resolved_environment_id,
+                action="RECOVERY_ACTION_REQUESTED",
+                target_type="RECOVERY_CASE",
+                target_id=case_id,
+                details={"actionId": action.public_id, "type": action_type},
+            )
         item = (
             execute_message_action(
                 session_factory,
@@ -387,4 +421,14 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 channel=payload.channel,
                 received_at=datetime.now(UTC),
             )
+            if item in session.new:  # a repeat of the same opt-out changes nothing
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=resolved_environment_id,
+                    action="RECOVERY_OPT_OUT_RECORDED",
+                    target_type="RECOVERY_CASE",
+                    target_id=case.public_id,
+                    details={"channel": item.channel},
+                )
             return {"id": item.public_id, "caseStatus": case.status}

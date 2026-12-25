@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.merchant_balances.models import BalanceTransaction, SettlementItem, SettlementRun
+from relaypay.money import format_rupees as rupees
 from relaypay.payments.models import Capture, PaymentIntent, Refund
 from relaypay.settlement_intelligence.models import (
     SettlementForecast,
@@ -65,9 +66,12 @@ class DeterministicResult:
     trace: tuple[str, ...]
     required_citation_ids: tuple[str, ...]
     citations_truncated: bool = False
+    # The payments the answer is about, for an operator to open. Not part of the narrative's brief.
+    payments: tuple[dict[str, object], ...] = ()
 
     def payload(self) -> dict[str, object]:
         return {
+            **({"payments": list(self.payments)} if self.payments else {}),
             "intent": self.intent,
             "numbers": dict(self.numbers),
             "dates": dict(self.dates),
@@ -368,7 +372,7 @@ def why_lower_settlement(
         )
         steps.append(
             f"Latest pre-cutoff forecast {forecast.public_id} (sequence {forecast.sequence}) "
-            f"expected settlement {forecast.expected_settlement_amount} paise from "
+            f"expected settlement {rupees(forecast.expected_settlement_amount)} from "
             f"{forecast.capture_count} captures."
         )
     else:
@@ -421,9 +425,9 @@ def why_lower_settlement(
         ):
             break
     steps.append(
-        f"Completed settlement runs in the local day settled {settled_before_offset} paise, "
-        f"kept {receivable_offset} paise of it to repay merchant receivable from refunds, and "
-        f"credited {actual_settlement} paise."
+        f"Completed settlement runs in the local day settled {rupees(settled_before_offset)}, "
+        f"kept {rupees(receivable_offset)} of it to repay merchant receivable from refunds, and "
+        f"credited {rupees(actual_settlement)}."
     )
 
     if forecast is not None:
@@ -463,7 +467,7 @@ def why_lower_settlement(
                 break
         steps.append(
             f"Refunds succeeded after the forecast was recorded reduced the outcome by "
-            f"{late_refund_total} paise across {len(late_refunds)} refunds."
+            f"{rupees(late_refund_total)} across {len(late_refunds)} refunds."
         )
         amounts: defaultdict[str, list[int]] = defaultdict(list)
         # What the day's runs settled beyond the forecast. A capture that fits no line is left for
@@ -507,18 +511,19 @@ def why_lower_settlement(
         ):
             numbers[f"{key}Total"] = sum(amounts[key])
             numbers[f"{key}Count"] = len(amounts[key])
-            steps.append(f"{text} {sum(amounts[key])} paise across {len(amounts[key])} captures.")
+            steps.append(f"{text} {rupees(sum(amounts[key]))} across {len(amounts[key])} captures.")
         offset_change = receivable_offset - forecast.receivable_offset_total
         numbers["receivableOffsetDelta"] = offset_change
         steps.append(
-            f"The runs kept {receivable_offset} paise for merchant receivable where the forecast "
-            f"expected {forecast.receivable_offset_total}, a difference of {offset_change} paise."
+            f"The runs kept {rupees(receivable_offset)} for merchant receivable where the forecast "
+            f"expected {rupees(forecast.receivable_offset_total)}, a difference of "
+            f"{rupees(offset_change)}."
         )
         delta = actual_settlement - forecast.expected_settlement_amount
         numbers["settlementDelta"] = delta
         steps.append(
-            f"Settlement delta: actual {actual_settlement} minus forecast "
-            f"{forecast.expected_settlement_amount} equals {delta} paise."
+            f"Settlement delta: actual {rupees(actual_settlement)} minus forecast "
+            f"{rupees(forecast.expected_settlement_amount)} equals {rupees(delta)}."
         )
         unexplained = delta - (
             numbers["lateCaptureTotal"]
@@ -531,7 +536,7 @@ def why_lower_settlement(
         )
         numbers["unexplainedDelta"] = unexplained
         if unexplained:
-            steps.append(f"{unexplained} paise of the delta is not explained by these records.")
+            steps.append(f"{rupees(unexplained)} of the delta is not explained by these records.")
     else:
         numbers["settlementDelta"] = actual_settlement
 
@@ -575,18 +580,40 @@ def unsettled_payments(
         "Selected succeeded captures in scope with no settlement item.",
         "Subtracted what succeeded refunds took from pending and dropped captures with "
         "nothing left to settle.",
-        f"Summed {numbers['unsettledTotal']} paise across {len(captures)} unsettled captures.",
+        f"Summed {rupees(numbers['unsettledTotal'])} across {len(captures)} unsettled captures.",
     ]
     citations = _CitationList()
     citations.add(_policy_citation(policy, window))
     arrivals: set[str] = set()
-    for capture in captures:
+    intents = {
+        intent.id: intent
+        for intent in session.scalars(
+            select(PaymentIntent).where(
+                PaymentIntent.id.in_([capture.payment_intent_id for capture in captures])
+            )
+        )
+    }
+    payments: list[dict[str, object]] = []
+    for capture, remaining in owed:
+        if remaining <= 0:
+            continue
         if not citations.add(_capture_citation(capture)):
             break
+        arrival: str | None = None
         if capture.captured_at is not None:
-            arrivals.add(
-                arrival_date(window, business_date_of(window, capture.captured_at)).isoformat()
-            )
+            arrival = arrival_date(
+                window, business_date_of(window, capture.captured_at)
+            ).isoformat()
+            arrivals.add(arrival)
+        intent = intents[capture.payment_intent_id]
+        payments.append(
+            {
+                "paymentIntentId": intent.public_id,
+                "merchantReference": intent.merchant_reference,
+                "amount": remaining,
+                "expectedArrival": arrival,
+            }
+        )
     if captures:
         steps.append(
             f"Applied policy {policy.public_id} to each capture: expected arrival is the "
@@ -613,6 +640,7 @@ def unsettled_payments(
         ),
         required_citation_ids=tuple(citations.required),
         citations_truncated=citations.truncated,
+        payments=tuple(payments),
     )
 
 
@@ -670,9 +698,9 @@ def refund_cash_impact(
         f"Selected refunds that succeeded between local midnight {day_start.isoformat()} "
         f"and {window_end.isoformat()}.",
         "Joined each refund journal to its immutable balance transaction projection.",
-        f"Cash impact: {reduces_pending} paise reduced pending payable, {draws_available} "
-        f"paise drew from available payable, and {creates_receivable} paise created "
-        f"merchant receivable.",
+        f"Cash impact: {rupees(reduces_pending)} reduced pending payable, "
+        f"{rupees(draws_available)} drew from available payable, and "
+        f"{rupees(creates_receivable)} created merchant receivable.",
     ]
     return DeterministicResult(
         intent="REFUND_IMPACT",
@@ -725,11 +753,12 @@ def expected_arrival_tomorrow(
     numbers["expectedSettlement"] = expected
     steps = [
         f"Tomorrow is business date {business_date.isoformat()} with cutoff {cutoff.isoformat()}.",
-        f"Eligible unsettled captures total {capture_total} paise across {len(captures)} captures.",
-        f"Succeeded refunds took {refund_total} paise of those captures back from pending.",
-        f"Open receivable of {receivable} paise offsets the payout by {offset} paise.",
-        f"Expected settlement: {capture_total} - {refund_total} - {offset} = "
-        f"{expected} paise arriving {arrival.isoformat()}.",
+        f"Eligible unsettled captures total {rupees(capture_total)} "
+        f"across {len(captures)} captures.",
+        f"Succeeded refunds took {rupees(refund_total)} of those captures back from pending.",
+        f"Open receivable of {rupees(receivable)} offsets the payout by {rupees(offset)}.",
+        f"Expected settlement: {rupees(capture_total)} - {rupees(refund_total)} - "
+        f"{rupees(offset)} = {rupees(expected)} arriving {arrival.isoformat()}.",
     ]
     citations = _CitationList()
     citations.add(_policy_citation(policy, window))

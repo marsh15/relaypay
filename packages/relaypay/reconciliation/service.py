@@ -20,7 +20,7 @@ from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
-from relaypay.identity.service import append_audit, require_organisation_admin
+from relaypay.identity.service import append_audit, require_operator, require_organisation_admin
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.models import Journal
 from relaypay.payments.models import Authorization, Capture, Refund, Void
@@ -957,7 +957,7 @@ def retry_reconciliation_run(
     session: Session, *, principal: Principal, environment_public_id: str, run_public_id: str
 ) -> RunRow:
     """Queue a failed run again; a streamed run resumes at its last committed chunk."""
-    require_organisation_admin(principal)
+    require_operator(principal)
     run, statement, total_items = read_reconciliation_run(
         session,
         principal=principal,
@@ -1031,7 +1031,7 @@ def acknowledge_mismatch(
     mismatch_public_id: str,
     note: str,
 ) -> ReconciliationMismatch:
-    require_organisation_admin(principal)
+    require_operator(principal)
     normalized_note = _workflow_note(note)
     mismatch = _scoped_mismatch(
         session,
@@ -1079,7 +1079,7 @@ def resolve_mismatch(
     note: str,
     compensating_journal_public_id: str | None = None,
 ) -> ReconciliationMismatch:
-    require_organisation_admin(principal)
+    require_operator(principal)
     normalized_note = _workflow_note(note)
     mismatch = _scoped_mismatch(
         session,
@@ -1174,7 +1174,7 @@ def refresh_mismatch_evidence(
     environment_public_id: str,
     mismatch_public_id: str,
 ) -> MismatchEvidenceVersion:
-    require_organisation_admin(principal)
+    require_operator(principal)
     mismatch = _scoped_mismatch(
         session,
         principal=principal,

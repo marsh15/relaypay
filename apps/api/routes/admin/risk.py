@@ -10,6 +10,7 @@ from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.contracts import StrictRequest
 from relaypay.errors import not_found
 from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit
 from relaypay.risk_review.models import (
     RiskEscalation,
     RiskReview,
@@ -175,6 +176,14 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 author_user_id=principal.user_id,
                 note=payload.note,
             )
+            append_audit(
+                session,
+                principal=principal,
+                environment_id=resolved_environment_id,
+                action="RISK_REVIEW_ANNOTATED",
+                target_type="RISK_REVIEW",
+                target_id=review.public_id,
+            )
             return {"id": item.public_id, "note": item.note}
 
         return run_once(
@@ -227,5 +236,14 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 note=payload.note,
                 actor_user_id=principal.user_id,
                 now=datetime.now(UTC),
+            )
+            append_audit(
+                session,
+                principal=principal,
+                environment_id=resolved_environment_id,
+                action="RISK_ESCALATION_DISPOSITIONED",
+                target_type="RISK_REVIEW",
+                target_id=review.public_id,
+                details={"disposition": item.disposition},
             )
             return {"id": item.public_id, "status": item.status, "disposition": item.disposition}

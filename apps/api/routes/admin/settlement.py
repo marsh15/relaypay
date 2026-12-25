@@ -14,6 +14,7 @@ from relaypay.errors import not_found
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit
 from relaypay.merchant_balances.models import MerchantAccount
+from relaypay.money import format_rupees
 from relaypay.payments.models import Capture, Refund
 from relaypay.settlement_intelligence.models import (
     SettlementForecast,
@@ -28,7 +29,7 @@ from relaypay.settlement_intelligence.service import (
     policy_window,
     record_pre_cutoff_forecast,
 )
-from relaypay.settlement_intelligence.windows import PolicyWindow, format_inr
+from relaypay.settlement_intelligence.windows import PolicyWindow
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -203,7 +204,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 "businessDate": item.business_date.isoformat(),
                 "sequence": item.sequence,
                 "expectedSettlementAmount": item.expected_settlement_amount,
-                "expectedSettlementFormatted": format_inr(item.expected_settlement_amount),
+                "expectedSettlementFormatted": format_rupees(item.expected_settlement_amount),
                 "captureTotal": item.capture_total,
                 "refundTotal": item.refund_total,
                 "receivableOffsetTotal": item.receivable_offset_total,
@@ -251,7 +252,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                     "businessDate": item.business_date.isoformat(),
                     "sequence": item.sequence,
                     "expectedSettlementAmount": item.expected_settlement_amount,
-                    "expectedSettlementFormatted": format_inr(item.expected_settlement_amount),
+                    "expectedSettlementFormatted": format_rupees(item.expected_settlement_amount),
                     "expectedArrivalDate": item.expected_arrival_date.isoformat(),
                     "snapshotSha256": item.snapshot_sha256.hex(),
                     "createdAt": item.created_at.isoformat(),

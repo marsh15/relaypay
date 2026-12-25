@@ -15,6 +15,7 @@ from relaypay.identity.models import Environment, Organisation
 from relaypay.identity.security import Principal
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import run_settlement
+from relaypay.money import format_rupees
 from relaypay.settlement_intelligence import execution, service
 from relaypay.settlement_intelligence.models import SettlementForecast, SettlementQuestion
 from relaypay.settlement_intelligence.service import (
@@ -23,7 +24,7 @@ from relaypay.settlement_intelligence.service import (
     ensure_default_policy,
     record_pre_cutoff_forecast,
 )
-from relaypay.settlement_intelligence.windows import format_inr, resolve_zone
+from relaypay.settlement_intelligence.windows import resolve_zone
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -178,7 +179,7 @@ def test_the_day_is_compared_after_the_refund_offset_like_the_forecast(
     assert (numbers["actualSettlement"], numbers["settlementDelta"]) == (9_722, 0)
     assert numbers["actualReceivableOffsetTotal"] == 278
     assert numbers["unexplainedDelta"] == 0
-    assert f"kept back {format_inr(278)} the merchant owed for refunds" in narrative
+    assert f"kept back {format_rupees(278)} the merchant owed for refunds" in narrative
 
 
 def test_captures_after_the_cutoff_settled_the_same_day_are_explained(
@@ -216,7 +217,7 @@ def test_captures_settled_the_evening_before_are_explained(
     assert (numbers["actualSettlement"], numbers["settlementDelta"]) == (0, -10_000)
     assert (numbers["settledEarlierCount"], numbers["settledEarlierTotal"]) == (1, 10_000)
     assert numbers["unexplainedDelta"] == 0
-    assert f"earlier settlement run had already settled {format_inr(10_000)}" in narrative
+    assert f"earlier settlement run had already settled {format_rupees(10_000)}" in narrative
 
 
 def test_captures_settled_before_the_latest_forecast_are_not_called_late(
@@ -239,7 +240,7 @@ def test_captures_settled_before_the_latest_forecast_are_not_called_late(
         9_000,
     )
     assert numbers["unexplainedDelta"] == 0
-    assert f"had already settled {format_inr(9_000)} before that forecast" in narrative
+    assert f"had already settled {format_rupees(9_000)} before that forecast" in narrative
 
 
 def test_a_day_without_a_run_is_explained_by_what_is_still_unsettled(
@@ -262,7 +263,7 @@ def test_a_day_without_a_run_is_explained_by_what_is_still_unsettled(
     assert (numbers["settlementDelta"], numbers["lateRefundTotal"]) == (-25_000, 5_000)
     assert (numbers["notSettledCount"], numbers["notSettledTotal"]) == (1, 20_000)
     assert (numbers["lateCaptureTotal"], numbers["unexplainedDelta"]) == (0, 0)
-    assert f"{format_inr(20_000)} of the forecast has not been settled" in narrative
+    assert f"{format_rupees(20_000)} of the forecast has not been settled" in narrative
 
 
 def test_a_difference_no_record_explains_is_stated_in_words(
@@ -285,7 +286,7 @@ def test_a_difference_no_record_explains_is_stated_in_words(
 
     assert (numbers["settlementDelta"], numbers["lateRefundTotal"]) == (-4_000, 0)
     assert numbers["unexplainedDelta"] == -4_000
-    assert f"{format_inr(-4_000)} of the difference is not explained" in narrative
+    assert f"{format_rupees(-4_000)} of the difference is not explained" in narrative
 
 
 def test_forecast_question_and_arrival_agree_after_a_friday_cutoff(

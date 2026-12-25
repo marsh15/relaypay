@@ -228,7 +228,8 @@ def handling_time(session: Session, scope: tuple[uuid.UUID, uuid.UUID]) -> dict[
         kind = _workflow_kind(route)
         if kind not in MANUAL_TIME_BASELINES_MINUTES:
             continue
-        minutes = (completed_at - created_at).total_seconds() / 60.0
+        # The two times can come from two clocks, and a run is never shorter than nothing.
+        minutes = max(0.0, (completed_at - created_at).total_seconds() / 60.0)
         by_kind.setdefault(kind, []).append(minutes)
     kinds: dict[str, object] = {}
     automated_total = 0.0

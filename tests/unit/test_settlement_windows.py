@@ -8,7 +8,6 @@ from relaypay.settlement_intelligence.windows import (
     arrival_date,
     business_date_of,
     cutoff_at,
-    format_inr,
     local_day_bounds,
     next_business_date,
     validate_window,
@@ -128,9 +127,3 @@ def test_invalid_policy_windows_are_rejected(overrides: dict[str, object]) -> No
     with pytest.raises(RelayPayError) as error:
         validate_window(_window(**overrides))
     assert error.value.code == "SETTLEMENT_POLICY_INVALID"
-
-
-def test_format_inr_is_deterministic() -> None:
-    assert format_inr(123_456) == "INR 1234.56"
-    assert format_inr(0) == "INR 0.00"
-    assert format_inr(-500) == "INR -5.00"

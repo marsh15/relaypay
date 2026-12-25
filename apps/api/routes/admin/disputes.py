@@ -1,16 +1,21 @@
 """Dispute cases, drafts, packages and submission."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from relaypay.agent_runtime.models import ApprovalRequest
+from pydantic import AwareDatetime, Field
+from relaypay.agent_runtime.workflows import resolve_admin_scope
+from relaypay.contracts import StrictRequest
 from relaypay.disputes.evidence import draft_from_allowlisted_evidence
+from relaypay.disputes.intake import record_dispute
+from relaypay.disputes.response import payment_record, render_response
 from relaypay.disputes.service import (
     StructuredDisputeDraft,
     create_draft,
     freeze_draft,
     latest_draft_for_admin,
     list_cases,
+    package_trail,
     read_case,
     read_package_for_admin,
     submit_approved_package,
@@ -18,9 +23,29 @@ from relaypay.disputes.service import (
 from relaypay.errors import RelayPayError
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit
-from sqlalchemy import select
+from relaypay.payments.models import Customer, PaymentIntent
+from relaypay.payments.service import MAX_PAYMENT_AMOUNT
 
 from apps.api.routes.admin.common import AdminDeps
+
+
+class DisputeCreate(StrictRequest):
+    payment_intent_id: str = Field(alias="paymentIntentId", pattern=r"^pay_[0-9a-f]{32}$")
+    network_dispute_id: str = Field(alias="networkDisputeId", min_length=1, max_length=128)
+    reason_code: Literal[
+        "FRAUD",
+        "PRODUCT_NOT_RECEIVED",
+        "NOT_AS_DESCRIBED",
+        "DUPLICATE",
+        "CREDIT_NOT_PROCESSED",
+        "OTHER",
+    ] = Field(alias="reasonCode")
+    amount: int = Field(gt=0, le=MAX_PAYMENT_AMOUNT)
+    # Strict mode refuses JSON strings here, which would refuse every request.
+    due_at: AwareDatetime = Field(alias="dueAt", strict=False)
+    evidence: dict[str, Annotated[str, Field(min_length=1, max_length=500)]] = Field(
+        default_factory=dict, max_length=8
+    )
 
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
@@ -56,6 +81,46 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 )
             ]
 
+    @router.post(
+        "/admin/v1/environments/{environment_id}/disputes",
+        status_code=201,
+        responses={200: {"description": "This network dispute was already recorded"}},
+    )
+    def post_dispute(
+        environment_id: str, payload: DisputeCreate, principal: WriterDep, response: Response
+    ) -> dict[str, object]:
+        with session_factory() as session, session.begin():
+            organisation_id, resolved_environment_id = resolve_admin_scope(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                permission="workflows:write",
+            )
+            case, created = record_dispute(
+                session,
+                organisation_id=organisation_id,
+                environment_id=resolved_environment_id,
+                payment_public_id=payload.payment_intent_id,
+                network_dispute_id=payload.network_dispute_id,
+                reason_code=payload.reason_code,
+                amount=payload.amount,
+                due_at=payload.due_at,
+                evidence=payload.evidence,
+            )
+            if created:
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=resolved_environment_id,
+                    action="DISPUTE_RECORDED",
+                    target_type="DISPUTE",
+                    target_id=case.public_id,
+                    details={"paymentId": payload.payment_intent_id, "amount": case.amount},
+                )
+            else:
+                response.status_code = 200
+            return {"id": case.public_id, "status": case.status}
+
     @router.get("/admin/v1/environments/{environment_id}/disputes/{case_id}")
     def get_dispute(
         environment_id: str, case_id: str, principal: PrincipalDep
@@ -67,14 +132,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 environment_public_id=environment_id,
                 case_public_id=case_id,
             )
-            approvals = {
-                item.artifact_id: item
-                for item in session.scalars(
-                    select(ApprovalRequest).where(
-                        ApprovalRequest.workflow_run_id == case.workflow_run_id
-                    )
-                ).all()
-            }
+            payment = session.get_one(PaymentIntent, case.payment_intent_id)
+            customer = session.get_one(Customer, payment.customer_id)
             return {
                 "id": case.public_id,
                 "networkDisputeId": case.network_dispute_id,
@@ -83,6 +142,13 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 "currency": case.currency,
                 "status": case.status,
                 "dueAt": case.due_at.isoformat(),
+                "payment": {
+                    "id": payment.public_id,
+                    "merchantReference": payment.merchant_reference,
+                    "amount": payment.amount,
+                    "customer": customer.display_name or customer.merchant_customer_reference,
+                },
+                "evidence": case.source_snapshot,
                 "sourceSha256": case.source_sha256.hex(),
                 "drafts": [
                     {
@@ -105,21 +171,8 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                         "status": package.status,
                         "sha256": package.package_sha256.hex(),
                         "byteLength": package.byte_length,
-                        "approvalRequestId": (
-                            approvals[package.workflow_artifact_id].public_id
-                            if package.workflow_artifact_id in approvals
-                            else None
-                        ),
-                        "approvalStatus": (
-                            approvals[package.workflow_artifact_id].status
-                            if package.workflow_artifact_id in approvals
-                            else None
-                        ),
-                        "makerIsCurrentUser": (
-                            package.workflow_artifact_id in approvals
-                            and approvals[package.workflow_artifact_id].maker_user_id
-                            == principal.user_id
-                        ),
+                        "frozenAt": package.created_at.isoformat(),
+                        **package_trail(session, package, viewer_id=principal.user_id),
                     }
                     for package in packages
                 ],
@@ -221,11 +274,13 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 environment_public_id=environment_id,
                 case_public_id=case_id,
             )
+            reply, payment_evidence = render_response(case, draft, payment_record(session, case))
             package, approval = freeze_draft(
                 session,
                 case=case,
                 draft=draft,
-                attachments=(),
+                response_html=reply,
+                attachments=(payment_evidence,),
                 signing_secret=settings.DISPUTE_PACKAGE_SIGNING_SECRET.get_secret_value().encode(),
                 maker_user_id=principal.user_id,
             )
@@ -290,5 +345,6 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             session_factory,
             package_public_id=resolved_package_id,
             network=resolved_dispute_network,
+            principal=principal,
         )
         return {"id": attempt.public_id, "status": attempt.status}

@@ -2,18 +2,31 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import StringConstraints
 from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.analytics.service import portfolio_analytics, refresh_portfolio_metrics
+from relaypay.contracts import StrictRequest
 from relaypay.event_delivery.admin import read_delivery, replay_delivery
 from relaypay.identity.security import Principal
 from relaypay.identity.service import require_organisation_admin
 from relaypay.observability.metrics import operations_metrics
-from relaypay.operations.service import get_journal_detail, list_operations_resource
+from relaypay.operations.service import (
+    get_journal_detail,
+    invalid_filter,
+    list_operations_resource,
+    resolve_contradiction,
+)
 from relaypay.pagination import derive_cursor_secret
 
 from apps.api.routes.admin.common import AdminDeps
+
+LIST_PARAMETERS = {"limit", "after", "status", "merchantAccountId", "merchantReference"}
+
+
+class ContradictionResolution(StrictRequest):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 def add_routes(router: APIRouter, deps: AdminDeps) -> None:
@@ -25,6 +38,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
 
     @router.get("/admin/v1/environments/{environment_id}/operations/{resource}")
     def get_operations_resource(
+        request: Request,
         environment_id: str,
         resource: str,
         principal: PrincipalDep,
@@ -34,7 +48,13 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         merchant_account_id: Annotated[
             str | None, Query(alias="merchantAccountId", max_length=64)
         ] = None,
+        merchant_reference: Annotated[
+            str | None, Query(alias="merchantReference", min_length=1, max_length=128)
+        ] = None,
     ) -> JSONResponse:
+        # A filter that is ignored would answer with every record as if they all matched.
+        if unknown := set(request.query_params) - LIST_PARAMETERS:
+            raise invalid_filter(min(unknown), "Unknown parameter")
         with session_factory() as session, session.begin():
             page = list_operations_resource(
                 session,
@@ -46,8 +66,28 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 cursor_secret=derive_cursor_secret(settings.API_KEY_PEPPER.get_secret_value()),
                 status=status,
                 merchant_account_id=merchant_account_id,
+                merchant_reference=merchant_reference,
             )
         return JSONResponse(content={"data": page.data, "nextCursor": page.next_cursor})
+
+    @router.post(
+        "/admin/v1/environments/{environment_id}/contradictions/{contradiction_id}/resolve",
+        status_code=204,
+    )
+    def post_contradiction_resolution(
+        environment_id: str,
+        contradiction_id: str,
+        payload: ContradictionResolution,
+        principal: WriterDep,
+    ) -> None:
+        with session_factory() as session, session.begin():
+            resolve_contradiction(
+                session,
+                principal=principal,
+                environment_public_id=environment_id,
+                contradiction_id=contradiction_id,
+                note=payload.note,
+            )
 
     @router.get("/admin/v1/environments/{environment_id}/journals/{journal_id}")
     def get_journal(

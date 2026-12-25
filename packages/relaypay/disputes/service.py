@@ -1,5 +1,4 @@
 import hashlib
-import html
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from relaypay.agent_runtime.models import ApprovalRequest, WorkflowRun
+from relaypay.agent_runtime.models import ApprovalDecision, ApprovalRequest, WorkflowRun
 from relaypay.agent_runtime.workflows import resolve_admin_scope, store_artifact
 from relaypay.disputes.models import (
     DisputeCase,
@@ -22,6 +21,7 @@ from relaypay.disputes.package import PackageFile, freeze_package
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit, display_names
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.payments.models import PaymentIntent
 from relaypay.send_window import send_window_passed
@@ -206,6 +206,51 @@ def read_case(
         ).all()
     )
     return case, drafts, packages
+
+
+def package_trail(
+    session: Session, package: DisputePackageVersion, *, viewer_id: uuid.UUID | None
+) -> dict[str, object]:
+    """Who prepared, decided and sent a package, and what the network answered."""
+    approval = session.scalar(
+        select(ApprovalRequest).where(ApprovalRequest.artifact_id == package.workflow_artifact_id)
+    )
+    decision = session.scalar(
+        select(ApprovalDecision)
+        .join(ApprovalRequest, ApprovalRequest.id == ApprovalDecision.approval_request_id)
+        .where(ApprovalRequest.artifact_id == package.workflow_artifact_id)
+    )
+    submission = session.scalar(
+        select(DisputeSubmissionAttempt)
+        .where(DisputeSubmissionAttempt.package_version_id == package.id)
+        .order_by(DisputeSubmissionAttempt.attempt_number.desc())
+        .limit(1)
+    )
+    maker_id = approval.maker_user_id if approval else None
+    decided_by = decision.decision_maker_user_id if decision else None
+    names = display_names(session, (maker_id, decided_by))
+    return {
+        "approvalRequestId": approval.public_id if approval else None,
+        "approvalStatus": approval.status if approval else None,
+        "makerIsCurrentUser": maker_id is not None and maker_id == viewer_id,
+        "preparedBy": names.get(maker_id) if maker_id else None,
+        "decision": {
+            "result": decision.decision,
+            "by": names.get(decision.decision_maker_user_id),
+            "note": decision.note,
+            "at": decision.created_at.isoformat(),
+        }
+        if decision
+        else None,
+        "submission": {
+            "status": submission.status,
+            "responseCode": submission.response_code,
+            "sentAt": submission.sent_at.isoformat(),
+            "completedAt": submission.completed_at.isoformat() if submission.completed_at else None,
+        }
+        if submission
+        else None,
+    }
 
 
 def latest_draft_for_admin(
@@ -393,6 +438,7 @@ def freeze_draft(
     *,
     case: DisputeCase,
     draft: DisputeDraftVersion,
+    response_html: bytes,
     attachments: tuple[PackageFile, ...],
     signing_secret: bytes,
     maker_user_id: uuid.UUID,
@@ -403,19 +449,14 @@ def freeze_draft(
     run = session.get(WorkflowRun, case.workflow_run_id)
     if run is None:
         raise not_found("Workflow run")
-    rendered = (
-        "<!doctype html><html><body><h1>Dispute response</h1><p>"
-        + html.escape(draft.response_text)
-        + "</p></body></html>"
-    ).encode()
     frozen = freeze_package(
         dispute_id=case.public_id,
         draft_id=draft.public_id,
-        response_html=rendered,
+        response_html=response_html,
         attachments=attachments,
         signing_secret=signing_secret,
     )
-    # The bytes depend only on the draft and attachments, so freezing them again is a retry.
+    # The bytes depend only on what is passed in, so freezing the same reply again is a retry.
     existing = session.execute(
         select(DisputePackageVersion, ApprovalRequest)
         .join(
@@ -510,6 +551,7 @@ def submit_approved_package(
     *,
     package_public_id: str,
     network: DisputeNetwork,
+    principal: Principal | None = None,
     now: datetime | None = None,
 ) -> DisputeSubmissionAttempt:
     timestamp = now or datetime.now(UTC)
@@ -559,6 +601,16 @@ def submit_approved_package(
             )
             session.add(attempt)
             case.status = "SUBMITTING"
+            if principal is not None:
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=case.environment_id,
+                    action="DISPUTE_PACKAGE_SUBMITTED",
+                    target_type="DISPUTE_PACKAGE",
+                    target_id=package.public_id,
+                    details={"disputeId": case.public_id},
+                )
         stable_key, package_bytes, attempt_id, case_id = (
             attempt.stable_key,
             package.package_bytes,

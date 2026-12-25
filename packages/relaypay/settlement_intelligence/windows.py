@@ -155,8 +155,3 @@ def local_day_bounds(window: PolicyWindow, value: date) -> tuple[datetime, datet
     zone = resolve_zone(window)
     start = datetime.combine(value, time.min, tzinfo=zone)
     return start, start + timedelta(days=1)
-
-
-def format_inr(paise: int) -> str:
-    """Canonical deterministic narrative formatting for an INR paise amount."""
-    return f"INR {paise / 100:.2f}"

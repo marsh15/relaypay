@@ -559,7 +559,7 @@ def list_recovery_cases(
     principal: Principal,
     environment_public_id: str,
     limit: int = 50,
-) -> list[RecoveryCase]:
+) -> list[tuple[RecoveryCase, SubscriptionInvoice, Subscription, Customer]]:
     organisation_id, environment_id = resolve_admin_scope(
         session,
         principal=principal,
@@ -567,15 +567,20 @@ def list_recovery_cases(
         permission="financial:read",
     )
     return list(
-        session.scalars(
-            select(RecoveryCase)
+        session.execute(
+            select(RecoveryCase, SubscriptionInvoice, Subscription, Customer)
+            .join(SubscriptionInvoice, SubscriptionInvoice.id == RecoveryCase.invoice_id)
+            .join(Subscription, Subscription.id == RecoveryCase.subscription_id)
+            .join(Customer, Customer.id == Subscription.customer_id)
             .where(
                 RecoveryCase.organisation_id == organisation_id,
                 RecoveryCase.environment_id == environment_id,
             )
             .order_by(RecoveryCase.created_at.desc(), RecoveryCase.id.desc())
             .limit(limit)
-        ).all()
+        )
+        .tuples()
+        .all()
     )
 
 

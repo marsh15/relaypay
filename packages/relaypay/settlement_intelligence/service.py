@@ -676,7 +676,6 @@ def _complete_step(
     output: dict[str, object],
     tokens_used: int,
     cost_usd_micros: int,
-    now: datetime,
 ) -> None:
     if (
         run.tokens_used + tokens_used > run.token_budget
@@ -693,7 +692,7 @@ def _complete_step(
     run.cost_used_usd_micros += cost_usd_micros
     step.status = "SUCCEEDED"
     step.output = output
-    step.completed_at = now
+    step.completed_at = datetime.now(UTC)
     step.lease_token = None
     step.lease_expires_at = None
 
@@ -773,7 +772,6 @@ def _finalize(
                 tokens_used=classification_result.input_tokens
                 + classification_result.output_tokens,
                 cost_usd_micros=cost,
-                now=now,
             )
         if classification.intent == "CLARIFICATION" or result is None:
             question.status = "CLARIFICATION"
@@ -828,7 +826,6 @@ def _finalize(
                     output={"narrative": narrative.narrative},
                     tokens_used=narrative_result.input_tokens + narrative_result.output_tokens,
                     cost_usd_micros=narrative_cost,
-                    now=now,
                 )
             answer_payload = {
                 **result.payload(),
@@ -841,7 +838,7 @@ def _finalize(
         question.answered_at = now
         if run.status == "RUNNING":
             run.status = "SUCCEEDED"
-            run.completed_at = now
+            run.completed_at = datetime.now(UTC)  # ``now`` is when the question was asked
         append_business_event(
             session,
             organisation_id=organisation_id,
@@ -896,7 +893,7 @@ def fail_question(
         question.answered_at = now
         if run is not None:
             run.status = "FAILED"
-            run.completed_at = now
+            run.completed_at = datetime.now(UTC)  # ``now`` is when the question was asked
             for step in session.scalars(
                 select(WorkflowStep).where(WorkflowStep.workflow_run_id == run.id)
             ).all():

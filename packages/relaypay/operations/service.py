@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 
 from relaypay.contracts import PaymentStatus
 from relaypay.errors import RelayPayError, not_found
-from relaypay.identity.models import Environment
+from relaypay.identity.models import AuditRecord, Environment
 from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit, require_operator
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.pagination import CursorPosition, decode_cursor, encode_cursor
@@ -26,6 +27,17 @@ CONTRADICTIONS = (
     "BANK_EVIDENCE_CONTRADICTS_RESULT",
     "RECOVERY_ANSWER_CONTRADICTS_RESULT",
     "INVOICE_PAID_TWICE",
+)
+CONTRADICTION_RESOLVED = "CONTRADICTION_RESOLVED"
+# Each journal with the payment or payout that it books and the total of its debits.
+JOURNAL_ROWS = (
+    "SELECT j.*, p.public_id AS payment_public_id, p.merchant_reference, "
+    "o.public_id AS payout_public_id, (SELECT CAST(sum(x.amount) AS bigint) FROM postings x "
+    "WHERE x.journal_id = j.id AND x.side = 'DEBIT') AS total FROM journals j "
+    "LEFT JOIN captures c ON j.reference_type = 'CAPTURE' AND c.id = j.reference_id "
+    "LEFT JOIN refunds r ON j.reference_type = 'REFUND' AND r.id = j.reference_id "
+    "LEFT JOIN payment_intents p ON p.id = COALESCE(c.payment_intent_id, r.payment_intent_id) "
+    "LEFT JOIN payouts o ON j.reference_type = 'PAYOUT' AND o.id = j.reference_id"
 )
 
 
@@ -42,7 +54,29 @@ class ResourceQuery:
     predicate: str = ""
     statuses: frozenset[str] = frozenset()  # what ?status= accepts; empty: no such filter
     by_merchant_account: bool = False  # whether ?merchantAccountId= narrows the list
+    by_merchant_reference: bool = False  # whether ?merchantReference= narrows the list
 
+
+# What a delivery carried, about which record, why it last failed, and how its newest replay went.
+_DELIVERIES = (
+    "(SELECT d.*, e.event_type, p.public_id AS payment_public_id, o.public_id AS payout_public_id, "
+    "n.status AS replay_status, (SELECT a.safe_error_code FROM webhook_delivery_attempts a "
+    "WHERE a.webhook_delivery_id = d.id ORDER BY a.sequence DESC LIMIT 1) AS last_error_code "
+    "FROM webhook_deliveries d "
+    "JOIN event_recipients r ON r.id = d.event_recipient_id "
+    "JOIN merchant_events e ON e.id = r.merchant_event_id "
+    "LEFT JOIN payment_intents p ON p.id = e.payment_intent_id "
+    "LEFT JOIN payouts o ON o.id = e.payout_id "
+    "LEFT JOIN (SELECT DISTINCT ON (replay_of_delivery_id) replay_of_delivery_id, status "
+    "FROM webhook_deliveries WHERE replay_of_delivery_id IS NOT NULL "
+    "ORDER BY replay_of_delivery_id, created_at DESC) n ON n.replay_of_delivery_id = d.id"
+    ") AS delivery_rows"
+)
+_DELIVERY_FIELDS = (
+    'public_id AS "id", event_type AS "eventType", status, last_error_code AS "lastErrorCode", '
+    'payment_public_id AS "paymentIntentId", payout_public_id AS "payoutId", '
+    'attempt_count AS "attemptCount", replay_status AS "replayStatus"'
+)
 
 _RESOURCES: dict[str, ResourceQuery] = {
     "merchant-accounts": ResourceQuery(
@@ -100,14 +134,12 @@ _RESOURCES: dict[str, ResourceQuery] = {
         'attempt_count AS "attemptCount", encode(payload_sha256, \'hex\') AS "payloadSha256"',
     ),
     "outbound-webhooks": ResourceQuery(
-        "webhook_deliveries",
-        'public_id AS "id", status, attempt_count AS "attemptCount", '
-        'next_attempt_at AS "nextAttemptAt", delivered_at AS "deliveredAt"',
+        _DELIVERIES,
+        f'{_DELIVERY_FIELDS}, next_attempt_at AS "nextAttemptAt", delivered_at AS "deliveredAt"',
     ),
     "dead-letters": ResourceQuery(
-        "webhook_deliveries",
-        'public_id AS "id", status, attempt_count AS "attemptCount", '
-        "dead_lettered_at AS \"deadLetteredAt\", 'OUTBOUND_WEBHOOK' AS kind",
+        _DELIVERIES,
+        f"{_DELIVERY_FIELDS}, dead_lettered_at AS \"deadLetteredAt\", 'OUTBOUND_WEBHOOK' AS kind",
         "AND status = 'DEAD_LETTER'",
     ),
     "reconciliation": ResourceQuery(
@@ -129,17 +161,30 @@ _RESOURCES: dict[str, ResourceQuery] = {
     "audit-logs": ResourceQuery(
         "(SELECT r.id, r.public_id, r.created_at, r.actor_type, r.action, r.target_type, "
         "r.target_id, r.details, r.organisation_id, e.id AS environment_id, "
+        "COALESCE(u.display_name, k.name) AS actor_name, "
         "CASE WHEN r.environment_id IS NULL THEN 'ORGANISATION' ELSE 'ENVIRONMENT' END AS scope "
         "FROM audit_records r JOIN environments e ON e.organisation_id = r.organisation_id "
-        "AND (r.environment_id = e.id OR r.environment_id IS NULL)) AS audit_rows",
-        'public_id AS "id", scope, actor_type AS "actorType", action, '
+        "AND (r.environment_id = e.id OR r.environment_id IS NULL) "
+        "LEFT JOIN users u ON r.actor_type = 'USER' AND u.id = r.actor_id "
+        "LEFT JOIN api_keys k ON r.actor_type = 'API_KEY' AND k.id = r.actor_id) AS audit_rows",
+        'public_id AS "id", scope, actor_type AS "actorType", actor_name AS "actorName", action, '
         'target_type AS "targetType", target_id AS "targetId", details',
     ),
     # Each needs a person, who would not find it among every other audit entry.
     "contradictions": ResourceQuery(
-        "audit_records",
-        'public_id AS "id", action, target_type AS "targetType", target_id AS "targetId", details',
+        "(SELECT r.*, CASE WHEN h.id IS NULL THEN 'OPEN' ELSE 'RESOLVED' END AS status, "  # noqa: S608
+        "h.details ->> 'note' AS resolution_note, h.created_at AS resolved_at, "
+        "u.display_name AS resolved_by FROM audit_records r "
+        "LEFT JOIN LATERAL (SELECT x.* FROM audit_records x "
+        "WHERE x.organisation_id = r.organisation_id AND x.environment_id = r.environment_id "
+        f"AND x.action = '{CONTRADICTION_RESOLVED}' AND x.target_id = r.public_id "
+        "ORDER BY x.created_at LIMIT 1) h ON true "
+        "LEFT JOIN users u ON u.id = h.actor_id) AS contradiction_rows",
+        'public_id AS "id", action, status, target_type AS "targetType", target_id AS "targetId", '
+        'details, resolution_note AS "resolutionNote", resolved_by AS "resolvedBy", '
+        'resolved_at AS "resolvedAt"',
         f"AND action IN ({', '.join(repr(action) for action in CONTRADICTIONS)})",
+        statuses=frozenset({"OPEN", "RESOLVED"}),
     ),
     "usage": ResourceQuery(
         "request_logs",
@@ -151,16 +196,26 @@ _RESOURCES: dict[str, ResourceQuery] = {
         'request_id AS "id", method, route, status_code AS "statusCode", '
         'duration_ms AS "durationMs"',
     ),
+    # ``unverified`` is the request whose result is not known yet, which the status does not show:
+    # a payment whose capture is in review still says ``authorised``.
     "payments": ResourceQuery(
-        "payment_intents",
-        'public_id AS "id", merchant_reference AS "merchantReference", amount, currency, status',
+        "(SELECT p.*, (SELECT max(c.amount) FROM captures c "
+        "WHERE c.payment_intent_id = p.id AND c.status = 'SUCCEEDED') AS captured_amount, "
+        "(SELECT o.kind FROM provider_operations o WHERE o.payment_intent_id = p.id "
+        "AND o.status IN ('PROCESSING', 'REQUIRES_REVIEW') "
+        "ORDER BY o.created_at DESC LIMIT 1) AS unverified FROM payment_intents p) AS payment_rows",
+        'public_id AS "id", merchant_reference AS "merchantReference", amount, '
+        'captured_amount AS "capturedAmount", currency, status, unverified',
         statuses=PAYMENT_STATUSES,
         by_merchant_account=True,
+        by_merchant_reference=True,
     ),
     "journals": ResourceQuery(
-        "journals",
+        f"({JOURNAL_ROWS}) AS journal_rows",
         'public_id AS "id", journal_type AS "journalType", '
-        'reference_type AS "referenceType", currency, posted_at AS "postedAt"',
+        'reference_type AS "referenceType", total AS amount, currency, '
+        'payment_public_id AS "paymentIntentId", merchant_reference AS "merchantReference", '
+        'payout_public_id AS "payoutId", posted_at AS "postedAt"',
     ),
     # Captures pay the highest version that has started (``active_fee_schedule``). A version is
     # therefore replaced as soon as a higher one has started, or will start no later than it does.
@@ -213,7 +268,7 @@ def _environment_scope(
     return environment
 
 
-def _invalid_filter(name: str, message: str) -> RelayPayError:
+def invalid_filter(name: str, message: str) -> RelayPayError:
     # Same wire shape as the request-validation handler in apps/api/main.py.
     return RelayPayError(
         code="VALIDATION_ERROR",
@@ -234,6 +289,7 @@ def list_operations_resource(
     cursor_secret: str,
     status: str | None = None,
     merchant_account_id: str | None = None,
+    merchant_reference: str | None = None,
 ) -> OperationsPage:
     definition = _RESOURCES.get(resource)
     if definition is None:
@@ -244,12 +300,16 @@ def list_operations_resource(
         )
     if status is not None:
         if not definition.statuses:
-            raise _invalid_filter("status", f"{resource} cannot be filtered by status")
+            raise invalid_filter("status", f"{resource} cannot be filtered by status")
         if status not in definition.statuses:
-            raise _invalid_filter("status", f"Unknown status for {resource}")
+            raise invalid_filter("status", f"Unknown status for {resource}")
     if merchant_account_id is not None and not definition.by_merchant_account:
-        raise _invalid_filter(
+        raise invalid_filter(
             "merchantAccountId", f"{resource} cannot be filtered by merchant account"
+        )
+    if merchant_reference is not None and not definition.by_merchant_reference:
+        raise invalid_filter(
+            "merchantReference", f"{resource} cannot be filtered by merchant reference"
         )
     environment = _environment_scope(
         session, principal=principal, environment_public_id=environment_public_id
@@ -264,6 +324,8 @@ def list_operations_resource(
         filters["status"] = status
     if merchant_account_id is not None:
         filters["merchantAccountId"] = merchant_account_id
+    if merchant_reference is not None:
+        filters["merchantReference"] = merchant_reference
     position = (
         decode_cursor(after, filters=filters, secret=cursor_secret) if after is not None else None
     )
@@ -295,6 +357,9 @@ def list_operations_resource(
             raise not_found("Merchant account")
         filter_clause += " AND merchant_account_id = :merchant_account_id"
         parameters["merchant_account_id"] = account
+    if merchant_reference is not None:
+        filter_clause += " AND merchant_reference = :merchant_reference"
+        parameters["merchant_reference"] = merchant_reference
     statement = text(
         f'SELECT {definition.fields}, created_at AS "createdAt", id AS "cursorId" '  # noqa: S608
         f"FROM {definition.source} WHERE organisation_id = :organisation_id "
@@ -319,6 +384,53 @@ def list_operations_resource(
             secret=cursor_secret,
         )
     return OperationsPage(data=data, next_cursor=next_cursor)
+
+
+def resolve_contradiction(
+    session: Session,
+    *,
+    principal: Principal,
+    environment_public_id: str,
+    contradiction_id: str,
+    note: str,
+) -> None:
+    """Record what a person did about a finished result that later evidence contradicted.
+
+    Like the contradiction itself, the note is an audit entry: neither is ever changed.
+    """
+    require_operator(principal)
+    environment = _environment_scope(
+        session, principal=principal, environment_public_id=environment_public_id
+    )
+    entries = select(AuditRecord.id).where(
+        AuditRecord.organisation_id == principal.organisation_id,
+        AuditRecord.environment_id == environment.id,
+    )
+    if not session.scalar(
+        entries.where(
+            AuditRecord.public_id == contradiction_id, AuditRecord.action.in_(CONTRADICTIONS)
+        )
+    ):
+        raise not_found("Contradicted result")
+    if session.scalar(
+        entries.where(
+            AuditRecord.action == CONTRADICTION_RESOLVED, AuditRecord.target_id == contradiction_id
+        ).limit(1)
+    ):
+        raise RelayPayError(
+            code="CONTRADICTION_ALREADY_RESOLVED",
+            message="This contradicted result is already resolved",
+            http_status=409,
+        )
+    append_audit(
+        session,
+        principal=principal,
+        environment_id=environment.id,
+        action=CONTRADICTION_RESOLVED,
+        target_type="AUDIT_RECORD",
+        target_id=contradiction_id,
+        details={"note": note},
+    )
 
 
 def get_journal_detail(
@@ -359,10 +471,17 @@ def get_journal_detail(
     ).all()
     debit_total = sum(row.amount for row in rows if row.side == "DEBIT")
     credit_total = sum(row.amount for row in rows if row.side == "CREDIT")
+    booked = session.execute(
+        text(f"SELECT * FROM ({JOURNAL_ROWS}) AS journal_rows WHERE id = :id"),  # noqa: S608
+        {"id": journal.id},
+    ).one()
     return {
         "id": journal.public_id,
         "journalType": journal.journal_type,
         "referenceType": journal.reference_type,
+        "paymentIntentId": booked.payment_public_id,
+        "merchantReference": booked.merchant_reference,
+        "payoutId": booked.payout_public_id,
         "currency": journal.currency,
         "postedAt": _json_value(journal.posted_at),
         "debitTotal": debit_total,

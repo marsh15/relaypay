@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -129,7 +130,7 @@ def _verify_relaypay() -> None:
             ),
         )
         for change in (f"UPDATE {answers} SET response_bytes = ''", f"DELETE FROM {answers}"):  # noqa: S608
-            refused = _refused(lambda change=change: _run(engine, change), DBAPIError)
+            refused = _refused(partial(_run, engine, change), DBAPIError)
             assert getattr(refused.orig, "sqlstate", None) == "55000"
 
 

@@ -151,4 +151,4 @@ def test_deterministic_narrative_factory_describes_only_supplied_values() -> Non
     raw = narrative_factory(SettlementNarrative, prompt)
     narrative = SettlementNarrative.model_validate(raw)
     validate_narrative(narrative, result)
-    assert "INR 2500.00" in narrative.narrative
+    assert "₹2,500.00" in narrative.narrative

@@ -28,7 +28,7 @@ from relaypay.identity.security import (
     revoke_session,
     verify_csrf,
 )
-from relaypay.identity.service import append_audit, require_organisation_admin
+from relaypay.identity.service import append_audit, require_operator
 from relaypay.observability.metrics import http_method_label, http_route_label, operations_metrics
 from relaypay.observability.service import record_request, refresh_operational_gauges
 from relaypay.observability.telemetry import configure_logging, instrument_fastapi
@@ -125,6 +125,10 @@ def create_app(
             "Never submit real payment, bank-account, identity, or customer data."
         ),
         lifespan=lifespan,
+        # Both load scripts from a CDN, which this API's own security headers refuse. The contract
+        # is at /openapi.json.
+        docs_url=None,
+        redoc_url=None,
     )
     app.state.settings = resolved
     app.state.engine = engine
@@ -486,7 +490,7 @@ def create_app(
                 csrf_token=csrf_token,
                 csrf_secret=resolved.CSRF_SECRET.get_secret_value(),
             )
-        require_organisation_admin(principal)
+        require_operator(principal)
         claim = claim_specific_operation(
             session_factory,
             organisation_id=principal.organisation_id,
