@@ -23,3 +23,23 @@ export function readMerchantAccounts(
 export function accountName(accounts: MerchantAccount[] | null, id: string | null): string {
   return accounts?.find((account) => account.id === id)?.name ?? id ?? "—";
 }
+
+/** What an account holds, in paise. */
+export type Balances = {
+  pending: number;
+  available: number;
+  reserved: number;
+  receivable: number;
+  payoutEligible: number;
+};
+
+export function readBalances(
+  environmentId: string,
+  accountId: string,
+  loginPath: string,
+): Promise<Balances | null> {
+  return readList(
+    `/api/admin/v1/environments/${environmentId}/merchant-accounts/${encodeURIComponent(accountId)}/balances`,
+    loginPath,
+  );
+}

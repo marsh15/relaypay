@@ -17,6 +17,7 @@ const groups = [
   {
     label: "Money movement",
     links: [
+      ["/balances", "Balances"],
       ["/settlement", "Settlement"],
       ["/reconcile", "Reconcile"],
       ["/mismatches", "Mismatches"],

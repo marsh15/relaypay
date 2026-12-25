@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { sendCommand } from "@/lib/console-command";
 import { reviewReason } from "@/lib/review-reasons";
 
@@ -64,26 +65,16 @@ export function RetryLookupButton({
         </button>
       ) : null}
       <p ref={messageRef} role="status" tabIndex={-1}>{message}</p>
-      <dialog
-        ref={dialogRef}
-        aria-labelledby={`lookup-title-${operationId}`}
-        onCancel={(event) => {
-          if (busy) event.preventDefault();
-        }}
+      <ConfirmDialog
+        dialogRef={dialogRef}
+        title="Query provider status?"
+        confirmLabel="Confirm lookup"
+        busyLabel="Querying…"
+        busy={busy}
+        onConfirm={() => void retry()}
       >
-        <div className="dialog-content">
-          <h3 id={`lookup-title-${operationId}`}>Query provider status?</h3>
-          <p>This action performs a status-only lookup using the stable key. It never repeats the provider mutation.</p>
-          <div className="dialog-actions">
-            <button className="button button-secondary" type="button" disabled={busy} onClick={() => dialogRef.current?.close()}>
-              Cancel
-            </button>
-            <button className="button button-primary" type="button" disabled={busy} onClick={retry}>
-              {busy ? "Querying…" : "Confirm lookup"}
-            </button>
-          </div>
-        </div>
-      </dialog>
+        <p>This action performs a status-only lookup using the stable key. It never repeats the provider mutation.</p>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { sendCommand } from "@/lib/console-command";
 
 export function ReplayDeliveryButton({
@@ -17,12 +18,12 @@ export function ReplayDeliveryButton({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
   if (!["DELIVERED", "DEAD_LETTER"].includes(status)) return null;
 
   async function replay() {
     setBusy(true);
-    setMessage(null);
+    setMessage("");
     const result = await sendCommand(`/api/v1/webhook_deliveries/${deliveryId}/replay`, csrfToken);
     setMessage(
       result.ok
@@ -45,30 +46,20 @@ export function ReplayDeliveryButton({
       >
         Replay delivery
       </button>
-      {message ? <p role="status">{message}</p> : null}
-      <dialog
-        ref={dialogRef}
-        aria-labelledby={`replay-title-${deliveryId}`}
-        onCancel={(event) => {
-          if (busy) event.preventDefault();
-        }}
+      <p role="status">{message}</p>
+      <ConfirmDialog
+        dialogRef={dialogRef}
+        title="Replay this delivery?"
+        confirmLabel="Confirm replay"
+        busyLabel="Scheduling…"
+        busy={busy}
+        onConfirm={() => void replay()}
       >
-        <div className="dialog-content">
-          <h3 id={`replay-title-${deliveryId}`}>Replay this delivery?</h3>
-          <p>
-            RelayPay will create a linked execution using the exact stored event bytes and captured
-            endpoint version. The original attempt history remains unchanged.
-          </p>
-          <div className="dialog-actions">
-            <button className="button button-secondary" type="button" disabled={busy} onClick={() => dialogRef.current?.close()}>
-              Cancel
-            </button>
-            <button className="button button-primary" type="button" disabled={busy} onClick={replay}>
-              {busy ? "Scheduling…" : "Confirm replay"}
-            </button>
-          </div>
-        </div>
-      </dialog>
+        <p>
+          RelayPay will create a linked execution using the exact stored event bytes and captured
+          endpoint version. The original attempt history remains unchanged.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 const pages = new Set([
-  "/agents", "/disputes", "/lab", "/ledger", "/mismatches", "/operations", "/payments", "/reconcile",
+  "/agents", "/balances", "/disputes", "/lab", "/ledger", "/mismatches", "/operations", "/payments", "/reconcile",
   "/recovery", "/review", "/risk", "/settlement",
 ]);
-const detail = /^\/(agents|disputes|ledger|mismatches|payments|recovery|risk|settlement)\/[A-Za-z0-9_-]+$/;
+const detail = /^\/(agents|balances|disputes|ledger|mismatches|payments|recovery|risk|settlement)\/[A-Za-z0-9_-]+$/;
 const environmentId = /^env_[a-f0-9]{32}$/;
 
 /** A query parameter as Next.js delivers it: repeated keys arrive as an array. */
