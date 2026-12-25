@@ -46,8 +46,8 @@ principle, and it may name an operation that RelayPay has never seen.
   the five-lookup review budget; mutation and webhook attempts do not consume that budget.
 - Webhooks make resolution faster; they never make it correct. Operations still resolve by polling,
   so a dropped, duplicated or late webhook cannot change an outcome. The chaos harness sends each
-  event three times in random order with stale copies mixed in (`WEBHOOK_STORM`) and checks the
-  money invariants (fifteen when this was decided; sixteen since ADR-014) at the end of every seed.
+  event three times in random order with stale copies mixed in (`WEBHOOK_STORM`) and checks every
+  money invariant at the end of every seed.
 - Releases before the ordering rule existed stored undecided events as `DEFERRED`. Migration 0039
   turned those rows into `IGNORED` and kept their `ORDERING_DECISION_UNAVAILABLE` outcome code.
 - Only the simulator provider is accepted at the inbox. The Razorpay and Cashfree adapters are

@@ -18,3 +18,11 @@ without a classification and closes the case. Because the recovery network's "no
 held in memory, it settles an action only after the case closes, so a retry that never reached the
 network also holds back the case's later retries until then: the chosen side of the trade-off, a
 missed retry rather than a second charge.
+
+**Amended 2026-12-25.** After a stopped worker or a late answer, several retries or messages of one
+case can be overdue together. Sending one now holds the others to their policy gap, counted from
+that send, and an action that would then fall outside the recovery window is cancelled with
+`POLICY_EXPIRED`. A cancelled action keeps its reason. A retry declined with a code the policy does
+not retry cancels the case's other retries but not its messages. An attempt reported as
+`TRANSPORT_UNKNOWN` can be resolved once, by a verified failure or a verified success. A
+subscription becomes `RECOVERED` only when none of its other open cases still has an unpaid invoice.
