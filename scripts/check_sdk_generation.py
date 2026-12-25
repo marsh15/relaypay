@@ -31,6 +31,7 @@ def main() -> None:
                 str(ROOT / "openapi-python-client.yml"),
                 "--output-path",
                 str(generated),
+                "--fail-on-warning",  # it only warns when it leaves an endpoint out
             ],
             cwd=ROOT,
             check=True,

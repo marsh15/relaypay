@@ -48,7 +48,7 @@ api-contract:
 
 api-generate:
 	uv run python -m scripts.generate_openapi
-	uv run openapi-python-client generate --path contracts/openapi/v2.0.0.json --config openapi-python-client.yml --output-path packages/relaypay_sdk/_generated --overwrite
+	uv run openapi-python-client generate --path contracts/openapi/v2.0.0.json --config openapi-python-client.yml --output-path packages/relaypay_sdk/_generated --overwrite --fail-on-warning
 
 sdk-drift:
 	uv run python -m scripts.check_sdk_generation

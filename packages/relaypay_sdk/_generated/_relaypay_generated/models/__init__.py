@@ -27,10 +27,12 @@ from .customer_page import CustomerPage
 from .customer_view import CustomerView
 from .dispute_create import DisputeCreate
 from .dispute_create_reasoncode import DisputeCreateReasoncode
+from .dispute_evidence import DisputeEvidence
 from .empty_command import EmptyCommand
 from .error_detail import ErrorDetail
 from .error_detail_details_type_0 import ErrorDetailDetailsType0
 from .error_response import ErrorResponse
+from .evidence import Evidence
 from .fee_schedule_create import FeeScheduleCreate
 from .get_beneficiaries_api_admin_v1_environments_environment_id_beneficiaries_get_response_200_item import GetBeneficiariesApiAdminV1EnvironmentsEnvironmentIdBeneficiariesGetResponse200Item
 from .get_disputes_api_admin_v1_environments_environment_id_disputes_get_response_200_item import GetDisputesApiAdminV1EnvironmentsEnvironmentIdDisputesGetResponse200Item
@@ -74,6 +76,8 @@ from .payment_intent_view_v2_status import PaymentIntentViewV2Status
 from .payout_create import PayoutCreate
 from .recovery_opt_out_create import RecoveryOptOutCreate
 from .recovery_opt_out_create_channel import RecoveryOptOutCreateChannel
+from .recurring_failure_create import RecurringFailureCreate
+from .recurring_failure_create_outcome import RecurringFailureCreateOutcome
 from .refund_create import RefundCreate
 from .refund_page import RefundPage
 from .refund_view import RefundView
@@ -171,10 +175,12 @@ __all__ = (
     "CustomerView",
     "DisputeCreate",
     "DisputeCreateReasoncode",
+    "DisputeEvidence",
     "EmptyCommand",
     "ErrorDetail",
     "ErrorDetailDetailsType0",
     "ErrorResponse",
+    "Evidence",
     "FeeScheduleCreate",
     "GetBeneficiariesApiAdminV1EnvironmentsEnvironmentIdBeneficiariesGetResponse200Item",
     "GetDisputesApiAdminV1EnvironmentsEnvironmentIdDisputesGetResponse200Item",
@@ -218,6 +224,8 @@ __all__ = (
     "PayoutCreate",
     "RecoveryOptOutCreate",
     "RecoveryOptOutCreateChannel",
+    "RecurringFailureCreate",
+    "RecurringFailureCreateOutcome",
     "RefundCreate",
     "RefundPage",
     "RefundView",

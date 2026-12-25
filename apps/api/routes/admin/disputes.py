@@ -43,8 +43,9 @@ class DisputeCreate(StrictRequest):
     amount: int = Field(gt=0, le=MAX_PAYMENT_AMOUNT)
     # Strict mode refuses JSON strings here, which would refuse every request.
     due_at: AwareDatetime = Field(alias="dueAt", strict=False)
+    # The client generator names a model after this title, and a recurring failure already has one.
     evidence: dict[str, Annotated[str, Field(min_length=1, max_length=500)]] = Field(
-        default_factory=dict, max_length=8
+        default_factory=dict, max_length=8, title="Dispute Evidence"
     )
 
 

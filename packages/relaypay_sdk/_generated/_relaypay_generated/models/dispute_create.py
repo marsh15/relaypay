@@ -14,7 +14,7 @@ from typing import cast
 import datetime
 
 if TYPE_CHECKING:
-  from ..models.evidence import Evidence
+  from ..models.dispute_evidence import DisputeEvidence
 
 
 
@@ -33,7 +33,7 @@ class DisputeCreate:
             network_dispute_id (str):
             payment_intent_id (str):
             reason_code (DisputeCreateReasoncode):
-            evidence (Evidence | Unset):
+            evidence (DisputeEvidence | Unset):
      """
 
     amount: int
@@ -41,14 +41,14 @@ class DisputeCreate:
     network_dispute_id: str
     payment_intent_id: str
     reason_code: DisputeCreateReasoncode
-    evidence: Evidence | Unset = UNSET
+    evidence: DisputeEvidence | Unset = UNSET
 
 
 
 
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.evidence import Evidence # noqa: PLC0415
+        from ..models.dispute_evidence import DisputeEvidence # noqa: PLC0415
         amount = self.amount
 
         due_at = self.due_at.isoformat()
@@ -82,7 +82,7 @@ class DisputeCreate:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.evidence import Evidence # noqa: PLC0415
+        from ..models.dispute_evidence import DisputeEvidence # noqa: PLC0415
         d = dict(src_dict)
         amount = d.pop("amount")
 
@@ -101,11 +101,11 @@ class DisputeCreate:
 
 
         _evidence = d.pop("evidence", UNSET)
-        evidence: Evidence | Unset
+        evidence: DisputeEvidence | Unset
         if isinstance(_evidence,  Unset):
             evidence = UNSET
         else:
-            evidence = Evidence.from_dict(_evidence)
+            evidence = DisputeEvidence.from_dict(_evidence)
 
 
 
