@@ -1,6 +1,6 @@
 const pages = new Set([
   "/agents", "/disputes", "/lab", "/ledger", "/mismatches", "/operations", "/payments", "/reconcile",
-  "/recovery", "/risk", "/settlement",
+  "/recovery", "/review", "/risk", "/settlement",
 ]);
 const detail = /^\/(agents|disputes|ledger|mismatches|payments|recovery|risk|settlement)\/[A-Za-z0-9_-]+$/;
 const environmentId = /^env_[a-f0-9]{32}$/;

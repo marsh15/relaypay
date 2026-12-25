@@ -1,5 +1,6 @@
 import type { Evidence } from "@/lib/evidence-types";
 import { needsRole } from "@/lib/permissions";
+import { reviewReason } from "@/lib/review-reasons";
 import { RetryLookupButton } from "./retry-lookup-button";
 import { EvidenceSection, StateBadge } from "./shared";
 
@@ -24,6 +25,10 @@ export function ProviderSection({
             (attempt) => attempt.operationId === operation.id,
           );
           const history = evidence.operationHistory.filter((item) => item.operationId === operation.id);
+          const review =
+            operation.status === "REQUIRES_REVIEW"
+              ? reviewReason(history.findLast((item) => item.to === "REQUIRES_REVIEW")?.reason)
+              : null;
           return (
             <article className="operation-card" key={operation.id}>
               <header>
@@ -51,13 +56,18 @@ export function ProviderSection({
                   <dd>{operation.responseSha256 ?? "Outcome not yet known"}</dd>
                 </div>
               </dl>
+              {review ? (
+                <p>
+                  <strong>{review.label}.</strong> {review.meaning}
+                </p>
+              ) : null}
               {canAdminister ? (
                 <RetryLookupButton
                   operationId={operation.id}
                   status={operation.status}
                   csrfToken={csrfToken}
                 />
-              ) : operation.status === "REQUIRES_REVIEW" ? (
+              ) : review ? (
                 <p className="supporting-copy">Retrying the status lookup {needsRole.administer}</p>
               ) : null}
               {attempts.length ? (

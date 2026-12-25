@@ -903,6 +903,13 @@ td.severity {
   font-weight: 500;
 }
 
+/* pencilled: waiting for a person or for an answer */
+.callout-waiting {
+  margin-bottom: 2rem;
+  border: 1px dashed var(--pencil);
+  background: var(--leaf);
+}
+
 [role="status"]:not(:empty):not(.resource-empty):not(.state-badge):not(.invariant-banner):not(.operations-loading):not(.scenario-skeleton):not(.sr-only) {
   color: var(--ink-2);
   font-size: var(--step--1);
@@ -1684,6 +1691,81 @@ td .safe-json > summary {
 @media (max-width: 40rem) {
   .attempt-list li {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- review queue ---------- */
+
+.resource-panel > .review-list {
+  gap: 0;
+  max-width: none;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--leaf);
+}
+
+.review-list > li {
+  display: grid;
+  gap: 0.75rem 2rem;
+  padding: 1rem 1.125rem;
+}
+
+.review-list > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.review-list > li > div:first-child {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.review-list p {
+  max-width: 72ch;
+  text-wrap: pretty;
+}
+
+.review-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+}
+
+.review-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  min-width: 0;
+}
+
+.review-facts dt {
+  color: var(--pencil);
+}
+
+.review-facts dd {
+  margin: 0;
+  font-family: var(--font-figures);
+  overflow-wrap: anywhere;
+}
+
+.review-list .admin-action {
+  align-content: start;
+  margin-top: 0;
+}
+
+@media (min-width: 60rem) {
+  .review-list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .review-list .admin-action {
+    max-width: 18rem;
+    justify-items: end;
+    text-align: right;
   }
 }
 

@@ -25,6 +25,7 @@ const groups = [
   {
     label: "Casework",
     links: [
+      ["/review", "Review queue"],
       ["/recovery", "Recovery"],
       ["/disputes", "Disputes"],
       ["/risk", "Risk"],

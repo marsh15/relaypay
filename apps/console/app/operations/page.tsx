@@ -4,6 +4,7 @@ import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
 import { SafeJson } from "@/components/evidence/safe-json";
 import { Money, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { ReviewNotice } from "@/components/review-notice";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
@@ -96,6 +97,7 @@ export default async function OperationsWorkspace({
           </EnvironmentPicker>
         </header>
 
+        {environment ? <ReviewNotice environmentId={environment.id} loginPath={login} /> : null}
         <div className="operations-layout">
           <nav className="resource-nav" aria-label="Operational resources">
             {resources.map(([key, label]) => (
