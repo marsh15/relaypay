@@ -190,8 +190,8 @@ def narrative_factory(schema: type[BaseModel], prompt: str) -> dict[str, object]
             )
         else:
             sentences.append(
-                f"No forecast was recorded before the cutoff on {dates.get('questionDate', '')}, so "
-                f"there is nothing to compare with. The completed runs today credited "
+                f"No forecast was recorded before the cutoff on {dates.get('questionDate', '')}, "
+                f"so there is nothing to compare with. The completed runs today credited "
                 f"{format_rupees(numbers.get('actualSettlement', 0))}."
             )
         for key, sentence in _LOWER_SENTENCES:

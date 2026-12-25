@@ -32,7 +32,8 @@ in v2 and the operator API.
 
 ## For operators
 
-- **Find a record:** any ID or merchant reference opens the page that holds it.
+- **Find a record:** the ID of a payment, of anything recorded about it, or of a case opens the page that holds it, and
+  so does a merchant reference.
 - **Review queue:** operations without a verified result, payouts that wait for the bank, and contradicted results,
   which a person closes with a note about what was done.
 - **Disputes** can be recorded, with what the merchant knows, in the console or through the API. The package for the

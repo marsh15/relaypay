@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Primary: payment operators working a synthetic RelayPay tenant. They find a payment from whatever ID or
+Primary: payment operators working a synthetic RelayPay tenant. They find a payment from the ID or
 reference they were given, follow a capture through provider evidence, ledger journals and merchant
 webhooks, clear the review queue, settle merchant balances and set fees, work recovery cases,
 reconciliation mismatches, disputes and merchant risk reviews, and ask settlement questions.
@@ -74,8 +74,8 @@ exist and none may be invented.
 1. Facts before narrative: show the evidence, then the interpretation.
 2. Every number is traceable to the record that produced it.
 3. Ambiguity is a first-class state, never hidden behind success or failure.
-4. Operators move between linked records without losing context, and any ID or merchant reference they
-   are given leads to its page.
+4. Operators move between linked records without losing context, and the ID of a payment record or case,
+   or a merchant reference, leads to its page.
 
 ## Accessibility & Inclusion
 

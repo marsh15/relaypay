@@ -55,8 +55,7 @@ Light only: the console is used at a desk under office light, and the paper meta
 Menu disclosure below that. It contains:
 - grouped navigation (Proof, Records, Money movement, Casework, Automation) with
   `aria-current`;
-- **Find a record**, which opens the page that holds an ID (its own page, or its payment's) or a merchant
-  reference;
+- **Find a record**, which opens the page of an ID (its own, or its payment's) or of a merchant reference;
 - the sandbox note, the organisation, person and role that are signed in, and Sign out.
 
 ## Actions

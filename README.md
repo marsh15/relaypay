@@ -47,8 +47,8 @@ organisations, and starts the API, console, poller, receiver, and simulators.
 2. Select **Run lost-response scenario**, then **Inspect payment evidence**. The proof shows one
    provider effect, capture, balanced journal, merchant event, and acknowledged webhook. Both
    capture keys replay identical terminal response bytes.
-3. Copy any ID from that page, or a merchant reference, into **Find a record**. It opens the page that
-   holds it.
+3. Paste the ID of an operation, event, webhook delivery or journal from that page, or a merchant
+   reference, into **Find a record**. It opens the page that holds it.
 4. Open **Reconcile** to compare the [sample seller CSVs](examples/reconcile/) with the sample
    mapping. The preview accepts up to 5 MiB of files and 50,000 rows per CSV. It reports complete
    counts and shows up to 100 findings.
