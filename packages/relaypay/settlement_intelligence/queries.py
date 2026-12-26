@@ -752,7 +752,7 @@ def expected_arrival_tomorrow(
     numbers["receivableOffsetTotal"] = offset
     numbers["expectedSettlement"] = expected
     steps = [
-        f"Tomorrow is business date {business_date.isoformat()} with cutoff {cutoff.isoformat()}.",
+        f"The next business date is {business_date.isoformat()}, with cutoff {cutoff.isoformat()}.",
         f"Eligible unsettled captures total {rupees(capture_total)} "
         f"across {len(captures)} captures.",
         f"Succeeded refunds took {rupees(refund_total)} of those captures back from pending.",

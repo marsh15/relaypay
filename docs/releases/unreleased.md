@@ -46,7 +46,7 @@ in v2 and the operator API.
 - Settlement questions name their merchant account, and a timing mismatch shows both times.
 - An operations analyst can ask the provider again, work on mismatches, retry a reconciliation run and resolve a
   contradicted result. The first two used to need an administrator; the other two are new.
-- The audit log also records dispute, recovery, risk and approval commands, and names who acted.
+- The audit log also records subscription, dispute, recovery, risk and approval commands, and names who acted.
 - The Scenario Lab and `make demo` no longer report a failed proof when the running poller delivers their event first.
 - Development stacks seed an analyst, an approver and a viewer beside the Northstar administrator.
 - Administrator commands that take an `Idempotency-Key` now honour it.

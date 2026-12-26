@@ -61,9 +61,9 @@ class Operator:
         self.client = client
         self.base = f"/api/admin/v1/environments/{world.environment_public_id}"
 
-    def __call__(self, method: str, path: str, body: Any = None) -> Any:
+    def __call__(self, method: str, path: str, body: Any = None, key: str | None = None) -> Any:
         url = path if path.startswith("/api/") else self.base + path
-        headers = {"Idempotency-Key": uuid.uuid4().hex}  # the console sends one every time
+        headers = {"Idempotency-Key": key or uuid.uuid4().hex}  # the console sends one every time
         response: httpx.Response = self.client.request(method, url, json=body, headers=headers)
         assert response.is_success, f"{method} {path}: {response.status_code} {response.text}"
         return response.json() if response.content else None
@@ -133,6 +133,80 @@ def test_subscription_recovery_from_invoice_to_opt_out(admin: Operator, world: W
 def _audited(admin: Operator, target_id: str) -> list[str]:
     entries = admin("GET", "/operations/audit-logs?limit=100")["data"]
     return [item["action"] for item in entries if item["targetId"] == target_id]
+
+
+def test_what_leads_to_a_recovery_charge_names_who_started_it(
+    factory: sessionmaker[Session], world: World
+) -> None:
+    """A day after these three requests the worker charges the customer by itself."""
+
+    def twice(path: str, body: dict[str, Any]) -> Any:
+        key = uuid.uuid4().hex
+        first = analyst("POST", path, body, key)
+        assert analyst("POST", path, body, key) == first
+        return first
+
+    with admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as client:
+        analyst = Operator(client, world)
+        subscription = twice(
+            "/subscriptions",
+            {
+                "customerId": world.customer_public_id,
+                "externalId": uuid.uuid4().hex,
+                "planReference": "plan",
+                "amount": 10_000,
+                "consent": {"channels": ["EMAIL"], "displayName": "Synthetic"},
+            },
+        )["id"]
+        invoice = twice(
+            f"/subscriptions/{subscription}/invoices",
+            {"externalId": uuid.uuid4().hex, "dueAt": datetime.now(UTC).isoformat()},
+        )["id"]
+        report = twice(
+            f"/subscription-invoices/{invoice}/failures",
+            {
+                "subscriptionId": subscription,
+                "providerAttemptId": uuid.uuid4().hex,
+                "providerCode": "INSUFFICIENT_FUNDS",
+                "outcome": "VERIFIED_FAILED",
+                "evidence": {"source": "test"},
+            },
+        )
+        entries = analyst("GET", "/operations/audit-logs?limit=100")["data"]
+
+    recorded = [entry for entry in entries if entry["targetId"] in (subscription, invoice)]
+    assert {entry["actorName"] for entry in recorded} == {"OPERATIONS_ANALYST"}
+    assert [(entry["action"], entry["targetId"]) for entry in recorded] == [
+        ("RECURRING_PAYMENT_REPORTED", invoice),
+        ("SUBSCRIPTION_INVOICE_CREATED", invoice),
+        ("SUBSCRIPTION_CREATED", subscription),
+    ]
+    assert [entry["details"] for entry in recorded] == [
+        {
+            "attemptId": report["attemptId"],
+            "outcome": "VERIFIED_FAILED",
+            "recoveryCaseId": report["caseId"],
+        },
+        {"subscriptionId": subscription, "amount": 10_000},
+        {"customerId": world.customer_public_id, "amount": 10_000},
+    ]
+
+
+def test_a_question_that_starts_the_standard_policy_names_who_asked(
+    factory: sessionmaker[Session], world: World
+) -> None:
+    with admin_client(console_user(factory, world, role="VIEWER")) as client:
+        viewer = Operator(client, world)
+        for question in ("What is the weather like?", "And tomorrow?"):
+            viewer("POST", "/settlement-questions", {"question": question})
+        [policy] = viewer("GET", "/settlement-policies")
+        entries = viewer("GET", "/operations/audit-logs?limit=100")["data"]
+    [started] = [entry for entry in entries if entry["targetId"] == policy["id"]]
+    assert (started["action"], started["actorName"], started["details"]) == (
+        "SETTLEMENT_POLICY_ACTIVATED",
+        "VIEWER",
+        {"merchantAccountId": world.merchant_public_id, "version": 1},
+    )
 
 
 def test_a_step_that_the_finished_run_did_not_need_is_skipped(admin: Operator) -> None:

@@ -60,6 +60,7 @@ class RecurringPaymentFailedEnvelope(BaseModel):
 class RecoveryIntakeResult:
     attempt: RecurringPaymentAttempt
     case: RecoveryCase | None
+    replayed: bool = False
 
 
 def assert_pii_free_evidence(value: object, *, depth: int = 0) -> None:
@@ -180,7 +181,7 @@ def consume_recurring_payment_failed(
                 RecoveryCase.invoice_id == invoice.id,
             )
         )
-        return RecoveryIntakeResult(attempt, case)
+        return RecoveryIntakeResult(attempt, case, replayed=True)
     # Locked before the invoice changes, in the same order as the recovery executor.
     case = session.scalar(
         select(RecoveryCase)

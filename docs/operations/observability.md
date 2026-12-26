@@ -34,7 +34,7 @@ expressions each mean that a person has to look:
 | --- | --- |
 | `increase(relaypay_contradictions_total[1h]) > 0` | An answer from the provider, the bank or the recovery network contradicts a finished result ([runbook](runbook.md#contradicted-results)) |
 | `increase(relaypay_worker_failures_total[10m]) > 0` | A poller task ended with an error. The log line `postgres_poller_task_failed task=<name>` has the traceback, and the task runs again when it is next due. `publish_business_events` means that [the broker is down](runbook.md#redpanda-and-the-outbox); its log line is `postgres_poller_iteration_failed` |
-| `time() - relaypay_poller_last_round_timestamp_seconds{job="relaypay-worker"} > 180` | The poller has not finished a round of its tasks for three minutes, so nothing is looked up, paid out or delivered |
+| `up{job="relaypay-worker"} == 0 or time() - relaypay_poller_last_round_timestamp_seconds{job="relaypay-worker"} > 180` | The poller has stopped, or has not finished a round of its tasks for three minutes, so nothing is looked up, paid out or delivered. It also holds from the start of the poller until its first round ends |
 
 Compose checks the last one as the poller's health check (`apps/worker/health.py`), so
 `docker compose ps` shows a poller that hangs as `unhealthy`.

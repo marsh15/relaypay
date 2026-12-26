@@ -715,6 +715,43 @@ def _cancelled_without_a_void(snapshot: SystemSnapshot) -> SystemSnapshot:
     )
 
 
+def _still_authorised(
+    snapshot: SystemSnapshot, kind: str, resource: str, status: str
+) -> SystemSnapshot:
+    """``pi_3`` says "authorised", and a finished operation says that its money is not held."""
+    op, key = "op_x3", f"{kind.lower()}:pi_3"
+    return with_stored_balances(
+        _merge(
+            snapshot,
+            SystemSnapshot(
+                payment_intents=(_payment("pi_3", 10_000, "authorised"),),
+                provider_operations=(_operation(op, "pi_3", kind, resource, kind, key, status),),
+                operation_history=_history_for(status, op),
+                idempotency_records=(_idempotency(op),),
+            ),
+            _authorized("pi_3", "3", 10_000),
+        )
+    )
+
+
+def _authorised_after_its_void(snapshot: SystemSnapshot) -> SystemSnapshot:
+    effect = _effect("VOID", "void:pi_3", 10_000, "public_vod_3")
+    return _merge(
+        _still_authorised(snapshot, "VOID", "vod_3", "SUCCEEDED"),
+        SystemSnapshot(provider_effects=(effect,)),
+    )
+
+
+def _authorised_after_a_declined_capture(snapshot: SystemSnapshot) -> SystemSnapshot:
+    declined = CaptureSnap(
+        "cap_3", "public_cap_3", "pi_3", "auth_3", "op_x3", 10_000, "FAILED", None
+    )
+    return _merge(
+        _still_authorised(snapshot, "CAPTURE", "cap_3", "FAILED"),
+        SystemSnapshot(captures=(declined,)),
+    )
+
+
 def _refunded_only_in_part(snapshot: SystemSnapshot) -> SystemSnapshot:
     """``pi_1`` got 30_000 of 100_000 back."""
     payments = _update(snapshot.payment_intents, lambda p: p.id == "pi_1", status="refunded")
@@ -827,6 +864,8 @@ MORE_DEFECTS: tuple[tuple[InvariantCode, Callable[[SystemSnapshot], SystemSnapsh
     (InvariantCode.DUPLICATE_PROVIDER_EFFECT, _capture_settled_twice),
     (InvariantCode.DUPLICATE_PROVIDER_EFFECT, _charged_at_a_second_provider_account),
     (InvariantCode.STATUS_DRIFT, _cancelled_without_a_void),
+    (InvariantCode.STATUS_DRIFT, _authorised_after_its_void),
+    (InvariantCode.STATUS_DRIFT, _authorised_after_a_declined_capture),
     (InvariantCode.STATUS_DRIFT, _refunded_only_in_part),
     (InvariantCode.PROVIDER_OUTCOME_MISMATCH, _provider_charged_another_amount),
     (InvariantCode.PROVIDER_OUTCOME_MISMATCH, _provider_did_something_else),

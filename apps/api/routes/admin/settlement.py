@@ -12,7 +12,6 @@ from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.contracts import EmptyCommand, StrictRequest
 from relaypay.errors import not_found
 from relaypay.identity.security import Principal
-from relaypay.identity.service import append_audit
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.money import format_rupees
 from relaypay.payments.models import Capture, Refund
@@ -141,15 +140,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                     settlement_delay_days=payload.settlement_delay_days,
                     weekend_handling=payload.weekend_handling,
                 ),
-            )
-            append_audit(
-                session,
                 principal=principal,
-                environment_id=resolved_environment_id,
-                action="SETTLEMENT_POLICY_ACTIVATED",
-                target_type="SETTLEMENT_POLICY",
-                target_id=item.public_id,
-                details={"merchantAccountId": account.public_id, "version": item.version},
             )
             return {
                 "id": item.public_id,
@@ -190,6 +181,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 organisation_id=organisation_id,
                 environment_id=resolved_environment_id,
                 merchant_account_id=account.id,
+                principal=principal,
             )
             item = record_pre_cutoff_forecast(
                 session,
@@ -356,6 +348,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             question_text=payload.question,
             idempotency_key_digest=key_digest,
             provider=resolved_settlement_provider,
+            principal=principal,
         )
         return payload_value
 

@@ -169,6 +169,7 @@ export const resources = {
               amount={row.amount}
               beneficiary={row.beneficiaryName}
               status={row.status}
+              failureCode={row.failureCode}
             />
           ) : null}
         </>

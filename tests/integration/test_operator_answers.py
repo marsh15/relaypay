@@ -15,6 +15,7 @@ from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse, claim_delivery, deliver_claim
 from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
+from relaypay.identity.models import Environment
 from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id
 from relaypay.operations.service import resolve_contradiction
@@ -256,6 +257,45 @@ def test_a_person_records_what_was_done_about_a_contradicted_result(
     assert again.json()["error"]["code"] == "CONTRADICTION_ALREADY_RESOLVED"
     other = f"{_base(world)}/contradictions/aud_{'0' * 32}/resolve"
     assert analyst.post(other, json={"note": "Nothing"}).status_code == 404
+
+
+@pytest.mark.parametrize("outsider", ["another organisation", "another environment"])
+def test_what_belongs_to_another_place_is_not_found(
+    factory: sessionmaker[Session], world: World, analyst: TestClient, outsider: str
+) -> None:
+    payment = paid_payment(factory, world, FakeProvider())
+    with factory() as session, session.begin():
+        append_system_audit(
+            session,
+            organisation_id=world.organisation_id,
+            environment_id=world.environment_id,
+            action="INVOICE_PAID_TWICE",
+            target_type="SUBSCRIPTION_INVOICE",
+            target_id="inv_x",
+            details={},
+        )
+        elsewhere = session.scalars(
+            select(Environment.public_id).where(
+                Environment.organisation_id == world.organisation_id,
+                Environment.environment_type == "LIVE_LIKE",
+            )
+        ).one()
+    [entry] = _list(analyst, world, "contradictions")
+    member = world
+    if outsider == "another organisation":
+        member = build_world(factory, label="outsider")
+        elsewhere = member.environment_public_id
+
+    base = f"/api/admin/v1/environments/{elsewhere}"
+    with admin_client(console_user(factory, member, role="OPERATIONS_ANALYST")) as person:
+        answers = [
+            person.get(f"{base}/records/{payment.capture_operation_id}"),
+            person.post(f"{base}/contradictions/{entry['id']}/resolve", json={"note": "Not mine"}),
+            person.post(f"{base}/disputes", json=_dispute(payment.payment_id)),
+        ]
+
+    assert [answer.json()["error"]["code"] for answer in answers] == ["RESOURCE_NOT_FOUND"] * 3
+    assert _list(analyst, world, "contradictions", status="OPEN") == [entry]
 
 
 def test_two_people_cannot_both_resolve_one_contradicted_result(

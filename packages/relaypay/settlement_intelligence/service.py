@@ -35,6 +35,8 @@ from relaypay.agent_runtime.models import (
 from relaypay.agent_runtime.workflows import ensure_active_definition
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.settlement_intelligence.classification import (
@@ -128,10 +130,10 @@ def _lock_merchant_account(
     organisation_id: uuid.UUID,
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
-) -> None:
+) -> str:
     """Number one merchant's policies and forecasts one request at a time."""
-    account_id = session.scalar(
-        select(MerchantAccount.id)
+    public_id = session.scalar(
+        select(MerchantAccount.public_id)
         .where(
             MerchantAccount.organisation_id == organisation_id,
             MerchantAccount.environment_id == environment_id,
@@ -139,8 +141,9 @@ def _lock_merchant_account(
         )
         .with_for_update()
     )
-    if account_id is None:
+    if public_id is None:
         raise not_found("Merchant account")
+    return public_id
 
 
 def ensure_default_policy(
@@ -149,6 +152,7 @@ def ensure_default_policy(
     organisation_id: uuid.UUID,
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
+    principal: Principal | None = None,
 ) -> SettlementPolicy:
     def current() -> SettlementPolicy | None:
         return active_policy(
@@ -177,6 +181,7 @@ def ensure_default_policy(
         environment_id=environment_id,
         merchant_account_id=merchant_account_id,
         window=PolicyWindow.default(),
+        principal=principal,
     )
 
 
@@ -187,9 +192,11 @@ def create_policy(
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
     window: PolicyWindow,
+    principal: Principal | None = None,
 ) -> SettlementPolicy:
+    """Start a policy version. ``principal`` is who asked, for the audit log."""
     validate_window(window)
-    _lock_merchant_account(
+    account_public_id = _lock_merchant_account(
         session,
         organisation_id=organisation_id,
         environment_id=environment_id,
@@ -237,6 +244,16 @@ def create_policy(
     )
     session.add(item)
     session.flush([item])
+    if principal is not None:
+        append_audit(
+            session,
+            principal=principal,
+            environment_id=environment_id,
+            action="SETTLEMENT_POLICY_ACTIVATED",
+            target_type="SETTLEMENT_POLICY",
+            target_id=item.public_id,
+            details={"merchantAccountId": account_public_id, "version": item.version},
+        )
     return item
 
 
@@ -492,6 +509,7 @@ def prepare_question(
     question_text: str,
     idempotency_key_digest: bytes,
     now: datetime,
+    principal: Principal | None = None,
 ) -> PreparedQuestion:
     if not question_text.strip() or len(question_text) > MAX_QUESTION_LENGTH:
         raise RelayPayError(
@@ -506,6 +524,7 @@ def prepare_question(
                 organisation_id=organisation_id,
                 environment_id=environment_id,
                 merchant_account_id=merchant_account_id,
+                principal=principal,
             )
             digest = _question_digest(
                 organisation_id,
@@ -914,6 +933,7 @@ def answer_question(
     idempotency_key_digest: bytes,
     provider: StructuredModelProvider,
     now: datetime | None = None,
+    principal: Principal | None = None,
 ) -> tuple[dict[str, object], bool]:
     """Full question lifecycle: prepare, classify, query, narrate, validate, finalize."""
     moment = now or datetime.now(UTC)
@@ -927,6 +947,7 @@ def answer_question(
         question_text=question_text,
         idempotency_key_digest=idempotency_key_digest,
         now=moment,
+        principal=principal,
     )
     if prepared.replayed:
         with session_factory() as session, session.begin():

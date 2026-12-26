@@ -11,14 +11,17 @@ export function RetryPayout({
   amount,
   beneficiary,
   status,
+  failureCode,
 }: {
   path: string;
   csrfToken: string;
   amount: number;
   beneficiary: string;
   status: string;
+  failureCode: string | null;
 }) {
   const router = useRouter();
+  const neverArrived = failureCode === "BANK_EFFECT_NOT_FOUND";
 
   async function retry() {
     const result = await sendCommand(path, csrfToken, {}, { repeatable: true });
@@ -39,8 +42,9 @@ export function RetryPayout({
       send={retry}
     >
       <p>
-        The bank refused the last attempt, so nothing was paid. This reserves {formatRupees(amount)} again and sends
-        it to {beneficiary}. If the reason for the refusal still holds, it fails again.
+        {neverArrived ? "The last attempt never reached the bank" : "The bank refused the last attempt"}, so nothing
+        was paid. This reserves {formatRupees(amount)} again and sends it to {beneficiary}.
+        {neverArrived ? null : " If the reason for the refusal still holds, it fails again."}
       </p>
     </ConfirmedAction>
   );

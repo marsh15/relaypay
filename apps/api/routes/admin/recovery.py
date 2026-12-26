@@ -149,6 +149,16 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 amount=payload.amount,
                 consent=payload.consent.model_dump(mode="json", by_alias=True),
             )
+            if item in session.new:  # a repeat returns the stored subscription
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=resolved_environment_id,
+                    action="SUBSCRIPTION_CREATED",
+                    target_type="SUBSCRIPTION",
+                    target_id=item.public_id,
+                    details={"customerId": payload.customer_id, "amount": item.amount},
+                )
             return {"id": item.public_id, "status": item.status}
 
     @router.post(
@@ -183,6 +193,16 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 external_id=payload.external_id,
                 due_at=datetime.fromisoformat(payload.due_at.isoformat()),
             )
+            if item in session.new:  # a repeat returns the stored invoice
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=resolved_environment_id,
+                    action="SUBSCRIPTION_INVOICE_CREATED",
+                    target_type="SUBSCRIPTION_INVOICE",
+                    target_id=item.public_id,
+                    details={"subscriptionId": subscription.public_id, "amount": item.amount},
+                )
             return {"id": item.public_id, "status": item.status}
 
     @router.post(
@@ -243,6 +263,21 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 }
             )
             result = consume_recurring_payment_failed(session, envelope)
+            case_id = None if result.case is None else result.case.public_id
+            if not result.replayed:
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=resolved_environment_id,
+                    action="RECURRING_PAYMENT_REPORTED",
+                    target_type="SUBSCRIPTION_INVOICE",
+                    target_id=invoice.public_id,
+                    details={
+                        "attemptId": result.attempt.public_id,
+                        "outcome": result.attempt.outcome,
+                        "recoveryCaseId": case_id,
+                    },
+                )
             if result.case is not None:
                 status: str = result.case.status
             elif result.attempt.outcome == "TRANSPORT_UNKNOWN":
@@ -251,7 +286,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 status = "PAID"  # nothing to recover
             return {
                 "attemptId": result.attempt.public_id,
-                "caseId": None if result.case is None else result.case.public_id,
+                "caseId": case_id,
                 "status": status,
             }
 

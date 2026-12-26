@@ -14,7 +14,6 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from apps.worker.health import METRIC, seconds_since_last_round
 from tests.support.db import relaypay_database_url, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import (
@@ -167,8 +166,3 @@ def test_a_worker_does_not_wait_for_a_row_lock_for_ever(factory: sessionmaker[Se
             assert connection.scalar(text("SHOW idle_in_transaction_session_timeout")) == "1min"
     finally:
         worker.dispose()
-
-
-def test_the_health_check_reads_when_the_poller_last_finished_a_round() -> None:
-    metrics = f"# HELP {METRIC}...\n{METRIC}1.7666e+09\nrelaypay_other 1.0\n"
-    assert seconds_since_last_round(metrics, now=1_766_600_042.0) == 42

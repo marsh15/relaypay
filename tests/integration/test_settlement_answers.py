@@ -313,6 +313,9 @@ def test_forecast_question_and_arrival_agree_after_a_friday_cutoff(
     assert (payment["amount"], payment["expectedArrival"]) == (10_000, "2026-10-27")
     arrival, _ = _ask(factory, *tenant, QUESTION_ARRIVAL, "a", friday_evening)
     assert _narrative(arrival).startswith("The next business date, 2026-10-26, is expected")
+    calculated = arrival["answer"]
+    assert isinstance(calculated, dict)
+    assert calculated["calculationSteps"][0].startswith("The next business date is 2026-10-26")
     assert _dates(arrival)["businessDate"] == "2026-10-26"
     assert _dates(arrival)["expectedArrival"] == "2026-10-27"
 
