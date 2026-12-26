@@ -1,16 +1,17 @@
 import type { Evidence } from "@/lib/evidence-types";
 import { needsRole } from "@/lib/permissions";
+import { reviewReason } from "@/lib/review-reasons";
 import { RetryLookupButton } from "./retry-lookup-button";
-import { EvidenceSection, StateBadge } from "./shared";
+import { AttemptTime, EvidenceSection, StateBadge, Timestamp } from "./shared";
 
 export function ProviderSection({
   evidence,
   csrfToken,
-  canAdminister,
+  canOperate,
 }: {
   evidence: Evidence;
   csrfToken: string;
-  canAdminister: boolean;
+  canOperate: boolean;
 }) {
   return (
     <EvidenceSection
@@ -24,8 +25,12 @@ export function ProviderSection({
             (attempt) => attempt.operationId === operation.id,
           );
           const history = evidence.operationHistory.filter((item) => item.operationId === operation.id);
+          const review =
+            operation.status === "REQUIRES_REVIEW"
+              ? reviewReason(history.findLast((item) => item.to === "REQUIRES_REVIEW")?.reason)
+              : null;
           return (
-            <article className="operation-card" key={operation.id}>
+            <article className="operation-card" key={operation.id} id={operation.id}>
               <header>
                 <div>
                   <h3>{operation.id}</h3>
@@ -51,20 +56,26 @@ export function ProviderSection({
                   <dd>{operation.responseSha256 ?? "Outcome not yet known"}</dd>
                 </div>
               </dl>
-              {canAdminister ? (
+              {review ? (
+                <p>
+                  <strong>{review.label}.</strong> {review.meaning}
+                </p>
+              ) : null}
+              {canOperate ? (
                 <RetryLookupButton
                   operationId={operation.id}
                   status={operation.status}
                   csrfToken={csrfToken}
                 />
-              ) : operation.status === "REQUIRES_REVIEW" ? (
-                <p className="supporting-copy">Retrying the status lookup {needsRole.administer}</p>
+              ) : review ? (
+                <p className="supporting-copy">Retrying the status lookup {needsRole.operate}</p>
               ) : null}
               {attempts.length ? (
                 <ol className="attempt-list" aria-label={`${operation.kind} provider attempts`}>
                   {attempts.map((attempt) => (
                     <li key={`${attempt.operationId}-${attempt.sequence}`}>
                       <span>{attempt.kind}</span>
+                      <AttemptTime from={attempt.startedAt} to={attempt.completedAt} />
                       <strong
                         className={
                           /AMBIGUOUS|PENDING|UNKNOWN/.test(attempt.classification ?? attempt.state)
@@ -87,7 +98,7 @@ export function ProviderSection({
                       <li key={`${item.correlationId}-${index}`}>
                         <code>{item.correlationId}</code>
                         <span>
-                          {item.from ?? "NEW"} → {item.to} · {item.reason} · {item.actor}
+                          <Timestamp value={item.at} /> · {item.from ?? "NEW"} → {item.to} · {item.reason} · {item.actor}
                         </span>
                       </li>
                     ))}

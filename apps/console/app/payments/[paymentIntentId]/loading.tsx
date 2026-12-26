@@ -1,7 +1,7 @@
 export default function EvidenceLoading() {
   return (
     <main id="main-content" className="page evidence-loading" aria-busy="true">
-      <h1>Loading committed proof…</h1>
+      <h1>Loading payment…</h1>
       <div />
       <div />
       <div />

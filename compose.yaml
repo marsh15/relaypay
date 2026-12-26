@@ -2,6 +2,7 @@ name: relaypay
 
 x-app-environment: &app-environment
   APP_ENV: ${APP_ENV:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
   RELAYPAY_DATABASE_URL: ""
   PROVIDER_DATABASE_URL: ""
@@ -65,7 +66,7 @@ services:
       COMMERCE_APP_DB_PASSWORD: ${COMMERCE_APP_DB_PASSWORD:-commerce_app_dev}
       RECEIVER_APP_DB_PASSWORD: ${RECEIVER_APP_DB_PASSWORD:-receiver_app_dev}
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -320,6 +321,12 @@ services:
         condition: service_healthy
       redpanda:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "apps.worker.health"]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 30s
 
   console:
     <<: *service-defaults

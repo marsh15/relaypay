@@ -1,9 +1,9 @@
 export type Permissions = {
-  /** Drafts, packages, submissions, recovery actions, risk reviews and annotations. */
+  /** The queues: provider lookups, mismatches, failed runs, disputes, recovery and risk reviews. */
   operate: boolean;
   /** Approval decisions and risk dispositions. */
   decide: boolean;
-  /** Scenario runs, webhook replays and provider lookups. */
+  /** Money and access: settlement, fees, payouts, keys, webhook replays and scenario runs. */
   administer: boolean;
 };
 

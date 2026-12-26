@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -25,6 +26,17 @@ def require_organisation_admin(principal: Principal) -> None:
         raise RelayPayError(
             code="FORBIDDEN",
             message="Organisation administrator permission required",
+            http_status=403,
+        )
+
+
+def require_operator(principal: Principal) -> None:
+    """For working the queues: lookups, mismatches, failed runs. None of it sends or books money."""
+    operators = {"ORGANISATION_ADMIN", "OPERATIONS_ANALYST"}
+    if principal.kind != "SESSION" or principal.membership_role not in operators:
+        raise RelayPayError(
+            code="FORBIDDEN",
+            message="Operations analyst or organisation administrator permission required",
             http_status=403,
         )
 
@@ -56,6 +68,15 @@ def provision_organisation(session: Session, *, principal: Principal, name: str)
     return organisation
 
 
+def display_names(session: Session, user_ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    """The names of the people who prepared, decided or wrote something."""
+    wanted = {user_id for user_id in user_ids if user_id is not None}
+    if not wanted:
+        return {}
+    rows = session.execute(select(User.id, User.display_name).where(User.id.in_(wanted)))
+    return dict(rows.tuples().all())
+
+
 def append_audit(
     session: Session,
     *,
@@ -66,27 +87,59 @@ def append_audit(
     environment_id: uuid.UUID | None = None,
     details: dict[str, object] | None = None,
 ) -> None:
-    audit = AuditRecord(
-        public_id=new_public_id("aud"),
-        organisation_id=principal.organisation_id,
-        environment_id=environment_id,
-        actor_type="API_KEY" if principal.kind == "API_KEY" else "USER",
-        actor_id=principal.api_key_id if principal.kind == "API_KEY" else principal.user_id,
-        action=action,
-        target_type=target_type,
-        target_id=target_id,
-        details=details or {},
+    _record_audit(
+        session,
+        AuditRecord(
+            public_id=new_public_id("aud"),
+            organisation_id=principal.organisation_id,
+            environment_id=environment_id,
+            actor_type="API_KEY" if principal.kind == "API_KEY" else "USER",
+            actor_id=principal.api_key_id if principal.kind == "API_KEY" else principal.user_id,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details or {},
+        ),
     )
+
+
+def append_system_audit(
+    session: Session,
+    *,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    action: str,
+    target_type: str,
+    target_id: str,
+    details: dict[str, object],
+) -> None:
+    """Record something RelayPay noticed by itself and a person has to act on."""
+    _record_audit(
+        session,
+        AuditRecord(
+            public_id=new_public_id("aud"),
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            actor_type="SYSTEM",
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details,
+        ),
+    )
+
+
+def _record_audit(session: Session, audit: AuditRecord) -> None:
     session.add(audit)
     emit_structured_audit(
         audit_id=audit.public_id,
-        action=action,
+        action=audit.action,
         actor_type=audit.actor_type,
         actor_id=audit.actor_id,
         organisation_id=audit.organisation_id,
-        environment_id=environment_id,
-        target_type=target_type,
-        target_id=target_id,
+        environment_id=audit.environment_id,
+        target_type=audit.target_type,
+        target_id=audit.target_id,
     )
 
 

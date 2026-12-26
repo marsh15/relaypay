@@ -47,7 +47,8 @@ export default async function PaymentEvidencePage({
   const environmentId = evidence.paymentIntent.environmentId;
   if (query.environment !== environmentId) redirect(withEnvironment(path, environmentId));
   const environment = environments.find((item) => item.id === environmentId);
-  const canAdminister = permissionsFor(session.organisationRole).administer;
+  const { administer, operate } = permissionsFor(session.organisationRole);
+  const { customer, refundAvailability } = evidence.paymentIntent;
   return (
     <ConsoleShell session={session}>
       <main id="main-content" className="page page-evidence">
@@ -56,7 +57,7 @@ export default async function PaymentEvidencePage({
             <Link className="back-link" href={withEnvironment("/payments", environmentId)}>
               ← Payments
             </Link>
-            <h1>Trace the committed proof</h1>
+            <h1>Payment evidence</h1>
           </div>
           <dl>
             <div>
@@ -70,6 +71,10 @@ export default async function PaymentEvidencePage({
             <div>
               <dt>Merchant reference</dt>
               <dd>{evidence.paymentIntent.merchantReference}</dd>
+            </div>
+            <div>
+              <dt>Customer</dt>
+              <dd>{customer.displayName ?? customer.merchantCustomerReference}</dd>
             </div>
           </dl>
         </header>
@@ -86,17 +91,21 @@ export default async function PaymentEvidencePage({
           <div className="evidence-column">
             <LifecycleSection evidence={evidence} />
             <IdempotencySection evidence={evidence} />
-            <ProviderSection
-              evidence={evidence}
-              csrfToken={session.csrfToken}
-              canAdminister={canAdminister}
-            />
+            <ProviderSection evidence={evidence} csrfToken={session.csrfToken} canOperate={operate} />
             <LedgerSection evidence={evidence} />
             <DeliverySection
               evidence={evidence}
               csrfToken={session.csrfToken}
-              canAdminister={canAdminister}
+              canAdminister={administer}
             />
+            {operate && refundAvailability.captured > 0 ? (
+              <p>
+                Did the customer dispute this payment?{" "}
+                <Link href={`/disputes?${new URLSearchParams({ environment: environmentId, payment: evidence.paymentIntent.id })}`}>
+                  Record a dispute
+                </Link>
+              </p>
+            ) : null}
             <SafeJson value={evidence} />
           </div>
         </div>

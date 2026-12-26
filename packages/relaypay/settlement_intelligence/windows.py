@@ -106,11 +106,15 @@ def cutoff_at(window: PolicyWindow, business_date: date) -> datetime:
 
 
 def business_date_of(window: PolicyWindow, moment: datetime) -> date:
-    """The business date a moment belongs to; the cutoff instant itself is inclusive."""
+    """The business date a moment belongs to; the cutoff instant itself is inclusive.
+
+    A moment after the cutoff, or on a skipped weekend, belongs to the next business date.
+    """
     local = moment.astimezone(resolve_zone(window))
-    if local.time() <= time(window.cutoff_hour, window.cutoff_minute):
+    skipped = window.weekend_handling == "SKIP" and local.weekday() >= 5
+    if not skipped and local.time() <= time(window.cutoff_hour, window.cutoff_minute):
         return local.date()
-    return local.date() + timedelta(days=1)
+    return next_business_date(window, local.date())
 
 
 def local_date_of(window: PolicyWindow, moment: datetime) -> date:
@@ -151,8 +155,3 @@ def local_day_bounds(window: PolicyWindow, value: date) -> tuple[datetime, datet
     zone = resolve_zone(window)
     start = datetime.combine(value, time.min, tzinfo=zone)
     return start, start + timedelta(days=1)
-
-
-def format_inr(paise: int) -> str:
-    """Canonical deterministic narrative formatting for an INR paise amount."""
-    return f"INR {paise / 100:.2f}"

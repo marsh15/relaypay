@@ -1,5 +1,7 @@
 import hashlib
+import logging
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -9,11 +11,14 @@ from sqlalchemy import and_, func, select, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from relaypay.database import is_transient_database_error
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.payments.models import Authorization, Capture, Refund, Void
 from relaypay.proof.crashpoints import maybe_crash
 from relaypay.provider_operations.finalizer import (
+    PENDING_DEADLINE_EXCEEDED,
+    PROVIDER_INDETERMINATE,
     ActorType,
     finalize_verified_attempt,
     mark_operation_for_review,
@@ -28,6 +33,9 @@ from relaypay.provider_operations.validation import (
     classify_provider_observation,
     transport_error_result,
 )
+from relaypay.send_window import send_window_passed
+
+logger = logging.getLogger(__name__)
 
 
 class ProviderTransport(Protocol):
@@ -66,6 +74,7 @@ class PreparedOperation:
     request_bytes: bytes
     already_sent: bool
     terminal: bool  # nothing to dispatch: finished, or held in REQUIRES_REVIEW
+    sent_at: datetime | None = None  # set for a first send only
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +206,7 @@ def prepare_first_send(
             )
         )
     return PreparedOperation(
-        operation.id, operation.stable_provider_key, request_bytes, False, False
+        operation.id, operation.stable_provider_key, request_bytes, False, False, sent_at=now
     )
 
 
@@ -219,8 +228,10 @@ def _arm_pending_deadline(
         operation.pending_deadline_at = now + timedelta(seconds=seconds)
 
 
-def _next_lookup(now: datetime, attempt_count: int) -> datetime:
-    return now + timedelta(seconds=min(2 ** max(attempt_count - 2, 0), 60))
+def _next_lookup(operation: ProviderOperation, now: datetime) -> datetime:
+    """Back off to once a minute, and in review to once in 15 minutes: each lookup is kept."""
+    longest = 900 if operation.status == "REQUIRES_REVIEW" else 60
+    return now + timedelta(seconds=min(2 ** max(operation.attempt_count - 2, 0), longest))
 
 
 def _record_classification(
@@ -273,10 +284,8 @@ def _complete_mutation(
         now = datetime.now(UTC)
         _record_classification(attempt, observation=observation, classified=classified, now=now)
         if operation.status not in {"SUCCEEDED", "FAILED"}:
-            # A lookup or webhook may have finished the operation while this reply was on its
-            # way. The reply is still recorded as evidence, but there is nothing left to schedule.
             operation.next_lookup_at = (
-                now if classified.action == "LOOKUP" else _next_lookup(now, operation.attempt_count)
+                now if classified.action == "LOOKUP" else _next_lookup(operation, now)
             )
             _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         return RecordedOutcome(
@@ -285,6 +294,64 @@ def _complete_mutation(
             "INVALID_EVIDENCE" if classified.action == "REVIEW" else None,
             classified.next_action,
         )
+
+
+def _contradicts(operation: ProviderOperation, classified: ClassifiedProviderResult) -> bool:
+    """Whether a verified answer disagrees with how the operation finished."""
+    if classified.action not in {"FINALIZE_SUCCESS", "FINALIZE_FAILURE"}:
+        return False
+    return (classified.action == "FINALIZE_SUCCESS") != (operation.status == "SUCCEEDED")
+
+
+def _add_lookup_attempt(
+    session: Session,
+    operation: ProviderOperation,
+    observation: ProviderObservation | None,
+    classified: ClassifiedProviderResult,
+    now: datetime,
+) -> ProviderAttempt:
+    """Keep the answer to a lookup as the operation's next piece of evidence.
+
+    Callers flush once they have settled its classification: a stored attempt is immutable.
+    """
+    last = session.scalar(
+        select(func.max(ProviderAttempt.sequence)).where(
+            ProviderAttempt.provider_operation_id == operation.id
+        )
+    )
+    attempt = ProviderAttempt(
+        organisation_id=operation.organisation_id,
+        environment_id=operation.environment_id,
+        provider_operation_id=operation.id,
+        sequence=(last or 0) + 1,
+        attempt_kind="LOOKUP",
+        state="RESPONSE_RECEIVED",
+        request_sha256=hashlib.sha256(
+            canonical_json_bytes(
+                {"accountId": "configured", "stableKey": operation.stable_provider_key}
+            )
+        ).digest(),
+        started_at=now,
+    )
+    _record_classification(attempt, observation=observation, classified=classified, now=now)
+    session.add(attempt)
+    return attempt
+
+
+def _learned_nothing_early(
+    operation: ProviderOperation, classified: ClassifiedProviderResult, now: datetime
+) -> bool:
+    """Whether a repeated client request looked up ahead of schedule and changed nothing.
+
+    A client may repeat its request to refresh a pending payment, so the lookup is made. Recording
+    each one would let a few quick repeats spend the whole review budget.
+    """
+    return (
+        operation.next_lookup_at is not None
+        and operation.next_lookup_at > now
+        and classified.action in {"LOOKUP", "PROCESSING", "NOT_FOUND"}
+        and (classified.next_action is None or operation.pending_deadline_at is not None)
+    )
 
 
 def record_lookup_observation(
@@ -302,21 +369,20 @@ def record_lookup_observation(
         operation = session.scalar(
             select(ProviderOperation).where(ProviderOperation.id == operation_id).with_for_update()
         )
-        if operation is None or operation.status in {"SUCCEEDED", "FAILED"}:
+        if operation is None:
             return None
+        now = datetime.now(UTC)
+        if operation.status in {"SUCCEEDED", "FAILED"}:
+            if not _contradicts(operation, classified):
+                return None
+            # Something else finished the operation while this answer was on its way.
+            attempt = _add_lookup_attempt(session, operation, observation, classified, now)
+            session.flush([attempt])
+            return RecordedOutcome(attempt.id, classified.action, None)
         if lease_token is not None and operation.lookup_lease_token != lease_token:
             return None
-        sequence = (
-            int(
-                session.scalar(
-                    select(func.coalesce(func.max(ProviderAttempt.sequence), 0)).where(
-                        ProviderAttempt.provider_operation_id == operation.id
-                    )
-                )
-                or 0
-            )
-            + 1
-        )
+        if lease_token is None and _learned_nothing_early(operation, classified, now):
+            return None
         # This lookup plus the earlier ones; webhook evidence must not count toward the
         # indeterminate-review limit, and neither do signed not-founds within the grace period
         # (ADR-011). While the customer is being waited for, lookups that verifiably said
@@ -338,29 +404,12 @@ def record_lookup_observation(
             )
             or 0
         )
-        now = datetime.now(UTC)
-        request_sha = hashlib.sha256(
-            canonical_json_bytes(
-                {"accountId": "configured", "stableKey": operation.stable_provider_key}
-            )
-        ).digest()
-        attempt = ProviderAttempt(
-            organisation_id=operation.organisation_id,
-            environment_id=operation.environment_id,
-            provider_operation_id=operation.id,
-            sequence=sequence,
-            attempt_kind="LOOKUP",
-            state="RESPONSE_RECEIVED",
-            request_sha256=request_sha,
-            started_at=now,
-        )
-        _record_classification(attempt, observation=observation, classified=classified, now=now)
-        session.add(attempt)
+        attempt = _add_lookup_attempt(session, operation, observation, classified, now)
         _arm_pending_deadline(operation, classified, now, pending_deadline_seconds)
         operation.attempt_count += 1
         operation.lookup_lease_token = None
         operation.lookup_lease_expires_at = None
-        operation.next_lookup_at = _next_lookup(now, operation.attempt_count)
+        operation.next_lookup_at = _next_lookup(operation, now)
 
         review_reason = "INVALID_EVIDENCE" if classified.action == "REVIEW" else None
         action = classified.action
@@ -386,10 +435,10 @@ def record_lookup_observation(
             # without spending the review budget, until the deadline.
             if now >= operation.pending_deadline_at:
                 action = "REVIEW"
-                review_reason = "PENDING_DEADLINE_EXCEEDED"
+                review_reason = PENDING_DEADLINE_EXCEEDED
         elif action in {"LOOKUP", "PROCESSING"} and lookup_count >= indeterminate_after:
             action = "REVIEW"
-            review_reason = "PROVIDER_INDETERMINATE"
+            review_reason = PROVIDER_INDETERMINATE
         session.flush([attempt])
         return RecordedOutcome(
             attempt.id,
@@ -418,7 +467,12 @@ def apply_recorded_outcome(
                 actor_type=actor_type,
                 correlation_id=correlation_id,
             )
-        except (RelayPayError, SQLAlchemyError):
+        except (RelayPayError, SQLAlchemyError) as error:
+            if is_transient_database_error(error):
+                # Not a fault of this operation, so it must not count toward its review. The
+                # answer is recorded, and the next lookup applies it.
+                logger.warning("outcome of operation %s not applied yet", operation_id)
+                return
             record_apply_failure(
                 factory,
                 operation_id=operation_id,
@@ -533,10 +587,10 @@ def dispatch_operation(
         )
     else:
         maybe_crash("provider.after_prepare_send")
-        try:
-            observation = transport.mutate(prepared.request_bytes)
-        except Exception:
-            observation = None
+        observation = None
+        if prepared.sent_at is not None and not send_window_passed(prepared.sent_at):
+            with suppress(Exception):
+                observation = transport.mutate(prepared.request_bytes)
         maybe_crash("provider.after_mutate_response")
         classified = (
             transport_error_result()

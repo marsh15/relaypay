@@ -14,7 +14,14 @@ from relaypay.event_delivery.models import (
 )
 from relaypay.identity.models import Environment
 from relaypay.ledger.models import Journal, LedgerAccount, Posting
-from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
+from relaypay.payments.models import (
+    Authorization,
+    Capture,
+    Customer,
+    PaymentIntent,
+    Refund,
+    Void,
+)
 from relaypay.provider_operations.models import (
     IdempotencyRecord,
     OperationHistory,
@@ -220,10 +227,13 @@ def payment_evidence(
     )
     journal_public_ids = {item.id: item.public_id for item in journals}
     operation_public_ids = {item.id: item.public_id for item in operations}
+    finalized_at = {item.id: item.finalized_at for item in operations}
     event_public_ids = {item.id: item.public_id for item in events}
     recipient_event_public_ids = {
         item.id: event_public_ids.get(item.merchant_event_id) for item in recipients
     }
+    types = {item.id: item.event_type for item in events}
+    event_types = {item.id: types.get(item.merchant_event_id) for item in recipients}
     delivery_public_ids = {item.id: item.public_id for item in deliveries}
     endpoint_public_ids: dict[uuid.UUID, str] = {
         endpoint_id: public_id
@@ -234,6 +244,7 @@ def payment_evidence(
             )
         )
     }
+    customer = session.get_one(Customer, payment.customer_id)
     return {
         "paymentIntent": {
             "id": payment.public_id,
@@ -241,6 +252,11 @@ def payment_evidence(
                 select(Environment.public_id).where(Environment.id == payment.environment_id)
             ),
             "merchantReference": payment.merchant_reference,
+            "customer": {
+                "id": customer.public_id,
+                "merchantCustomerReference": customer.merchant_customer_reference,
+                "displayName": customer.display_name,
+            },
             "amount": payment.amount,
             "currency": payment.currency,
             "createdAt": _time(payment.created_at),
@@ -255,10 +271,13 @@ def payment_evidence(
         "resources": [
             {
                 "id": item.public_id,
+                "operationId": operation_public_ids.get(item.provider_operation_id),
                 "type": item.__class__.__name__.upper(),
                 "status": item.status,
                 "amount": item.amount,
                 "currency": item.currency,
+                "createdAt": _time(item.created_at),
+                "finalizedAt": _time(finalized_at.get(item.provider_operation_id)),
             }
             for item in resources
         ],
@@ -295,6 +314,8 @@ def payment_evidence(
                 "httpStatus": item.response_http_status,
                 "classification": item.classification,
                 "safeErrorCode": item.safe_error_code,
+                "startedAt": _time(item.started_at),
+                "completedAt": _time(item.completed_at),
             }
             for item in attempts
         ],
@@ -306,12 +327,18 @@ def payment_evidence(
                 "reason": item.reason_code,
                 "actor": item.actor_type,
                 "correlationId": item.correlation_id,
+                "at": _time(item.created_at),
             }
             for item in histories
         ],
         "ledger": {
             "journals": [
-                {"id": item.public_id, "type": item.journal_type, "currency": item.currency}
+                {
+                    "id": item.public_id,
+                    "type": item.journal_type,
+                    "currency": item.currency,
+                    "postedAt": _time(item.posted_at),
+                }
                 for item in journals
             ],
             "postings": [
@@ -326,7 +353,12 @@ def payment_evidence(
             ],
         },
         "events": [
-            {"id": item.public_id, "type": item.event_type, "sha256": _digest(item.event_sha256)}
+            {
+                "id": item.public_id,
+                "type": item.event_type,
+                "sha256": _digest(item.event_sha256),
+                "occurredAt": _time(item.occurred_at),
+            }
             for item in events
         ],
         "recipients": [
@@ -341,6 +373,7 @@ def payment_evidence(
             {
                 "id": item.public_id,
                 "eventId": recipient_event_public_ids.get(item.event_recipient_id),
+                "eventType": event_types.get(item.event_recipient_id),
                 "status": item.status,
                 "attemptCount": item.attempt_count,
                 "deliveredAt": _time(item.delivered_at),
@@ -356,6 +389,8 @@ def payment_evidence(
                 "eventSha256": _digest(item.event_sha256),
                 "httpStatus": item.response_http_status,
                 "safeErrorCode": item.safe_error_code,
+                "startedAt": _time(item.started_at),
+                "completedAt": _time(item.completed_at),
             }
             for item in delivery_attempts
         ],

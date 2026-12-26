@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...types import UNSET, Unset
 from typing import cast
 
@@ -21,6 +21,8 @@ def _get_kwargs(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -55,6 +57,20 @@ def _get_kwargs(
         json_status = status
     params["status"] = json_status
 
+    json_merchant_account_id: None | str | Unset
+    if isinstance(merchant_account_id, Unset):
+        json_merchant_account_id = UNSET
+    else:
+        json_merchant_account_id = merchant_account_id
+    params["merchantAccountId"] = json_merchant_account_id
+
+    json_merchant_reference: None | str | Unset
+    if isinstance(merchant_reference, Unset):
+        json_merchant_reference = UNSET
+    else:
+        json_merchant_reference = merchant_reference
+    params["merchantReference"] = json_merchant_reference
+
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -72,13 +88,13 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | HTTPValidationError | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | ErrorResponse | None:
     if response.status_code == 200:
         response_200 = response.json()
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -90,7 +106,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | HTTPValidationError]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | ErrorResponse]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -107,10 +123,12 @@ def sync_detailed(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[Any | ErrorResponse]:
     """ Get Operations Resource
 
     Args:
@@ -119,6 +137,8 @@ def sync_detailed(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -127,7 +147,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[Any | ErrorResponse]
      """
 
 
@@ -137,6 +157,8 @@ resource=resource,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -156,10 +178,12 @@ def sync(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Any | HTTPValidationError | None:
+) -> Any | ErrorResponse | None:
     """ Get Operations Resource
 
     Args:
@@ -168,6 +192,8 @@ def sync(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -176,7 +202,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        Any | ErrorResponse
      """
 
 
@@ -187,6 +213,8 @@ client=client,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -200,10 +228,12 @@ async def asyncio_detailed(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[Any | ErrorResponse]:
     """ Get Operations Resource
 
     Args:
@@ -212,6 +242,8 @@ async def asyncio_detailed(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -220,7 +252,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[Any | ErrorResponse]
      """
 
 
@@ -230,6 +262,8 @@ resource=resource,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -249,10 +283,12 @@ async def asyncio(
     limit: int | Unset = 25,
     after: None | str | Unset = UNSET,
     status: None | str | Unset = UNSET,
+    merchant_account_id: None | str | Unset = UNSET,
+    merchant_reference: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Any | HTTPValidationError | None:
+) -> Any | ErrorResponse | None:
     """ Get Operations Resource
 
     Args:
@@ -261,6 +297,8 @@ async def asyncio(
         limit (int | Unset):  Default: 25.
         after (None | str | Unset):
         status (None | str | Unset):
+        merchant_account_id (None | str | Unset):
+        merchant_reference (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -269,7 +307,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        Any | ErrorResponse
      """
 
 
@@ -280,6 +318,8 @@ client=client,
 limit=limit,
 after=after,
 status=status,
+merchant_account_id=merchant_account_id,
+merchant_reference=merchant_reference,
 authorization=authorization,
 relaypay_session=relaypay_session,
 

@@ -2,14 +2,18 @@ import hashlib
 import hmac
 import json
 import logging
+import time
 import uuid
+from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from itertools import chain
 from typing import Protocol
 
 import httpx
-from sqlalchemy import Integer, func, select, update
+from sqlalchemy import ColumnElement, Integer, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -18,7 +22,11 @@ from relaypay.event_delivery.service import append_payout_event
 from relaypay.idempotency import Fingerprint, canonical_json_bytes, digest_secret
 from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
-from relaypay.identity.service import append_audit, require_organisation_admin
+from relaypay.identity.service import (
+    append_audit,
+    append_system_audit,
+    require_organisation_admin,
+)
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.service import account, add_balance_transaction, post_journal
 from relaypay.merchant_balances.models import MerchantAccount
@@ -34,7 +42,8 @@ from relaypay.payouts.models import (
     PayoutReservationHistory,
 )
 from relaypay.proof.crashpoints import maybe_crash
-from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.provider_operations.service_types import ProviderObservation, storable_code
+from relaypay.send_window import send_window_passed
 from relaypay.signatures import constant_time_equal
 
 logger = logging.getLogger(__name__)
@@ -96,6 +105,7 @@ class PreparedAttempt:
     request_bytes: bytes
     lookup_only: bool
     terminal: bool
+    sent_at: datetime | None = None  # set for a first send only
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +246,8 @@ def _history(
             to_status=to_status,
             reason_code=reason_code,
             actor_type=actor_type,
+            # Not the transaction's start: this one may have waited for the payout lock.
+            created_at=func.clock_timestamp(),
         )
     )
 
@@ -260,6 +272,43 @@ def _payout_body(
     )
 
 
+def _store_response(payout: Payout, http_status: int, body: bytes) -> None:
+    payout.response_http_status = http_status
+    payout.response_bytes = body
+    payout.response_sha256 = hashlib.sha256(body).digest()
+
+
+def _payout_replay(
+    session: Session,
+    principal: Principal,
+    environment_id: uuid.UUID,
+    key_digest: bytes,
+    fingerprint: Fingerprint,
+) -> CommandResult | None:
+    existing = session.scalar(
+        select(Payout).where(
+            Payout.organisation_id == principal.organisation_id,
+            Payout.environment_id == environment_id,
+            Payout.idempotency_key_digest == key_digest,
+        )
+    )
+    if existing is None:
+        return None
+    if existing.fingerprint_sha256 != fingerprint.sha256:
+        raise RelayPayError(
+            code="IDEMPOTENCY_KEY_REUSED",
+            message="The idempotency key was already used for a different request",
+            http_status=409,
+        )
+    if existing.response_bytes is None or existing.response_http_status is None:
+        raise RelayPayError(
+            code="PAYOUT_IN_PROGRESS",
+            message="The payout command is still processing",
+            http_status=409,
+        )
+    return CommandResult(existing.response_http_status, existing.response_bytes, True)
+
+
 def _create_payout_transaction(
     session: Session,
     *,
@@ -274,27 +323,9 @@ def _create_payout_transaction(
 ) -> CommandResult:
     require_organisation_admin(principal)
     environment = _environment(session, principal, environment_public_id)
-    existing = session.scalar(
-        select(Payout).where(
-            Payout.organisation_id == principal.organisation_id,
-            Payout.environment_id == environment.id,
-            Payout.idempotency_key_digest == key_digest,
-        )
-    )
-    if existing is not None:
-        if existing.fingerprint_sha256 != fingerprint.sha256:
-            raise RelayPayError(
-                code="IDEMPOTENCY_KEY_REUSED",
-                message="The idempotency key was already used for a different request",
-                http_status=409,
-            )
-        if existing.response_bytes is None or existing.response_http_status is None:
-            raise RelayPayError(
-                code="PAYOUT_IN_PROGRESS",
-                message="The payout command is still processing",
-                http_status=409,
-            )
-        return CommandResult(existing.response_http_status, existing.response_bytes, True)
+    replay = _payout_replay(session, principal, environment.id, key_digest, fingerprint)
+    if replay is not None:
+        return replay
     beneficiary = session.scalar(
         select(Beneficiary).where(
             Beneficiary.organisation_id == principal.organisation_id,
@@ -312,6 +343,11 @@ def _create_payout_transaction(
         public_id=merchant_public_id,
         lock=guard is ReservationGuard.ROW_LOCK,
     )
+    # A request with the same key may have committed while this one waited for the merchant lock.
+    # Replay it: its reservation could make this duplicate look unaffordable.
+    replay = _payout_replay(session, principal, environment.id, key_digest, fingerprint)
+    if replay is not None:
+        return replay
     read_version = merchant.balance_version
     balances = derive_balances(session, merchant)
     # The constraint guard leaves the overdraw decision to the deferred trigger at commit.
@@ -379,9 +415,7 @@ def _create_payout_transaction(
         actor_type="ADMIN",
     )
     body = _payout_body(payout, beneficiary, attempt)
-    payout.response_http_status = 202
-    payout.response_bytes = body
-    payout.response_sha256 = hashlib.sha256(body).digest()
+    _store_response(payout, 202, body)
     append_audit(
         session,
         principal=principal,
@@ -530,6 +564,24 @@ def _create_retry_transaction(
                 message="Only a verified failed payout can be retried explicitly",
                 http_status=409,
             )
+        paid_after_all = session.scalar(
+            select(PayoutAttempt.attempt_number)
+            .join(
+                PayoutAttemptEvidence, PayoutAttemptEvidence.payout_attempt_id == PayoutAttempt.id
+            )
+            .where(
+                PayoutAttempt.payout_id == payout.id,
+                PayoutAttemptEvidence.classification == "VERIFIED_SUCCESS",
+            )
+            .limit(1)
+        )
+        if paid_after_all is not None:
+            raise RelayPayError(
+                code="PAYOUT_ALREADY_PAID",
+                message="The bank has signed that it paid this payout, so a retry would pay twice",
+                http_status=409,
+                details={"attemptNumber": paid_after_all},
+            )
         merchant = session.scalar(
             select(MerchantAccount)
             .where(MerchantAccount.id == payout.merchant_account_id)
@@ -593,6 +645,7 @@ def _create_retry_transaction(
         )
         body = _payout_body(payout, beneficiary, attempt)
         attempt.response_bytes = body
+        _store_response(payout, 202, body)  # what repeating the original request now answers
         append_audit(
             session,
             principal=principal,
@@ -672,7 +725,7 @@ def prepare_attempt_send(
             )
         )
     return PreparedAttempt(
-        payout.id, attempt.id, attempt.stable_provider_key, request_bytes, False, False
+        payout.id, attempt.id, attempt.stable_provider_key, request_bytes, False, False, sent_at=now
     )
 
 
@@ -698,10 +751,12 @@ def _classify(
     signature_valid = provided is not None and constant_time_equal(provided, expected_signature)
     if not signature_valid:
         return BankClassification(False, False, True, False, "BANK_SIGNATURE_INVALID")
+    request = json.loads(expected_request)
     try:
         response = json.loads(observation.body)
-        request = json.loads(expected_request)
     except (UnicodeDecodeError, json.JSONDecodeError):
+        response = None
+    if not isinstance(response, dict):
         return BankClassification(False, False, True, True, "BANK_RESPONSE_INVALID")
     expected_fields = {
         "accountId": request["accountId"],
@@ -724,7 +779,8 @@ def _classify(
     if response.get("outcome") == "SUCCEEDED":
         return BankClassification(True, True, False, True, None)
     if response.get("outcome") == "DECLINED" and response.get("declineCode"):
-        return BankClassification(True, False, False, True, str(response["declineCode"]))
+        code = storable_code(str(response["declineCode"]))
+        return BankClassification(True, False, False, True, code)
     return BankClassification(False, False, True, True, "BANK_OUTCOME_PENDING")
 
 
@@ -800,6 +856,36 @@ def record_bank_observation(
         if payout is None or attempt is None:
             raise RuntimeError("payout graph is missing")
         if attempt.status in {"SUCCEEDED", "FAILED"}:
+            if classification.terminal and classification.succeeded != (
+                attempt.status == "SUCCEEDED"
+            ):
+                # The money moved, or did not, against our record. Nothing here may change a
+                # finished payout, so keep the bank's signed answer and tell the operator.
+                _append_evidence(
+                    session,
+                    payout,
+                    attempt,
+                    lookup_only=prepared.lookup_only,
+                    observation=observation,
+                    classification=classification,
+                )
+                append_system_audit(
+                    session,
+                    organisation_id=payout.organisation_id,
+                    environment_id=payout.environment_id,
+                    action="BANK_EVIDENCE_CONTRADICTS_RESULT",
+                    target_type="PAYOUT",
+                    target_id=payout.public_id,
+                    details={
+                        "attemptNumber": attempt.attempt_number,
+                        "recordedStatus": attempt.status,
+                        "amount": payout.amount,
+                    },
+                )
+                logger.error(
+                    "bank answer contradicts finished payout attempt %s", attempt.public_id
+                )
+                operations_metrics().contradictions.labels("bank").inc()
             return
         if (
             classification.code == BANK_NOT_FOUND_CODE
@@ -828,18 +914,21 @@ def record_bank_observation(
             # A repeated ambiguous answer changes no column, so stamp the attempt explicitly:
             # run_payout_batch serves the oldest updated_at first, and an unstamped re-poll
             # would hold the front of the shared batch and starve every newer payout.
+            # The stamp also sets when the next lookup is due (``_lookup_due``).
             attempt.updated_at = datetime.now(UTC)
+            unchanged = (prior, payout.review_reason) == ("REQUIRES_REVIEW", classification.code)
             payout.status = "REQUIRES_REVIEW"
             payout.review_reason = classification.code
-            _history(
-                session,
-                payout,
-                attempt=attempt,
-                from_status=prior,
-                to_status="REQUIRES_REVIEW",
-                reason_code=classification.code or "BANK_AMBIGUOUS",
-                actor_type="RECOVERY_WORKER" if prepared.lookup_only else "PAYOUT_WORKER",
-            )
+            if not unchanged:  # the lookup itself is in the attempt's evidence either way
+                _history(
+                    session,
+                    payout,
+                    attempt=attempt,
+                    from_status=prior,
+                    to_status="REQUIRES_REVIEW",
+                    reason_code=classification.code or "BANK_AMBIGUOUS",
+                    actor_type="RECOVERY_WORKER" if prepared.lookup_only else "PAYOUT_WORKER",
+                )
         elif not classification.succeeded:
             attempt.status = "FAILED"
             attempt.failure_code = classification.code
@@ -951,10 +1040,7 @@ def record_bank_observation(
                 reason_code="VERIFIED_BANK_SUCCESS",
                 actor_type="FINALIZER",
             )
-        body = _payout_body(payout, beneficiary, attempt)
-        payout.response_http_status = 200
-        payout.response_bytes = body
-        payout.response_sha256 = hashlib.sha256(body).digest()
+        _store_response(payout, 200, _payout_body(payout, beneficiary, attempt))
 
 
 def dispatch_payout_attempt(
@@ -973,14 +1059,14 @@ def dispatch_payout_attempt(
     if prepared.terminal:
         return
     maybe_crash("payout.after_prepare_send")
-    try:
-        observation = (
-            transport.lookup(account_id=bank_account_id, stable_key=prepared.stable_key)
-            if prepared.lookup_only
-            else transport.mutate(prepared.request_bytes)
-        )
-    except Exception:
-        observation = None
+    observation = None
+    with suppress(Exception):
+        if prepared.lookup_only:
+            observation = transport.lookup(
+                account_id=bank_account_id, stable_key=prepared.stable_key
+            )
+        elif prepared.sent_at is not None and not send_window_passed(prepared.sent_at):
+            observation = transport.mutate(prepared.request_bytes)
     maybe_crash("payout.after_bank_response")
     classification = _classify(
         observation,
@@ -1011,7 +1097,8 @@ def list_payouts(
                 Payout.organisation_id == principal.organisation_id,
                 Payout.environment_id == environment.id,
             )
-            .order_by(Payout.created_at, Payout.id)
+            # Newest first: the list is capped, so oldest first would hide every later payout.
+            .order_by(Payout.created_at.desc(), Payout.id.desc())
             .limit(limit)
         )
     )
@@ -1032,7 +1119,7 @@ def list_beneficiaries(
                 Beneficiary.organisation_id == principal.organisation_id,
                 Beneficiary.environment_id == environment.id,
             )
-            .order_by(Beneficiary.created_at, Beneficiary.id)
+            .order_by(Beneficiary.created_at.desc(), Beneficiary.id.desc())
             .limit(limit)
         )
     )
@@ -1103,6 +1190,27 @@ def _defer_failed_attempt(factory: sessionmaker[Session], payout_public_id: str)
         )
 
 
+# The longest an unresolved attempt waits between two bank lookups.
+MAX_LOOKUP_INTERVAL_SECONDS = 60
+
+
+def _lookup_due(max_interval_seconds: int) -> ColumnElement[bool]:
+    """Whether an AMBIGUOUS attempt has waited long enough since its latest lookup.
+
+    The wait equals the time from the send to that lookup, so the gaps double from one second to
+    ``max_interval_seconds``. ``updated_at`` holds the latest lookup, so no extra column is needed.
+    """
+    waited = func.greatest(
+        PayoutAttempt.updated_at - PayoutAttempt.last_sent_at, timedelta(seconds=1)
+    )
+    interval = func.least(waited, timedelta(seconds=max_interval_seconds))
+    return PayoutAttempt.updated_at + interval <= func.now()
+
+
+# One worker tick's share for this batch, as for provider operations.
+PAYOUT_TIME_BUDGET_SECONDS = 3.0
+
+
 def run_payout_batch(
     factory: sessionmaker[Session],
     *,
@@ -1114,31 +1222,51 @@ def run_payout_batch(
     sent_grace_seconds: int = SENT_RECOVERY_GRACE_SECONDS,
     sent_lease_seconds: int = SENT_RECOVERY_LEASE_SECONDS,
     not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
+    max_lookup_interval_seconds: int = MAX_LOOKUP_INTERVAL_SECONDS,
+    time_budget_seconds: float = PAYOUT_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Send or look up due payouts within the time budget; at least one is always attempted."""
+    deadline = time.monotonic() + time_budget_seconds
     with factory() as session, session.begin():
         statement = (
             select(Payout.public_id)
             .join(PayoutAttempt, PayoutAttempt.payout_id == Payout.id)
-            .where(PayoutAttempt.status.in_(("PREPARED", "AMBIGUOUS")))
+            .where(
+                or_(
+                    PayoutAttempt.status == "PREPARED",
+                    and_(
+                        PayoutAttempt.status == "AMBIGUOUS",
+                        _lookup_due(max_lookup_interval_seconds),
+                    ),
+                )
+            )
             .order_by(PayoutAttempt.updated_at, PayoutAttempt.id)
             .limit(limit)
         )
         if organisation_id is not None:
             statement = statement.where(Payout.organisation_id == organisation_id)
-        payout_ids = list(session.scalars(statement))
-    # F2: a worker that died after the bank answered leaves the attempt SENT. Dispatching it
-    # takes the lookup-only path (``prepare_attempt_send`` sees ``last_sent_at``), never a resend.
-    payout_ids.extend(
-        claim_stale_sent_attempts(
-            factory,
-            organisation_id=organisation_id,
-            grace_seconds=sent_grace_seconds,
-            lease_seconds=sent_lease_seconds,
-            limit=limit,
-        )
-    )
-    failed = 0
-    for payout_id in payout_ids:
+        due = list(session.scalars(statement))
+
+    def stale() -> Iterator[str]:
+        # F2: a worker that died after the bank answered leaves the attempt SENT. Dispatching it
+        # takes the lookup-only path (``prepare_attempt_send`` sees ``last_sent_at``), never a
+        # resend. Claimed one at a time, so none waits under a lease that this batch cannot use.
+        for _ in range(limit):
+            claimed = claim_stale_sent_attempts(
+                factory,
+                organisation_id=organisation_id,
+                grace_seconds=sent_grace_seconds,
+                lease_seconds=sent_lease_seconds,
+                limit=1,
+            )
+            if not claimed:
+                return
+            yield from claimed
+
+    waiting = chain(stale(), due)
+    attempted = failed = 0
+    while (not attempted or time.monotonic() < deadline) and (payout_id := next(waiting, None)):
+        attempted += 1
         # One payout's failure is that payout's alone. Uncontained, it would end the batch, and
         # the same payout would come first again on the next tick, blocking every merchant.
         try:
@@ -1157,8 +1285,8 @@ def run_payout_batch(
                 _defer_failed_attempt(factory, payout_id)
             except Exception:
                 logger.exception("could not defer failed payout %s", payout_id)
-    if payout_ids:
-        operations_metrics().payouts.labels("attempted").inc(len(payout_ids))
+    if attempted:
+        operations_metrics().payouts.labels("attempted").inc(attempted)
     if failed:
         operations_metrics().payouts.labels("dispatch_failed").inc(failed)
-    return len(payout_ids) - failed
+    return attempted - failed

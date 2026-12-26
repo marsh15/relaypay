@@ -17,6 +17,7 @@ const groups = [
   {
     label: "Money movement",
     links: [
+      ["/balances", "Balances"],
       ["/settlement", "Settlement"],
       ["/reconcile", "Reconcile"],
       ["/mismatches", "Mismatches"],
@@ -25,6 +26,7 @@ const groups = [
   {
     label: "Casework",
     links: [
+      ["/review", "Review queue"],
       ["/recovery", "Recovery"],
       ["/disputes", "Disputes"],
       ["/risk", "Risk"],

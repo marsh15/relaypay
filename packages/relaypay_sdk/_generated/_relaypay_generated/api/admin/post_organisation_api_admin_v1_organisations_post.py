@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.organisation_create import OrganisationCreate
 from ...models.response_post_organisation_api_admin_v1_organisations_post import ResponsePostOrganisationApiAdminV1OrganisationsPost
 from ...types import UNSET, Unset
@@ -56,7 +56,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost | None:
     if response.status_code == 201:
         response_201 = ResponsePostOrganisationApiAdminV1OrganisationsPost.from_dict(response.json())
 
@@ -65,7 +65,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_201
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -77,7 +77,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -94,7 +94,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost]:
+) -> Response[ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost]:
     """ Post Organisation
 
     Args:
@@ -108,7 +108,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost]
+        Response[ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost]
      """
 
 
@@ -134,7 +134,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost | None:
+) -> ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost | None:
     """ Post Organisation
 
     Args:
@@ -148,7 +148,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost
+        ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost
      """
 
 
@@ -169,7 +169,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost]:
+) -> Response[ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost]:
     """ Post Organisation
 
     Args:
@@ -183,7 +183,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost]
+        Response[ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost]
      """
 
 
@@ -209,7 +209,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost | None:
+) -> ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost | None:
     """ Post Organisation
 
     Args:
@@ -223,7 +223,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostOrganisationApiAdminV1OrganisationsPost
+        ErrorResponse | ResponsePostOrganisationApiAdminV1OrganisationsPost
      """
 
 

@@ -1,14 +1,8 @@
 import psycopg
 import pytest
 from relaypay.database import is_transient_database_error
-from sqlalchemy.exc import DBAPIError
 
-
-def _wrapped(original: psycopg.Error, *, invalidated: bool = False) -> DBAPIError:
-    error = DBAPIError.instance("SELECT 1", {}, original, psycopg.Error)
-    assert isinstance(error, DBAPIError)
-    error.connection_invalidated = invalidated
-    return error
+from tests.support.db import database_error
 
 
 @pytest.mark.parametrize(
@@ -23,19 +17,21 @@ def _wrapped(original: psycopg.Error, *, invalidated: bool = False) -> DBAPIErro
     ],
 )
 def test_errors_that_a_later_retry_can_clear_are_transient(original: psycopg.Error) -> None:
-    assert is_transient_database_error(_wrapped(original))
+    assert is_transient_database_error(database_error(original))
 
 
 def test_an_invalidated_connection_is_transient() -> None:
-    assert is_transient_database_error(_wrapped(psycopg.InterfaceError("gone"), invalidated=True))
+    assert is_transient_database_error(
+        database_error(psycopg.InterfaceError("gone"), invalidated=True)
+    )
 
 
 @pytest.mark.parametrize(
     "error",
     [
-        _wrapped(psycopg.errors.UniqueViolation("duplicate")),
-        _wrapped(psycopg.errors.CheckViolation("check")),
-        _wrapped(psycopg.errors.QueryCanceled("statement timeout")),
+        database_error(psycopg.errors.UniqueViolation("duplicate")),
+        database_error(psycopg.errors.CheckViolation("check")),
+        database_error(psycopg.errors.QueryCanceled("statement timeout")),
         RuntimeError("reconciliation run has no statement import"),
     ],
 )

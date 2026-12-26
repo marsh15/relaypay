@@ -6,7 +6,6 @@ collision on the attempt it records) left the batch on every tick and starved ev
 action. Operators also could plant a provider attempt id equal to a scheduled retry's key.
 """
 
-import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -23,21 +22,19 @@ from relaypay.subscriptions.service import RECOVERY_KEY_PREFIX, record_payment_a
 from sqlalchemy import select
 
 from tests.integration.test_m12_subscription_recovery import _open_case
+from tests.support.db import relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
 
 def _factory(name: str):  # type: ignore[no-untyped-def]
-    url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    url = relaypay_database_url()
     engine = build_engine(url, application_name=name)
     return engine, build_session_factory(engine)
 
 
 def test_a_failing_action_does_not_stop_other_tenants_actions(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     engine, factory = _factory("recovery-batch-isolation")
     now = datetime.now(UTC)
@@ -98,6 +95,8 @@ def test_a_failing_action_does_not_stop_other_tenants_actions(
         assert "EXECUTED" in statuses
         assert not {"SCHEDULED", "AMBIGUOUS", "EXECUTING"}.intersection(statuses)
         assert all(calls.get(action, 0) >= 1 for action in poisoned_actions)
+        for action in poisoned_actions:  # the log names what to look at
+            assert f"subscription_recovery_action_failed action={action}" in caplog.text
     finally:
         engine.dispose()
 

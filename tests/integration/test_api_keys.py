@@ -6,6 +6,8 @@ from relaypay.identity.security import authenticate_api_key, issue_api_key, requ
 from relaypay.ids import new_public_id
 from sqlalchemy import select
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
 
@@ -13,7 +15,7 @@ def test_api_key_is_prefix_plus_peppered_digest_and_scoped() -> None:
     pepper = "integration-api-key-pepper-at-least-32-bytes"
     issued, digest = issue_api_key(pepper=pepper)
     engine = build_engine(
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
+        relaypay_database_url(),
         application_name="api-key-integration-test",
     )
     factory = build_session_factory(engine)

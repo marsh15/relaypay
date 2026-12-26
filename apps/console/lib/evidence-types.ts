@@ -10,6 +10,7 @@ export type Evidence = {
     id: string;
     environmentId: string;
     merchantReference: string;
+    customer: { id: string; merchantCustomerReference: string; displayName: string | null };
     amount: number;
     currency: "INR";
     createdAt: string;
@@ -18,10 +19,12 @@ export type Evidence = {
   };
   resources: Array<{
     id: string;
+    operationId: string | null;
     type: string;
     status: string;
     amount: number;
     currency: string;
+    finalizedAt: string | null;
   }>;
   idempotency: Array<{
     keyHint: string | null;
@@ -33,7 +36,7 @@ export type Evidence = {
   providerAttempts: ProviderAttemptEvidence[];
   operationHistory: OperationHistoryEvidence[];
   ledger: {
-    journals: Array<{ id: string; type: string; currency: string }>;
+    journals: Array<{ id: string; type: string; currency: string; postedAt: string }>;
     postings: Array<{
       journalId: string;
       accountCode: string;
@@ -42,7 +45,7 @@ export type Evidence = {
       currency: string;
     }>;
   };
-  events: Array<{ id: string; type: string; sha256: string }>;
+  events: Array<{ id: string; type: string; sha256: string; occurredAt: string }>;
   recipients: Array<{ id: string; eventId: string; endpointVersionId: string }>;
   deliveries: DeliveryEvidence[];
   deliveryAttempts: Array<{
@@ -52,6 +55,8 @@ export type Evidence = {
     eventSha256: string;
     httpStatus: number | null;
     safeErrorCode: string | null;
+    startedAt: string;
+    completedAt: string;
   }>;
   limits: { perCollection: number };
 };
@@ -77,6 +82,8 @@ export type ProviderAttemptEvidence = {
   httpStatus: number | null;
   classification: string | null;
   safeErrorCode: string | null;
+  startedAt: string;
+  completedAt: string | null;
 };
 
 export type OperationHistoryEvidence = {
@@ -86,11 +93,13 @@ export type OperationHistoryEvidence = {
   reason: string;
   actor: string;
   correlationId: string;
+  at: string;
 };
 
 export type DeliveryEvidence = {
   id: string;
   eventId: string;
+  eventType: string | null;
   status: string;
   attemptCount: number;
   deliveredAt: string | null;

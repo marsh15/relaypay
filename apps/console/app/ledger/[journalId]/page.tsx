@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ConsoleShell } from "@/components/console-shell";
 import { CheckMark, Money, Timestamp } from "@/components/evidence/shared";
 import { SafeJson } from "@/components/evidence/safe-json";
+import { SubjectLink, type Subject } from "@/components/subject-link";
 import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { readRecord, requireSession, selectEnvironment } from "@/lib/server-reads";
 
@@ -19,14 +20,12 @@ type Posting = {
 type JournalDetail = {
   id: string;
   journalType: string;
-  referenceType: string;
-  currency: string;
   postedAt: string;
   debitTotal: number;
   creditTotal: number;
   balanced: boolean;
   postings: Posting[];
-};
+} & Subject;
 
 export default async function JournalPostings({
   params,
@@ -54,7 +53,7 @@ export default async function JournalPostings({
             <Link className="back-link" href={`/ledger?environment=${encodeURIComponent(environment.id)}`}>
               ← Ledger journals
             </Link>
-            <h1>{journal.journalType.replaceAll("_", " ").toLowerCase()} journal</h1>
+            <h1>{journal.journalType.charAt(0) + journal.journalType.slice(1).toLowerCase()} journal</h1>
           </div>
           <dl>
             <div>
@@ -62,8 +61,8 @@ export default async function JournalPostings({
               <dd>{journal.id}</dd>
             </div>
             <div>
-              <dt>Reference</dt>
-              <dd>{journal.referenceType.replaceAll("_", " ")}</dd>
+              <dt>For</dt>
+              <dd><SubjectLink subject={journal} environmentId={environment.id} /></dd>
             </div>
             <div>
               <dt>Posted</dt>

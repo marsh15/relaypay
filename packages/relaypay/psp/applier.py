@@ -9,13 +9,19 @@ For each leased ``psp_events`` row:
 2. Ask ``decide`` (``psp/ordering.py``) what the event means for the operation's current state.
    Polling stays the guarantee (ADR-002).
 3. ``Apply``: record a WEBHOOK ``ProviderAttempt`` and finalize through the one finalizer. This
-   is the only path that moves money. ``Ignore`` / ``Review`` change only the event.
+   is the only path that moves money. ``Review``, for an event that contradicts a finished
+   operation, takes the same path: the finalizer changes nothing and reports the contradiction.
+   ``Ignore`` changes only the event.
 
-A crash between recording the attempt and finalizing is safe: the lease lapses, and the event is
-reprocessed. The recorded attempt is found by its digest (unique per operation, 0027) and
-finalized again; the finalizer is a no-op for a terminal operation. A finalize failure counts
-toward the operation's apply-failure review limit, as it does for lookups. An event that keeps
-failing is dead-lettered after ``MAX_EVENT_ATTEMPTS`` claims, so it cannot stall the batch.
+An event about a request that was never sent cannot be true, so it goes to REVIEW alone and the
+operation is still sent as usual.
+
+A crash at any point is safe: an event is finished last, so its lease lapses and it is processed
+again. A recorded attempt is found by its digest (unique per operation, 0027) and finalized again;
+the finalizer is a no-op for a terminal operation, and marking an operation for the same review
+twice changes nothing. A finalize failure counts toward the operation's apply-failure review limit,
+as it does for lookups. An event that keeps failing is dead-lettered after ``MAX_EVENT_ATTEMPTS``
+claims, so it cannot stall the batch.
 """
 
 import hashlib
@@ -31,6 +37,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from relaypay.database import is_transient_database_error
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.provider_operations.finalizer import (
@@ -41,12 +48,12 @@ from relaypay.provider_operations.finalizer import (
 )
 from relaypay.provider_operations.models import OperationHistory, ProviderAttempt, ProviderOperation
 from relaypay.provider_operations.service import expected_result_for
+from relaypay.provider_operations.service_types import storable_code
 from relaypay.provider_operations.validation import ExpectedProviderResult, ProviderResult
 from relaypay.psp.inbox import SimulatorEnvelope
 from relaypay.psp.models import PspEvent
 from relaypay.psp.ordering import decide
 from relaypay.psp.types import (
-    Apply,
     Decision,
     Ignore,
     NormalizedPspEvent,
@@ -63,17 +70,18 @@ MAX_EVENT_ATTEMPTS = 5
 @dataclass(frozen=True, slots=True)
 class EventClaim:
     event_id: uuid.UUID
+    public_id: str
     lease_token: uuid.UUID
 
 
 @dataclass(frozen=True, slots=True)
 class _Prepared:
-    """Outcome of the first (locked) step: either finished, or an attempt to finalize."""
+    """What the first (locked) step left to do: nothing, record a review, or finalize."""
 
-    finished_status: str | None
-    attempt_id: uuid.UUID | None
     operation_id: uuid.UUID
+    finished_status: str | None = None
     review_reason: str | None = None
+    attempt_id: uuid.UUID | None = None
 
 
 def claim_psp_events(
@@ -114,7 +122,7 @@ def claim_psp_events(
             event.status = "PROCESSING"
             event.lease_token = token
             event.lease_expires_at = now + timedelta(seconds=lease_seconds)
-            claims.append(EventClaim(event.id, token))
+            claims.append(EventClaim(event.id, event.public_id, token))
     return claims
 
 
@@ -128,6 +136,19 @@ def _finish(
     event.lease_token = None
     event.lease_expires_at = None
     event.processed_at = datetime.now(UTC)
+
+
+def _leased_event(session: Session, claim: EventClaim) -> PspEvent | None:
+    """The claimed event, locked, or ``None`` when another worker has taken it over."""
+    return session.scalar(
+        select(PspEvent)
+        .where(
+            PspEvent.id == claim.event_id,
+            PspEvent.lease_token == claim.lease_token,
+            PspEvent.status == "PROCESSING",
+        )
+        .with_for_update()
+    )
 
 
 def _identity(result: ProviderResult) -> tuple[str, str, str, str, int, str]:
@@ -160,15 +181,7 @@ def _prepare(
     decider: Decider,
 ) -> _Prepared | None:
     with factory() as session, session.begin():
-        event = session.scalar(
-            select(PspEvent)
-            .where(
-                PspEvent.id == claim.event_id,
-                PspEvent.lease_token == claim.lease_token,
-                PspEvent.status == "PROCESSING",
-            )
-            .with_for_update()
-        )
+        event = _leased_event(session, claim)
         if event is None or event.provider_operation_id is None:
             return None
         operation = session.scalar(
@@ -187,18 +200,19 @@ def _prepare(
             )
         )
         if recorded is not None:  # crashed after recording: finish the job
-            return _Prepared(None, recorded, operation.id)
+            return _Prepared(operation.id, attempt_id=recorded)
+        if operation.last_sent_at is None:
+            _finish(event, "REVIEW", "OPERATION_NOT_SENT")
+            return _Prepared(operation.id, finished_status="REVIEW")
 
         try:
             effect = SimulatorEnvelope.model_validate_json(event.payload_bytes).effect
             result = ProviderResult.model_validate_json(canonical_json_bytes(effect))
         except ValidationError:
-            _finish(event, "REVIEW", "INVALID_EVIDENCE")
-            return _Prepared("REVIEW", None, operation.id, review_reason="INVALID_EVIDENCE")
+            return _Prepared(operation.id, review_reason="INVALID_EVIDENCE")
         expected = expected_result_for(session, operation, provider_account_id=provider_account_id)
         if _identity(result) != _expected_identity(expected):
-            _finish(event, "REVIEW", "MISMATCHED_EVIDENCE")
-            return _Prepared("REVIEW", None, operation.id, review_reason="MISMATCHED_EVIDENCE")
+            return _Prepared(operation.id, review_reason="MISMATCHED_EVIDENCE")
 
         applied = frozenset(
             session.scalars(
@@ -223,10 +237,7 @@ def _prepare(
         decision = decider(view, normalized)
         if isinstance(decision, Ignore):
             _finish(event, "IGNORED", decision.reason)
-            return _Prepared("IGNORED", None, operation.id)
-        if not isinstance(decision, Apply):
-            _finish(event, "REVIEW", decision.reason)
-            return _Prepared("REVIEW", None, operation.id, review_reason=decision.reason)
+            return _Prepared(operation.id, finished_status="IGNORED")
 
         sequence = (
             int(
@@ -240,7 +251,7 @@ def _prepare(
             + 1
         )
         now = datetime.now(UTC)
-        succeeded = decision.outcome == "SUCCEEDED"
+        succeeded = result.outcome == "SUCCEEDED"
         attempt = ProviderAttempt(
             organisation_id=operation.organisation_id,
             environment_id=operation.environment_id,
@@ -256,11 +267,24 @@ def _prepare(
             response_sha256=digest,
             provider_signature_valid=True,
             classification="VERIFIED_SUCCESS" if succeeded else "VERIFIED_BUSINESS_DECLINE",
-            safe_error_code=None if succeeded else (result.declineCode or "PROVIDER_DECLINED"),
+            safe_error_code=(
+                None if succeeded else storable_code(result.declineCode or "PROVIDER_DECLINED")
+            ),
         )
         session.add(attempt)
         session.flush([attempt])
-        return _Prepared(None, attempt.id, operation.id)
+        return _Prepared(operation.id, attempt_id=attempt.id)
+
+
+def _finished_by(session: Session, prepared: _Prepared) -> bool:
+    """Whether this event's attempt finished the operation, before a crash, say."""
+    winner = session.scalar(
+        select(OperationHistory.evidence_attempt_id).where(
+            OperationHistory.provider_operation_id == prepared.operation_id,
+            OperationHistory.to_status.in_(("SUCCEEDED", "FAILED")),
+        )
+    )
+    return winner == prepared.attempt_id
 
 
 def process_psp_event(
@@ -284,7 +308,12 @@ def process_psp_event(
             actor_type=WEBHOOK_ACTOR,
             correlation_id=correlation_id,
         )
-        return prepared.finished_status
+        with factory() as session, session.begin():
+            event = _leased_event(session, claim)
+            if event is None:
+                return None
+            _finish(event, "REVIEW", prepared.review_reason)
+            return event.status
     if prepared.finished_status is not None:
         return prepared.finished_status
     if prepared.attempt_id is None:
@@ -297,9 +326,11 @@ def process_psp_event(
             actor_type=WEBHOOK_ACTOR,
             correlation_id=correlation_id,
         )
-    except (RelayPayError, SQLAlchemyError):
+    except (RelayPayError, SQLAlchemyError) as error:
         # The lease lapses and the event is retried; the operation reaches review after
-        # repeated failures, exactly as a failing lookup does.
+        # repeated failures of its own, exactly as a failing lookup does.
+        if is_transient_database_error(error):
+            return None
         record_apply_failure(
             factory,
             operation_id=prepared.operation_id,
@@ -308,34 +339,15 @@ def process_psp_event(
         )
         return None
     with factory() as session, session.begin():
-        event = session.scalar(
-            select(PspEvent).where(PspEvent.id == claim.event_id).with_for_update()
-        )
-        if event is None or event.lease_token != claim.lease_token:
+        event = _leased_event(session, claim)
+        if event is None:
             return None
-        if result.already_finalized:
-            terminal_status, winning_attempt = session.execute(
-                select(ProviderOperation.status, OperationHistory.evidence_attempt_id)
-                .join(
-                    OperationHistory,
-                    (OperationHistory.provider_operation_id == ProviderOperation.id)
-                    & (OperationHistory.to_status == ProviderOperation.status),
-                )
-                .where(ProviderOperation.id == prepared.operation_id)
-            ).one()
-            if winning_attempt != prepared.attempt_id:
-                attempt = session.get(ProviderAttempt, prepared.attempt_id)
-                if attempt is None:
-                    raise RuntimeError("recorded webhook attempt disappeared")
-                reported_status = (
-                    "SUCCEEDED" if attempt.classification == "VERIFIED_SUCCESS" else "FAILED"
-                )
-                if terminal_status == reported_status:
-                    _finish(event, "IGNORED", "DUPLICATE")
-                else:
-                    _finish(event, "REVIEW", "CONTRADICTS_TERMINAL_STATE")
-                return event.status
-        _finish(event, "APPLIED")
+        if result.contradicted:
+            _finish(event, "REVIEW", "CONTRADICTS_TERMINAL_STATE")
+        elif result.already_finalized and not _finished_by(session, prepared):
+            _finish(event, "IGNORED", "DUPLICATE")
+        else:
+            _finish(event, "APPLIED")
         return event.status
 
 
@@ -355,5 +367,5 @@ def run_psp_event_batch(
                 factory, claim, provider_account_id=provider_account_id, decider=decider
             )
         except Exception:  # one bad event must not stall the rest
-            logger.exception("psp_event_apply_failed", extra={"psp_event_id": str(claim.event_id)})
+            logger.exception("psp_event_apply_failed event=%s", claim.public_id)
     return len(claims)

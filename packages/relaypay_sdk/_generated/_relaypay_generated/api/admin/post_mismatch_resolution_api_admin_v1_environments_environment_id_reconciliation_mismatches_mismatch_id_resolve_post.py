@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.mismatch_resolution import MismatchResolution
 from ...models.response_post_mismatch_resolution_api_admin_v1_environments_environment_id_reconciliation_mismatches_mismatch_id_resolve_post import ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost
 from ...types import UNSET, Unset
@@ -58,7 +58,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost | None:
     if response.status_code == 200:
         response_200 = ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost.from_dict(response.json())
 
@@ -67,7 +67,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -79,7 +79,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -98,7 +98,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]:
+) -> Response[ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]:
     """ Post Mismatch Resolution
 
     Args:
@@ -114,7 +114,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]
+        Response[ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]
      """
 
 
@@ -144,7 +144,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost | None:
+) -> ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost | None:
     """ Post Mismatch Resolution
 
     Args:
@@ -160,7 +160,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost
+        ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost
      """
 
 
@@ -185,7 +185,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]:
+) -> Response[ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]:
     """ Post Mismatch Resolution
 
     Args:
@@ -201,7 +201,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]
+        Response[ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost]
      """
 
 
@@ -231,7 +231,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost | None:
+) -> ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost | None:
     """ Post Mismatch Resolution
 
     Args:
@@ -247,7 +247,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost
+        ErrorResponse | ResponsePostMismatchResolutionApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesMismatchIdResolvePost
      """
 
 

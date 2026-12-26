@@ -49,6 +49,18 @@ def _observation(
     return ProviderObservation(status_code, resolved, headers)
 
 
+def test_a_long_decline_code_is_cut_to_what_the_database_can_store() -> None:
+    result = classify_provider_observation(
+        _observation(body=_body(outcome="DECLINED", declineCode="DO_NOT_HONOR\x00" * 20)),
+        expected=EXPECTED,
+        signing_secret=SECRET,
+        is_lookup=True,
+    )
+
+    assert result.action == "FINALIZE_FAILURE"
+    assert result.decline_code == ("DO_NOT_HONOR" * 20)[:64]
+
+
 @pytest.mark.parametrize(
     ("observation", "is_lookup", "action", "classification"),
     [

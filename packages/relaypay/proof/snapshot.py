@@ -1,10 +1,10 @@
-"""Capture a ``SystemSnapshot`` from the RelayPay and provider databases.
+"""Capture a ``SystemSnapshot`` from the RelayPay, provider and bank databases.
 
 Read-only by construction: each database is read in one ``REPEATABLE READ, READ ONLY``
-transaction, so a snapshot is internally consistent per database even while writers run. The two
-databases cannot share a snapshot; RelayPay is read first and the provider second, so an effect
-committed between the two reads can appear without its operation. The checker tolerates that
-unless the caller states the system is quiesced.
+transaction, so a snapshot is internally consistent per database even while writers run. The
+databases cannot share a snapshot; RelayPay is read first, so an effect committed between two
+reads can appear without its operation. The checker tolerates that unless the caller states the
+system is quiesced.
 
 Scoping: ``organisation_ids`` restricts every RelayPay table to those tenants. Provider effects
 carry no organisation, so a scoped capture keeps the effects whose stable key or reference
@@ -28,6 +28,7 @@ from relaypay.merchant_balances.models import (
     SettlementItem,
 )
 from relaypay.merchant_balances.service import derive_balances
+from relaypay.mock_bank.models import BankEffect
 from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
 from relaypay.payments.models import (
     Authorization,
@@ -40,6 +41,7 @@ from relaypay.proof.snapshot_types import (
     AckedOp,
     AuthorizationSnap,
     BalanceTransactionSnap,
+    BankEffectSnap,
     CaptureSnap,
     IdempotencyRecordSnap,
     JournalSnap,
@@ -73,6 +75,7 @@ def capture_snapshot(
     organisation_ids: Sequence[uuid.UUID] | None = None,
     acked_ops: Sequence[AckedOp] = (),
     extra_provider_effects: Sequence[ProviderEffectSnap] = (),
+    bank_factory: sessionmaker[Session] | None = None,
 ) -> SystemSnapshot:
     """Read a point-in-time snapshot; never writes.
 
@@ -80,7 +83,8 @@ def capture_snapshot(
     ``extra_provider_effects`` instead (do not pass the same effects through both; a scoped
     capture filters them like database effects). Output order
     is deterministic for a given database state. ``acked_ops`` is the driver's log of operations
-    the client saw acknowledged.
+    the client saw acknowledged. Without ``bank_factory`` the bank's transfers stay unread, and
+    the checker does not compare payouts with them.
     """
     scope = tuple(organisation_ids) if organisation_ids is not None else None
     with relaypay_factory() as session, session.begin():
@@ -104,6 +108,9 @@ def capture_snapshot(
         relay,
         provider_effects=tuple(sorted(effects, key=_effect_order)),
         acked_ops=tuple(acked_ops),
+        bank_effects=(
+            None if bank_factory is None else _read_bank_effects(bank_factory, relay, scope)
+        ),
     )
 
 
@@ -611,6 +618,27 @@ def _read_provider_effects(
         )
         for row in session.execute(statement)
     ]
+
+
+def _read_bank_effects(
+    bank_factory: sessionmaker[Session], relay: SystemSnapshot, scope: tuple[uuid.UUID, ...] | None
+) -> tuple[BankEffectSnap, ...]:
+    known = BankEffect.payout_reference.in_([payout.public_id for payout in relay.payouts])
+    with bank_factory() as session, session.begin():
+        _begin_read_only_snapshot(session)
+        return tuple(
+            BankEffectSnap(row.stable_key, row.payout_reference, row.amount, row.outcome)
+            for row in session.execute(
+                select(
+                    BankEffect.stable_key,
+                    BankEffect.payout_reference,
+                    BankEffect.amount,
+                    BankEffect.outcome,
+                )
+                .where(true() if scope is None else known)
+                .order_by(BankEffect.stable_key, BankEffect.id)
+            )
+        )
 
 
 def _scope_keys(relay: SystemSnapshot) -> tuple[set[str], set[str]]:

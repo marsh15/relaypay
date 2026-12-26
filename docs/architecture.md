@@ -99,14 +99,19 @@ currency.
 Lookup outcomes: a verified success finalizes. A verified decline finalizes the capture as
 `FAILED` and emits a failure event without a journal. A verified pending reply, a 5xx, or a
 transport error keeps the operation `PROCESSING` with backoff (`min(2^(n-2), 60)` seconds).
-After five indeterminate lookups, or on invalid evidence (bad signature, schema, or mismatched
-identity), the
-operation moves to `REQUIRES_REVIEW`. An operator can then trigger one more lookup
+After five indeterminate lookups the operation moves to `REQUIRES_REVIEW`, where an operator sees it.
+The lookups go on, less and less often (at most 15 minutes apart), and the first final answer settles
+it, so an outage of the provider ends without a queue to clear by hand. Invalid evidence (bad
+signature, schema, or mismatched identity) also moves the operation to `REQUIRES_REVIEW`, and then the
+automatic lookups stop. An operator can trigger one at any time
 (`POST /api/v1/operations/{id}/retry_lookup`); the mutation is never resent, and a
-merchant repeating the command does not trigger a lookup. A signed,
+merchant repeating the command does not trigger a lookup. While the operation is still `PROCESSING`,
+a merchant repeating the command does trigger one, so a pending payment can be refreshed; ahead of the
+schedule, a lookup that learns nothing is not recorded and does not count. A signed,
 identity-bound "not found" keeps polling without counting toward that limit until
 `PROVIDER_NOT_FOUND_GRACE_SECONDS` after the recorded send. From then on it fails the operation
-with `PROVIDER_EFFECT_NOT_FOUND`, and the same rule fails never-sent payouts
+with `PROVIDER_EFFECT_NOT_FOUND`, and the same rule fails never-sent payouts. That is also why a
+process that was suspended for more than 30 seconds after recording a send does not make the call
 ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)).
 
 Other sections of the system reuse the same shape: payouts (`PayoutAttempt`), dispute
@@ -143,13 +148,15 @@ No network operation occurs inside these accounting transactions.
 
 Payout creation locks the merchant and appends a reservation without posting a journal. Each bank
 attempt has a stable numbered key and immutable mutation-send evidence committed before HTTP. Once
-sent, workers may only look up that key. Ambiguity retains the reservation (the poller re-selects
-`AMBIGUOUS` and `PREPARED` attempts and looks them up); verified decline releases it; verified
+sent, workers may only look up that key. Ambiguity retains the reservation (the poller looks
+`AMBIGUOUS` attempts up again, waiting as long as the attempt has already been unresolved, from one
+second to one minute); verified decline releases it; verified
 success atomically consumes it with one payout journal, balance transaction, terminal response,
 history record, and event.
 
 Connector configuration is environment scoped and versioned. Credential ciphertext and digests are
-immutable; a pending version is health-verified before explicit activation. Inbound webhook bytes
+immutable; a pending version must pass a health check of the platform's own simulator of that kind
+before it can be activated, which says nothing about the version's own address. Inbound webhook bytes
 are authenticated before parsing, stored exactly once, then claimed in short transactions;
 commerce synchronization occurs outside the RelayPay transaction against its separately
 credentialed database. Connector circuit state is stored and displayed, but traffic is not gated
@@ -170,7 +177,7 @@ The shared runtime handles maker-checker decisions and run reads.
 
 The "model" roles (settlement intent classification and narrative, risk findings, dispute
 drafting) are served by deterministic in-process providers wired in
-`apps/api/routes/admin.py`. The `StructuredModelProvider` protocol, `ProviderRouter` fallback, and
+`apps/api/routes/admin/`. The `StructuredModelProvider` protocol, `ProviderRouter` fallback, and
 the PII-tokenizing, delimiter-based prompt handling exist and are tested, but no vendor transport is
 configured for the application. `scripts/compare_live_providers.py` is the only code that contacts
 external model APIs, and only when vendor keys are set. See

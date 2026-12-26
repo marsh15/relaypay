@@ -73,3 +73,11 @@ def test_development_keeps_its_example_secrets() -> None:
         WEBHOOK_SECRET_ENCRYPTION_KEY="dev-only-generate-a-fernet-key",
     )
     assert settings.APP_ENV == "development"
+
+
+def test_a_rejected_secret_is_not_printed() -> None:
+    """The error ends up in the container log, again at every restart."""
+    with pytest.raises(ValidationError) as refused:
+        _production(SESSION_SECRET="too-short-but-real")
+    assert "SESSION_SECRET" in str(refused.value)
+    assert "too-short-but-real" not in str(refused.value)

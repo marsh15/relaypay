@@ -14,7 +14,7 @@ cp .env.example .env  # on a fresh checkout
 uv sync --frozen
 npm ci --ignore-scripts --prefix apps/console
 npm ci --ignore-scripts --prefix apps/edge
-docker compose up -d postgres redpanda
+docker compose up -d --wait postgres redpanda
 make migrate && make seed
 make check          # needs PostgreSQL and Redpanda; the Playwright journeys need the full stack
 ```
@@ -29,7 +29,8 @@ runs the evaluation suite, and measures performance evidence.
   `packages`, `apps`, and `scripts`. Code in `packages/relaypay` is organised by domain
   (`payments`, `ledger`, `event_delivery`, and so on), most with `models.py` and `service.py`.
 - **Tests.** `tests/unit` needs no services, except `test_payout_locking_spec.py`, which needs
-  PostgreSQL; `tests/integration` needs PostgreSQL, and the agent runtime tests also need Redpanda. Markers: `integration`, `concurrency`. Add a test for every
+  PostgreSQL; `tests/integration` needs PostgreSQL, and the agent runtime tests also need Redpanda. The markers are listed in
+  `pyproject.toml`; `make test` leaves out `core_spec` (`make core-spec`) and `live_psp`. Add a test for every
   behavior change and for every race or recovery path you touch.
 - **Console and edge.** `npm run lint`, `typecheck`, and `build` in `apps/console`;
   `make edge-check` for the Worker.
@@ -66,14 +67,12 @@ These rules carry the system's correctness; changes that bend them need an ADR.
 
 ## Changing the API
 
-- `/api/v1` is frozen against `contracts/openapi/api-v1-v0.6.0.json`; additive changes only.
-  `make api-contract` regenerates both documents in memory, compares them to the committed files,
-  and runs the compatibility check.
-- After an intentional change, rewrite the current contract with
-  `uv run python -m scripts.generate_openapi`, then run `make api-contract`.
-- The generated SDK under `packages/relaypay_sdk/_generated` must match the contract
-  (`make sdk-drift`). Regenerate it with `openapi-python-client` and the settings in
-  `openapi-python-client.yml`; there is no Make target that writes it.
+- `/api/v1` is frozen in `contracts/openapi/api-v1-frozen.json`. Never regenerate that file. `make
+  api-contract` compares the current contract with the code, and v1 with the frozen file, following
+  shared schemas.
+- After an intentional change, run `make api-generate`. It rewrites the current contract and the
+  generated SDK under `packages/relaypay_sdk/_generated`; `make api-contract` and `make sdk-drift`
+  then check both.
 - Update [docs/api/reference.md](docs/api/reference.md) and the
   [error catalog](docs/api/error-catalog.md) for new routes and error codes.
 

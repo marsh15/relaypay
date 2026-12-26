@@ -1,6 +1,6 @@
 """500-way payout race: N concurrent reservations against exactly N/2 payouts of funds.
 
-Parametrised over the legacy production path (control) and the three hand-written strategies.
+Parametrised over the legacy production path (control) and the three core strategies.
 Exactly ``N // 2`` requests must be RESERVED, the rest INSUFFICIENT, with no other error, no
 overdraft and balanced ledger journals. N defaults to 500 when the database allows >= 600
 connections (``compose.proof.yaml``), otherwise 80; override with ``PAYOUT_RACE_N``.

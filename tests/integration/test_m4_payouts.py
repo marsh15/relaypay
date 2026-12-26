@@ -1,7 +1,9 @@
 import hashlib
+import hmac
 import json
 import threading
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -10,8 +12,17 @@ from pydantic import BaseModel
 from relaypay.contracts import EmptyCommand
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
-from relaypay.idempotency import Fingerprint, build_fingerprint
-from relaypay.merchant_balances.service import derive_balances
+from relaypay.idempotency import (
+    Fingerprint,
+    build_fingerprint,
+    canonical_json_bytes,
+    digest_secret,
+)
+from relaypay.merchant_balances.service import (
+    create_merchant_account,
+    derive_balances,
+    list_admin_merchant_accounts,
+)
 from relaypay.mock_bank.models import BankAccount, BankEffect
 from relaypay.mock_bank.service import (
     apply_transfer,
@@ -19,6 +30,7 @@ from relaypay.mock_bank.service import (
     lookup_transfer,
     parse_command,
 )
+from relaypay.payments.models import Capture, PaymentIntent
 from relaypay.payouts import service as payout_service
 from relaypay.payouts.models import (
     Payout,
@@ -33,9 +45,11 @@ from relaypay.payouts.service import (
     create_payout,
     create_retry,
     dispatch_payout_attempt,
+    list_beneficiaries,
+    list_payouts,
 )
 from relaypay.provider_operations.service_types import ProviderObservation
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.integration.test_m3_merchant_balances import (
@@ -45,20 +59,24 @@ from tests.integration.test_m3_merchant_balances import (
     _successful_capture,
 )
 from tests.support import world as proof_world
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import bank_database_url, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
+from tests.support.overlap import overlapping
 from tests.support.world import (
+    balances,
     build_world,
+    fund_available,
     make_beneficiary,
     paid_payment,
     refund,
     request_payout,
+    retry_payout,
     settle,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-BANK_DATABASE_URL = "postgresql+psycopg://bank_app:bank_app_dev@localhost:55432/bank"
+BANK_DATABASE_URL = bank_database_url()
 BANK_ACCOUNT = "bank_m4_test"
 BANK_SECRET = "m4-synthetic-bank-secret"
 
@@ -561,3 +579,236 @@ def test_one_retry_key_on_two_failed_payouts_and_a_duplicate_beneficiary_conflic
         assert outcomes == ["CREATED", "IDEMPOTENCY_KEY_REUSED"]
     finally:
         engine.dispose()
+
+
+def test_a_duplicate_payout_request_that_waited_for_the_first_is_replayed() -> None:
+    """Both spend the whole balance under one key; the second used to be told it was too little."""
+    require_postgres()
+    application_name = "m4-duplicate-payout"
+    with relaypay_factory(application_name) as factory:
+        world = build_world(factory, label=application_name)
+        fund_available(factory, world, FakeProvider(), 100_000)
+        beneficiary = make_beneficiary(factory, world)
+        key = f"payout-{uuid.uuid4().hex}"
+        first: list[payout_service.CommandResult] = []
+
+        def reserve(session: Session) -> None:
+            # The first request, held open between its reservation and its commit.
+            first.append(
+                payout_service._create_payout_transaction(
+                    session,
+                    principal=world.admin_principal,
+                    environment_public_id=world.environment_public_id,
+                    merchant_public_id=world.merchant_public_id,
+                    beneficiary_public_id=beneficiary,
+                    amount=100_000,
+                    key_digest=digest_secret(key, world.key_pepper),
+                    fingerprint=_fingerprint(
+                        world.environment_public_id,
+                        PayoutBody(
+                            merchant_account_id=world.merchant_public_id,
+                            beneficiary_id=beneficiary,
+                            amount=100_000,
+                        ),
+                    ),
+                )
+            )
+
+        second = overlapping(
+            factory,
+            application_name,
+            reserve,
+            lambda: request_payout(factory, world, beneficiary, 100_000, key=key),
+        )
+
+    assert second.replayed
+    assert (second.status_code, second.body) == (first[0].status_code, first[0].body)
+
+
+def test_capped_payout_lists_keep_the_newest_records() -> None:
+    """Oldest first, a full list never showed another new payout, beneficiary or account."""
+    require_postgres()
+    with relaypay_factory("m4-newest-first") as factory:
+        world = build_world(factory, label="m4-newest-first")
+        fund_available(factory, world, FakeProvider(), 100_000)
+        beneficiaries = [make_beneficiary(factory, world) for _ in range(3)]
+        payouts = [
+            json.loads(request_payout(factory, world, beneficiaries[0], 1_000).body)["id"]
+            for _ in range(3)
+        ]
+        accounts = []
+        for number in range(3):
+            with factory() as session, session.begin():
+                account = create_merchant_account(
+                    session,
+                    organisation_id=world.organisation_id,
+                    environment_id=world.environment_id,
+                    reference=f"account-{number}",
+                    name=f"Synthetic account {number}",
+                    is_default=False,
+                )
+                accounts.append(account.public_id)
+        scope: dict[str, Any] = {
+            "principal": world.admin_principal,
+            "environment_public_id": world.environment_public_id,
+            "limit": 2,
+        }
+        with factory() as session, session.begin():
+            assert [item.public_id for item in list_payouts(session, **scope)] == payouts[:0:-1]
+            assert [
+                item.public_id for item in list_beneficiaries(session, **scope)
+            ] == beneficiaries[:0:-1]
+            # The default account stays first: callers without a choice of account use it.
+            assert [item.public_id for item in list_admin_merchant_accounts(session, **scope)] == [
+                world.merchant_public_id,
+                accounts[-1],
+            ]
+
+
+class SigningBank:
+    """A bank that signs whatever answer the test makes from the transfer it was sent."""
+
+    def __init__(self, answer: Callable[[dict[str, Any]], object]) -> None:
+        self.answer = answer
+        self.request: dict[str, Any] = {}
+
+    def mutate(self, request_bytes: bytes) -> ProviderObservation:
+        self.request = json.loads(request_bytes)
+        return self.lookup(account_id=BANK_ACCOUNT, stable_key=self.request["stableKey"])
+
+    def lookup(self, *, account_id: str, stable_key: str) -> ProviderObservation:
+        body = canonical_json_bytes(self.answer(self.request))
+        signature = hmac.new(BANK_SECRET.encode(), body, hashlib.sha256).hexdigest()
+        return ProviderObservation(200, body, {"X-Bank-Signature": signature})
+
+
+def _send(factory: sessionmaker[Session], payout: str, bank: SigningBank) -> None:
+    dispatch_payout_attempt(
+        factory,
+        payout_public_id=payout,
+        bank_account_id=BANK_ACCOUNT,
+        bank_signing_secret=BANK_SECRET,
+        transport=bank,
+    )
+
+
+def test_signed_bank_answers_that_cannot_be_used_as_they_are_never_block_the_payout() -> None:
+    require_postgres()
+    with relaypay_factory("m4-odd-answers") as factory:
+        world = build_world(factory, label="m4-odd-answers")
+        fund_available(factory, world, FakeProvider(), 100_000)
+        created = request_payout(factory, world, make_beneficiary(factory, world), 100_000)
+        payout = json.loads(created.body)["id"]
+        bank = SigningBank(lambda request: ["not", "an", "object"])
+
+        _send(factory, payout, bank)
+        with factory() as session, session.begin():
+            row = session.scalar(select(Payout).where(Payout.public_id == payout))
+            assert row is not None
+            assert (row.status, row.review_reason) == ("REQUIRES_REVIEW", "BANK_RESPONSE_INVALID")
+
+        bank.answer = lambda request: (
+            request | {"outcome": "DECLINED", "declineCode": "BENEFICIARY_REJECTED" * 9}
+        )
+        _send(factory, payout, bank)
+        with factory() as session, session.begin():
+            row = session.scalar(select(Payout).where(Payout.public_id == payout))
+            assert row is not None
+            assert (row.status, row.failure_code) == (
+                "FAILED",
+                ("BENEFICIARY_REJECTED" * 9)[:64],
+            )
+
+
+def test_repeating_the_payout_request_during_a_retry_shows_the_retry() -> None:
+    """It used to answer FAILED, as if nothing were being paid."""
+    require_postgres()
+    with relaypay_factory("m4-replay-in-retry") as factory:
+        world = build_world(factory, label="m4-replay-in-retry")
+        fund_available(factory, world, FakeProvider(), 100_000)
+        beneficiary, key = make_beneficiary(factory, world), f"payout-{uuid.uuid4().hex}"
+        payout = json.loads(request_payout(factory, world, beneficiary, 100_000, key=key).body)[
+            "id"
+        ]
+        _send(
+            factory,
+            payout,
+            SigningBank(lambda request: request | {"outcome": "DECLINED", "declineCode": "NO"}),
+        )
+        retry_payout(factory, world, payout)
+
+        repeated = request_payout(factory, world, beneficiary, 100_000, key=key)
+
+        answer = json.loads(repeated.body)
+        assert (repeated.status_code, repeated.replayed) == (202, True)
+        assert (answer["status"], answer["attemptNumber"], answer["failureCode"]) == (
+            "PROCESSING",
+            2,
+            None,
+        )
+        with factory() as session, session.begin():
+            steps = session.execute(
+                select(PayoutHistory.to_status)
+                .join(Payout, Payout.id == PayoutHistory.payout_id)
+                .where(Payout.public_id == payout)
+                .order_by(PayoutHistory.created_at)
+            ).scalars()
+            assert list(steps) == ["PROCESSING", "FAILED", "PROCESSING"]
+
+
+def test_settlement_moves_what_refunds_left_even_while_another_refund_is_being_created() -> None:
+    """A capture whose refund was being created used to be left out without a word."""
+    require_postgres()
+    with relaypay_factory("m4-settle-beside-refund") as factory:
+        world, provider = build_world(factory, label="m4-settle-beside-refund"), FakeProvider()
+        partly = paid_payment(factory, world, provider, amount=100_000)
+        refund(factory, world, partly.payment_id, 30_000, provider)
+        fully = paid_payment(factory, world, provider, amount=40_000)
+        refund(factory, world, fully.payment_id, 40_000, provider)
+        busy = paid_payment(factory, world, provider, amount=50_000)
+
+        with factory() as session, session.begin():
+            # The lock a new refund row takes on its capture until its transaction ends.
+            session.execute(
+                select(Capture.id)
+                .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
+                .where(PaymentIntent.public_id == busy.payment_id)
+                .with_for_update(read=True, key_share=True, of=Capture)
+            )
+            assert settle(factory, world) == 70_000 + 50_000
+
+        assert (balances(factory, world).pending, balances(factory, world).available) == (
+            0,
+            120_000,
+        )
+
+
+def _subquery_runs(node: dict[str, Any]) -> int:
+    own = node["Actual Loops"] if node.get("Parent Relationship") == "SubPlan" else 0
+    return own + sum(_subquery_runs(child) for child in node.get("Plans", []))
+
+
+def test_a_settlement_does_not_sum_refunds_of_captures_already_settled() -> None:
+    """It holds the merchant's row lock, so its work must not grow with settled history."""
+    require_postgres()
+    with relaypay_factory("m4-settlement-work") as factory:
+        world, provider = build_world(factory, label="m4-settlement-work"), FakeProvider()
+        for _ in range(3):
+            paid_payment(factory, world, provider, amount=10_000)
+        queries: list[tuple[str, Any]] = []
+
+        @event.listens_for(factory.kw["bind"], "before_cursor_execute")
+        def remember(_connection, _cursor, statement, parameters, _context, _many) -> None:
+            if "FOR NO KEY UPDATE OF captures" in statement:
+                queries.append((statement, parameters))
+
+        assert settle(factory, world) == 30_000
+
+        [(statement, parameters)] = queries
+        with factory() as session, session.begin():
+            [plan] = (
+                session.connection()
+                .exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", parameters)
+                .scalar_one()
+            )
+        assert _subquery_runs(plan["Plan"]) == 0

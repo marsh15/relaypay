@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.merchant_balances.models import BalanceTransaction, SettlementItem, SettlementRun
+from relaypay.money import format_rupees as rupees
 from relaypay.payments.models import Capture, PaymentIntent, Refund
 from relaypay.settlement_intelligence.models import (
     SettlementForecast,
@@ -64,9 +66,12 @@ class DeterministicResult:
     trace: tuple[str, ...]
     required_citation_ids: tuple[str, ...]
     citations_truncated: bool = False
+    # The payments the answer is about, for an operator to open. Not part of the narrative's brief.
+    payments: tuple[dict[str, object], ...] = ()
 
     def payload(self) -> dict[str, object]:
         return {
+            **({"payments": list(self.payments)} if self.payments else {}),
             "intent": self.intent,
             "numbers": dict(self.numbers),
             "dates": dict(self.dates),
@@ -191,50 +196,40 @@ def _unsettled_captures(
     scope: QueryScope,
     *,
     max_captured_at: datetime,
-    min_captured_at: datetime | None = None,
-    include_settled: bool = False,
 ) -> list[Capture]:
     # Captures carry no merchant column; the merchant is the payment intent's.
     # An environment can hold several merchant accounts, so every capture and
     # refund query joins through the intent to stay inside the asked merchant.
-    statement = (
-        select(Capture)
-        .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
-        .where(
-            Capture.organisation_id == scope.organisation_id,
-            Capture.environment_id == scope.environment_id,
-            PaymentIntent.merchant_account_id == scope.merchant_account_id,
-            Capture.status == "SUCCEEDED",
-            Capture.captured_at <= max_captured_at,
-        )
-        .order_by(Capture.captured_at, Capture.id)
+    return list(
+        session.scalars(
+            select(Capture)
+            .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
+            .outerjoin(SettlementItem, SettlementItem.capture_id == Capture.id)
+            .where(
+                Capture.organisation_id == scope.organisation_id,
+                Capture.environment_id == scope.environment_id,
+                PaymentIntent.merchant_account_id == scope.merchant_account_id,
+                Capture.status == "SUCCEEDED",
+                Capture.captured_at <= max_captured_at,
+                SettlementItem.id.is_(None),
+            )
+            .order_by(Capture.captured_at, Capture.id)
+        ).all()
     )
-    if not include_settled:
-        statement = statement.join(
-            SettlementItem, SettlementItem.capture_id == Capture.id, isouter=True
-        ).where(SettlementItem.id.is_(None))
-    if min_captured_at is not None:
-        statement = statement.where(Capture.captured_at > min_captured_at)
-    return list(session.scalars(statement).all())
 
 
-def _receivable_balance(
-    session: Session, scope: QueryScope, *, as_of: datetime, since: datetime | None = None
-) -> int:
-    statement = select(func.coalesce(func.sum(BalanceTransaction.receivable_delta), 0)).where(
-        BalanceTransaction.organisation_id == scope.organisation_id,
-        BalanceTransaction.environment_id == scope.environment_id,
-        BalanceTransaction.merchant_account_id == scope.merchant_account_id,
-        BalanceTransaction.created_at <= as_of,
-    )
-    if since is not None:
-        # Receivable created since a moment: settlement runs only consume
-        # receivable, so their negative deltas are not new positions.
-        statement = statement.where(
-            BalanceTransaction.created_at > since,
-            BalanceTransaction.transaction_type != "SETTLEMENT",
+def _receivable_balance(session: Session, scope: QueryScope, *, as_of: datetime) -> int:
+    return int(
+        session.scalar(
+            select(func.coalesce(func.sum(BalanceTransaction.receivable_delta), 0)).where(
+                BalanceTransaction.organisation_id == scope.organisation_id,
+                BalanceTransaction.environment_id == scope.environment_id,
+                BalanceTransaction.merchant_account_id == scope.merchant_account_id,
+                BalanceTransaction.created_at <= as_of,
+            )
         )
-    return int(session.scalar(statement) or 0)
+        or 0
+    )
 
 
 def _succeeded_refunds(
@@ -307,6 +302,16 @@ def _pending_refunds(
     ]
 
 
+def _refunded_by_capture(
+    session: Session, scope: QueryScope, *, end: datetime
+) -> dict[uuid.UUID, int]:
+    """What succeeded refunds took from the pending payable of each unsettled capture."""
+    refunded: dict[uuid.UUID, int] = {}
+    for refund, taken in _pending_refunds(session, scope, end=end):
+        refunded[refund.capture_id] = refunded.get(refund.capture_id, 0) + taken
+    return refunded
+
+
 def _policy_numbers(window: PolicyWindow) -> dict[str, int]:
     return {
         "cutoffHour": window.cutoff_hour,
@@ -367,7 +372,7 @@ def why_lower_settlement(
         )
         steps.append(
             f"Latest pre-cutoff forecast {forecast.public_id} (sequence {forecast.sequence}) "
-            f"expected settlement {forecast.expected_settlement_amount} paise from "
+            f"expected settlement {rupees(forecast.expected_settlement_amount)} from "
             f"{forecast.capture_count} captures."
         )
     else:
@@ -378,29 +383,37 @@ def why_lower_settlement(
 
     day_start, day_end = local_day_bounds(window, question_date)
     trace.append(
-        "query:settled_today join=(settlement_items, settlement_runs) "
-        "filters=(scope, completed_at within local day)"
+        "query:settled_today join=(settlement_runs, settlement_items, balance_transactions by "
+        "journal) filters=(scope, completed_at within local day)"
     )
-    settled_rows = list(
-        session.execute(
-            select(SettlementRun, func.coalesce(func.sum(SettlementItem.amount), 0))
-            .join(SettlementItem, SettlementItem.settlement_run_id == SettlementRun.id)
-            .where(
-                SettlementRun.organisation_id == scope.organisation_id,
-                SettlementRun.environment_id == scope.environment_id,
-                SettlementRun.merchant_account_id == scope.merchant_account_id,
-                SettlementRun.status == "COMPLETED",
-                SettlementRun.completed_at >= day_start,
-                SettlementRun.completed_at < day_end,
-            )
-            .group_by(SettlementRun.id)
-            .order_by(SettlementRun.created_at, SettlementRun.id)
-        ).all()
+    runs_today = (
+        SettlementRun.organisation_id == scope.organisation_id,
+        SettlementRun.environment_id == scope.environment_id,
+        SettlementRun.merchant_account_id == scope.merchant_account_id,
+        SettlementRun.status == "COMPLETED",
+        SettlementRun.completed_at >= day_start,
+        SettlementRun.completed_at < day_end,
     )
-    actual_settlement = sum(int(amount) for _, amount in settled_rows)
+    settled_rows = session.execute(
+        select(
+            SettlementRun,
+            func.sum(SettlementItem.amount),
+            func.sum(BalanceTransaction.available_delta),
+        )
+        .join(SettlementItem, SettlementItem.settlement_run_id == SettlementRun.id)
+        .join(BalanceTransaction, BalanceTransaction.journal_id == SettlementItem.journal_id)
+        .where(*runs_today)
+        .group_by(SettlementRun.id)
+        .order_by(SettlementRun.created_at, SettlementRun.id)
+    ).all()
+    # The forecast is after the receivable offset, so compare it with what the runs credited.
+    settled_before_offset = sum(int(amount) for _, amount, _ in settled_rows)
+    actual_settlement = sum(int(credited) for _, _, credited in settled_rows)
+    receivable_offset = settled_before_offset - actual_settlement
     numbers["actualSettlement"] = actual_settlement
+    numbers["actualReceivableOffsetTotal"] = receivable_offset
     numbers["settledRunCount"] = len(settled_rows)
-    for run, amount in settled_rows:
+    for run, amount, _ in settled_rows:
         if not citations.add(
             Citation(
                 record_type="settlement_run",
@@ -411,26 +424,31 @@ def why_lower_settlement(
             )
         ):
             break
-    steps.append(f"Completed settlement runs in the local day settled {actual_settlement} paise.")
+    steps.append(
+        f"Completed settlement runs in the local day settled {rupees(settled_before_offset)}, "
+        f"kept {rupees(receivable_offset)} of it to repay merchant receivable from refunds, and "
+        f"credited {rupees(actual_settlement)}."
+    )
 
     if forecast is not None:
-        forecast_captures = list(
-            session.scalars(
-                select(Capture)
-                .join(
-                    SettlementForecastItem,
-                    SettlementForecastItem.capture_id == Capture.id,
-                )
-                .where(
-                    SettlementForecastItem.organisation_id == scope.organisation_id,
-                    SettlementForecastItem.environment_id == scope.environment_id,
-                    SettlementForecastItem.forecast_id == forecast.id,
-                    SettlementForecastItem.item_type == "CAPTURE",
-                )
-            ).all()
-        )
-        forecast_capture_ids = {capture.id for capture in forecast_captures}
-        cutoff = cutoff_at(window, question_date)
+        forecast_captures = session.execute(
+            select(
+                Capture.id,
+                SettlementForecastItem.amount,
+                SettlementItem.amount,
+                SettlementRun.completed_at,
+            )
+            .join(SettlementForecastItem, SettlementForecastItem.capture_id == Capture.id)
+            .outerjoin(SettlementItem, SettlementItem.capture_id == Capture.id)
+            .outerjoin(SettlementRun, SettlementRun.id == SettlementItem.settlement_run_id)
+            .where(
+                SettlementForecastItem.organisation_id == scope.organisation_id,
+                SettlementForecastItem.environment_id == scope.environment_id,
+                SettlementForecastItem.forecast_id == forecast.id,
+                SettlementForecastItem.item_type == "CAPTURE",
+            )
+        ).all()
+        forecast_capture_ids = {capture_id for capture_id, *_ in forecast_captures}
         late_refunds = _taken_from_pending(
             session,
             [
@@ -449,42 +467,76 @@ def why_lower_settlement(
                 break
         steps.append(
             f"Refunds succeeded after the forecast was recorded reduced the outcome by "
-            f"{late_refund_total} paise across {len(late_refunds)} refunds."
+            f"{rupees(late_refund_total)} across {len(late_refunds)} refunds."
         )
-        late_captures = [
-            capture
-            for capture in _unsettled_captures(
-                session,
-                scope,
-                max_captured_at=cutoff,
-                min_captured_at=forecast.created_at,
-                include_settled=True,
-            )
-            if capture.id not in forecast_capture_ids
-        ]
-        # Net, like the forecast; settled ones count too, since the question
-        # is usually asked after the day's run has settled them.
-        late_capture_total = sum(capture.net_amount for capture in late_captures)
-        numbers["lateCaptureTotal"] = late_capture_total
-        numbers["lateCaptureCount"] = len(late_captures)
+        amounts: defaultdict[str, list[int]] = defaultdict(list)
+        # What the day's runs settled beyond the forecast. A capture that fits no line is left for
+        # the unexplained remainder.
+        line = case(
+            (Capture.captured_at > forecast.cutoff_at, "afterCutoffCapture"),
+            (SettlementRun.completed_at <= forecast.created_at, "settledBeforeForecast"),
+            (Capture.captured_at > forecast.created_at, "lateCapture"),
+            else_="",
+        )
+        for capture_id, key, amount in session.execute(
+            select(Capture.id, line, SettlementItem.amount)
+            .join(SettlementItem, SettlementItem.capture_id == Capture.id)
+            .join(SettlementRun, SettlementRun.id == SettlementItem.settlement_run_id)
+            .where(*runs_today)
+        ).all():
+            if capture_id not in forecast_capture_ids:
+                amounts[key].append(amount)
+        refunded = _refunded_by_capture(session, scope, end=as_of)
+        for capture_id, forecast_amount, settled_amount, completed_at in forecast_captures:
+            if completed_at is None:
+                remaining = forecast_amount - refunded.get(capture_id, 0)
+                if remaining > 0:
+                    amounts["notSettled"].append(remaining)
+            elif completed_at < day_start:
+                amounts["settledEarlier"].append(settled_amount)
+            elif completed_at >= day_end:
+                amounts["notSettled"].append(settled_amount)
+        for key, text in (
+            ("lateCapture", "Captures made after the forecast but before the cutoff added"),
+            (
+                "afterCutoffCapture",
+                "Captures made after the cutoff but settled the same local day added",
+            ),
+            (
+                "settledBeforeForecast",
+                "Runs of the day that finished before the forecast was recorded had settled",
+            ),
+            ("settledEarlier", "Of the forecast, runs of an earlier day had already settled"),
+            ("notSettled", "Of the forecast, the day's runs did not settle"),
+        ):
+            numbers[f"{key}Total"] = sum(amounts[key])
+            numbers[f"{key}Count"] = len(amounts[key])
+            steps.append(f"{text} {rupees(sum(amounts[key]))} across {len(amounts[key])} captures.")
+        offset_change = receivable_offset - forecast.receivable_offset_total
+        numbers["receivableOffsetDelta"] = offset_change
         steps.append(
-            f"Captures recorded after the forecast but before the cutoff added "
-            f"{late_capture_total} paise across {len(late_captures)} captures."
+            f"The runs kept {rupees(receivable_offset)} for merchant receivable where the forecast "
+            f"expected {rupees(forecast.receivable_offset_total)}, a difference of "
+            f"{rupees(offset_change)}."
         )
-        receivable_change = _receivable_balance(
-            session, scope, as_of=as_of, since=forecast.created_at
-        )
-        numbers["receivableOffsetDelta"] = receivable_change
+        delta = actual_settlement - forecast.expected_settlement_amount
+        numbers["settlementDelta"] = delta
         steps.append(
-            f"Receivable positions created after the forecast divert {receivable_change} "
-            f"paise of captured value from this payout."
+            f"Settlement delta: actual {rupees(actual_settlement)} minus forecast "
+            f"{rupees(forecast.expected_settlement_amount)} equals {rupees(delta)}."
         )
-        numbers["settlementDelta"] = actual_settlement - forecast.expected_settlement_amount
-        steps.append(
-            f"Settlement delta: actual {actual_settlement} minus forecast "
-            f"{forecast.expected_settlement_amount} equals "
-            f"{numbers['settlementDelta']} paise."
+        unexplained = delta - (
+            numbers["lateCaptureTotal"]
+            + numbers["afterCutoffCaptureTotal"]
+            + numbers["settledBeforeForecastTotal"]
+            - late_refund_total
+            - numbers["settledEarlierTotal"]
+            - numbers["notSettledTotal"]
+            - offset_change
         )
+        numbers["unexplainedDelta"] = unexplained
+        if unexplained:
+            steps.append(f"{rupees(unexplained)} of the delta is not explained by these records.")
     else:
         numbers["settlementDelta"] = actual_settlement
 
@@ -514,9 +566,7 @@ def unsettled_payments(
     as_of: datetime,
 ) -> DeterministicResult:
     numbers = _policy_numbers(window)
-    refunded: dict[uuid.UUID, int] = {}
-    for refund, taken in _pending_refunds(session, scope, end=as_of):
-        refunded[refund.capture_id] = refunded.get(refund.capture_id, 0) + taken
+    refunded = _refunded_by_capture(session, scope, end=as_of)
     # Owed to the merchant: net of fees and GST, less what refunds already took back. A fully
     # refunded capture has nothing left to settle, and no run will ever settle it.
     owed = [
@@ -530,18 +580,40 @@ def unsettled_payments(
         "Selected succeeded captures in scope with no settlement item.",
         "Subtracted what succeeded refunds took from pending and dropped captures with "
         "nothing left to settle.",
-        f"Summed {numbers['unsettledTotal']} paise across {len(captures)} unsettled captures.",
+        f"Summed {rupees(numbers['unsettledTotal'])} across {len(captures)} unsettled captures.",
     ]
     citations = _CitationList()
     citations.add(_policy_citation(policy, window))
     arrivals: set[str] = set()
-    for capture in captures:
+    intents = {
+        intent.id: intent
+        for intent in session.scalars(
+            select(PaymentIntent).where(
+                PaymentIntent.id.in_([capture.payment_intent_id for capture in captures])
+            )
+        )
+    }
+    payments: list[dict[str, object]] = []
+    for capture, remaining in owed:
+        if remaining <= 0:
+            continue
         if not citations.add(_capture_citation(capture)):
             break
+        arrival: str | None = None
         if capture.captured_at is not None:
-            arrivals.add(
-                arrival_date(window, business_date_of(window, capture.captured_at)).isoformat()
-            )
+            arrival = arrival_date(
+                window, business_date_of(window, capture.captured_at)
+            ).isoformat()
+            arrivals.add(arrival)
+        intent = intents[capture.payment_intent_id]
+        payments.append(
+            {
+                "paymentIntentId": intent.public_id,
+                "merchantReference": intent.merchant_reference,
+                "amount": remaining,
+                "expectedArrival": arrival,
+            }
+        )
     if captures:
         steps.append(
             f"Applied policy {policy.public_id} to each capture: expected arrival is the "
@@ -568,6 +640,7 @@ def unsettled_payments(
         ),
         required_citation_ids=tuple(citations.required),
         citations_truncated=citations.truncated,
+        payments=tuple(payments),
     )
 
 
@@ -625,9 +698,9 @@ def refund_cash_impact(
         f"Selected refunds that succeeded between local midnight {day_start.isoformat()} "
         f"and {window_end.isoformat()}.",
         "Joined each refund journal to its immutable balance transaction projection.",
-        f"Cash impact: {reduces_pending} paise reduced pending payable, {draws_available} "
-        f"paise drew from available payable, and {creates_receivable} paise created "
-        f"merchant receivable.",
+        f"Cash impact: {rupees(reduces_pending)} reduced pending payable, "
+        f"{rupees(draws_available)} drew from available payable, and "
+        f"{rupees(creates_receivable)} created merchant receivable.",
     ]
     return DeterministicResult(
         intent="REFUND_IMPACT",
@@ -679,12 +752,13 @@ def expected_arrival_tomorrow(
     numbers["receivableOffsetTotal"] = offset
     numbers["expectedSettlement"] = expected
     steps = [
-        f"Tomorrow is business date {business_date.isoformat()} with cutoff {cutoff.isoformat()}.",
-        f"Eligible unsettled captures total {capture_total} paise across {len(captures)} captures.",
-        f"Succeeded refunds took {refund_total} paise of those captures back from pending.",
-        f"Open receivable of {receivable} paise offsets the payout by {offset} paise.",
-        f"Expected settlement: {capture_total} - {refund_total} - {offset} = "
-        f"{expected} paise arriving {arrival.isoformat()}.",
+        f"The next business date is {business_date.isoformat()}, with cutoff {cutoff.isoformat()}.",
+        f"Eligible unsettled captures total {rupees(capture_total)} "
+        f"across {len(captures)} captures.",
+        f"Succeeded refunds took {rupees(refund_total)} of those captures back from pending.",
+        f"Open receivable of {rupees(receivable)} offsets the payout by {rupees(offset)}.",
+        f"Expected settlement: {rupees(capture_total)} - {rupees(refund_total)} - "
+        f"{rupees(offset)} = {rupees(expected)} arriving {arrival.isoformat()}.",
     ]
     citations = _CitationList()
     citations.add(_policy_citation(policy, window))

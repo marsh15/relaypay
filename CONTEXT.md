@@ -20,7 +20,8 @@ An immutable normalized provider fact parsed from a Statement Import.
 _Avoid_: Transaction, payment
 
 **Reconciliation Run**:
-One algorithm-versioned comparison of a Statement Import with RelayPay's internal evidence.
+One algorithm-versioned comparison of a Statement Import with RelayPay's internal evidence. An
+administrator or an operations analyst can retry a failed run; its Statement Import is never imported twice.
 _Avoid_: Reconciliation, job
 
 **Match**:
@@ -46,6 +47,11 @@ _Avoid_: Approval
 An operator state closing a Mismatch with a note or link to an existing compensating journal; it
 does not create or alter a financial outcome.
 _Avoid_: Reconciliation fix
+
+**Contradicted Result**:
+A finished operation, payout or recovery action that later evidence says ended differently. Neither the
+result nor the evidence changes; a person settles the difference outside RelayPay and records it in a note.
+_Avoid_: Mismatch, correction
 
 ## Merchant balances and settlement
 
@@ -90,7 +96,8 @@ _Avoid_: Backfill rewrite
 
 **Settlement Policy**:
 An immutable, versioned timing rule for one Merchant Account: one IANA timezone, one daily cutoff,
-a T+0/T+1/T+2 weekday delay, and include-or-skip weekends.
+a T+0/T+1/T+2 weekday delay, and include-or-skip weekends. What happens after the cutoff, or on a
+skipped weekend, belongs to the next business date, which is never a skipped Saturday or Sunday.
 _Avoid_: Payout schedule, editable rule
 
 **Settlement Forecast**:
@@ -194,7 +201,8 @@ An immutable request for one subscription payment within a billing period.
 _Avoid_: Charge, bill
 
 **Recurring Payment Attempt**:
-Immutable provider evidence for one numbered attempt to pay an invoice.
+Immutable provider evidence for one numbered attempt to pay an invoice. An attempt first reported as
+unknown keeps that report and gains a second record when its outcome is verified.
 _Avoid_: Retry, transaction
 
 **Recovery Case**:
@@ -202,7 +210,9 @@ The bounded, terminal-safe workflow opened by one verified failed recurring paym
 _Avoid_: Dunning campaign, retry loop
 
 **Scheduled Action**:
-A policy-authorized payment retry or message that has not yet produced an external effect.
+A policy-authorized payment retry or message that has not yet produced an external effect. The
+policy's gap to the next one of its kind counts from when it was really sent; one that is cancelled
+keeps the reason.
 _Avoid_: Job, timer
 
 **Communication Record**:

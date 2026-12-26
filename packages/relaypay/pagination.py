@@ -2,9 +2,13 @@ import base64
 import hashlib
 import hmac
 import json
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from sqlalchemy import Select, literal, tuple_
+from sqlalchemy.orm import Session
 
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
@@ -98,3 +102,36 @@ def decode_cursor(
         raise
     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
         raise invalid_cursor() from error
+
+
+def newest_page[Row](
+    session: Session,
+    statement: Select[tuple[Row]],
+    model: type[Any],
+    *,
+    limit: int,
+    after: str | None,
+    filters: dict[str, object],
+    secret: str,
+) -> tuple[list[Row], str | None]:
+    """One page of ``model`` rows, newest first, and the cursor of the next page if there is one."""
+    if after is not None:
+        position = decode_cursor(after, filters=filters, secret=secret)
+        try:
+            identifier = uuid.UUID(position.identifier)
+        except ValueError as error:
+            raise invalid_cursor() from error
+        statement = statement.where(
+            tuple_(model.created_at, model.id)
+            < tuple_(literal(position.created_at), literal(identifier))
+        )
+    rows: list[Any] = list(
+        session.scalars(
+            statement.order_by(model.created_at.desc(), model.id.desc()).limit(limit + 1)
+        )
+    )
+    page = rows[:limit]
+    if len(rows) <= limit:
+        return page, None
+    last = CursorPosition(page[-1].created_at, str(page[-1].id))
+    return page, encode_cursor(last, filters=filters, secret=secret)

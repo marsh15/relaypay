@@ -11,6 +11,9 @@
 x-chaos-environment: &chaos-environment
   RELAYPAY_CRASH_MODE: exit
   RELAYPAY_CRASH_SEED: ${RELAYPAY_CRASH_SEED:-1}
+  # The shortest allowed, so that a request the counterparty never received is settled within the
+  # sweep's drain time.
+  PROVIDER_NOT_FOUND_GRACE_SECONDS: "60"
 
 services:
   api:

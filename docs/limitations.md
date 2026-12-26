@@ -17,10 +17,9 @@
   settles three seconds after the request). The customer's approval is simulated, and `nextAction`
   carries a placeholder VPA.
 - Synthetic INR data only; no card, bank, UPI, KYC, PII, real settlement, real fee schedule, dispute,
-  or chargeback processing. The schema and finalizer carry synthetic per-merchant fee schedules and
-  the platform fee and GST fields (D7). The fee calculation,
-  `packages/relaypay/fees/calculator.py::compute_capture_fee`, is integer-paise only; the schedules
-  it reads are synthetic.
+  or chargeback processing. An administrator sets a synthetic fee schedule per merchant account; without
+  one, fees and GST are zero, as in the seeded demo. The fee calculation,
+  `packages/relaypay/fees/calculator.py::compute_capture_fee`, is integer-paise only.
 - Every counterparty is a local simulator: one deterministic mock provider, one mock bank, one mock
   commerce store, in-memory dispute and recovery networks, static merchant-site snapshots, and one
   exact allowlisted bundled receiver. The dispute network keeps submissions in memory, so a restart
@@ -35,6 +34,13 @@
   external model APIs; it needs vendor keys, is inert without them, and never runs in CI.
 - One capture per payment, of up to the authorized amount; the remainder is released (partial
   capture, M16). Bounded evidence sizes are deliberate demonstration constraints.
+- A declined capture fails the payment for good. The payment can be neither captured again nor voided,
+  so the customer's hold stays until the provider lets it lapse (`AUTH_HOLD_SECONDS`, 7 days by
+  default). Ordering again means a new payment.
+- RelayPay cannot recall a request it has made. A process suspended between its last clock check and
+  the call itself, for longer than the not-found grace period, could still send a request whose
+  operation has been failed. The evidence is then kept and reported, not corrected
+  ([ADR-011](adr/011-signed-not-found-is-proof-of-absence.md)).
 - Reconciliation accepts statements from the synthetic payment provider only; there are no
   connector-specific statement formats. The multipart import is bounded (1 MiB, 10,000 items). The
   streamed CSV import has no memory bound beyond the 512 MiB and 10 million item caps and was
@@ -47,30 +53,52 @@
   are excluded. Historical account-wide imports and their evidence are retained in storage, with
   their mismatches excluded from tenant-facing reads and actions. Mismatch resolution records
   notes and can link an existing compensating journal. Payment, provider, and ledger outcomes
-  stay unchanged. There is no path that posts a `COMPENSATION` journal.
+  stay unchanged. There is no path that posts a `COMPENSATION` journal. A reconciliation run that
+  failed is not matched again on its own, including one from the daily import, whose day then counts
+  as imported. An administrator or an analyst retries it in the console or with
+  `POST /reconciliation-runs/{id}/retry`.
 - A settlement question is answered once per merchant, calendar date in the policy timezone and
   normalized text. Asking the same text again on the same date replays the first answer, even when
   captures or refunds have landed since; the next date answers it afresh. Changing the wording, or
-  waiting for the next date, is the only way to get a fresh answer within a day. An answer cites at
+  waiting for the next date, is the only way to get a fresh answer within a day. That includes a
+  question that failed, for example with `MODEL_BUDGET_EXHAUSTED`. An answer cites at
   most 100 records and sets `citationsTruncated` when it left some out; its totals still cover all of
   them.
-- Merchant settlement and payout administration are API-first. The synthetic bank is a
-  deterministic test boundary, not a real transfer rail.
+- The console settles an account, retries a failed payout, sets fees and revokes API keys. Creating a payout,
+  a beneficiary, a merchant account, an API key or a connector is done
+  [through the API](api/reference.md#working-from-a-script), and so are a key's rotation and scopes and the
+  organisation's memberships. No route creates a user or changes a password: `make seed` creates the demo
+  accounts, and `scripts.bootstrap_platform_admin` creates the administrator of a hosted sandbox.
+- The synthetic bank is a deterministic test boundary, not a real transfer rail.
 - A ledger settlement run has no cutoff or business calendar. An admin starts it per merchant,
   and it moves every succeeded, unsettled capture, net of fees, GST and refunds, out of pending.
   It first clears any merchant receivable and credits the rest to available. Timestamps are
   stored in UTC. Only settlement intelligence applies a cutoff, T+N delay and weekend rule, by
   default 17:00 Asia/Kolkata (ADR 008).
-- Connector and commerce integrations are synthetic. Version health checks record connector
-  circuit state for operator visibility. Payment and payout dispatch use their own simulator clients.
+- Connector and commerce integrations are synthetic. A version health check records connector
+  circuit state for operator visibility. It calls the platform's configured simulator for the
+  connector's kind, never the version's own base URL, credential or timeout, so a verified version
+  proves nothing about its address. Payment and payout dispatch use their own simulator clients.
   Commerce covers orders and refunds and excludes inventory, fulfillment, and taxes.
-- The portfolio scenario creates synthetic dispute inputs. Operators draft, approve, and submit
-  the resulting packages in the console. Re-submitting a package looks up ambiguous submissions. If the
+- RelayPay receives no disputes from a card network. An operator records one, in the console or through the
+  API, with what the merchant knows; `make portfolio-demo` creates one too. Operators then draft, approve and
+  submit the package in the console. Re-submitting a package looks up ambiguous submissions. If the
   network still reports "never received" 15 minutes after the send, the attempt fails and the case
   goes to review. Nothing is resent automatically.
   The recovery demo creates recurring-payment failures through an admin route.
 - The recovery network's "not found" is unsigned and held in memory, so a payment retry that never
   reached it holds back the case's later retries until the case closes (ADR-007).
+- While an attempt the merchant reported as `TRANSPORT_UNKNOWN` has no verified outcome, recovery does
+  not charge that invoice. If nobody ever reports the outcome, the case ends as `POLICY_EXPIRED`
+  without a retry.
+- Recovery sends at most one overdue charge and one overdue message per case at a time. After a stop
+  the later ones move so that the policy's gaps count from the late send, and one that would fall
+  after the recovery window is cancelled as `POLICY_EXPIRED`. A long stop therefore means fewer
+  attempts, never a burst.
+- An opt-out ends one recovery case, not contact with the customer. If a later invoice is declined, a
+  new case writes to the customer on the channels the subscription was recorded with. That consent
+  cannot be changed: a subscription sent again with other channels answers `409`
+  `SUBSCRIPTION_SOURCE_CONFLICT`.
 
 ## Events and messaging
 
@@ -119,6 +147,9 @@
 - Local Compose seeds two demo organisations with public development passwords. The production
   overlay requires private operator provisioning and disables existing demo identities and their
   original organisations.
+- Nothing records which API key sent a request. A key shows when each of its versions was last used, and the
+  request log has the organisation and the environment. The audit log covers operators' commands; a
+  payment's own history covers the merchant's.
 - Login rate limits are per API process. At most three password checks run at once, because each
   one holds 64 MiB; a sign-in that waits more than two seconds gets `503 LOGIN_BUSY`. The production overlay trusts the forwarded client
   address only from its dedicated Caddy ingress address. Development console users share the
@@ -200,9 +231,9 @@
 
 ## Verification
 
-- The 16 money invariants are evaluated by `packages/relaypay/proof/invariants.py` on every chaos
+- The 20 money invariants are evaluated by `packages/relaypay/proof/invariants.py` on every chaos
   seed and by the specification tests. A clean run is evidence for the schedules and seeds it
-  covered. On 2026-11-26, 20 seeds of 1,000 operations each reported zero violations.
+  covered. On 2026-12-26, 20 seeds of 1,000 operations each reported zero violations.
   See [release test evidence](test-evidence.md) and [resilience proofs](operations/resilience-proofs.md).
 - The 2026-11-03 source audit ([report](security/audits/2026-11-03/REPORT.md)) reviewed commit
   `41f3774` plus a pre-existing working-tree edit. It retained 0 confirmed vulnerabilities, 24

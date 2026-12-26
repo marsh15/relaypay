@@ -168,6 +168,16 @@ def test_over_long_event_id_is_refused_before_storage(factory: sessionmaker[Sess
     assert (refused.value.code, refused.value.http_status) == ("INVALID_WEBHOOK_EVENT_ID", 400)
 
 
+@pytest.mark.parametrize("stable_key", ["authorize:" + "x" * 128, "authorize:\x00", ""])
+def test_a_stable_key_that_cannot_be_stored_is_refused(
+    factory: sessionmaker[Session], stable_key: str
+) -> None:
+    headers, body = signed_event({"stableKey": stable_key})
+    with pytest.raises(RelayPayError) as refused:
+        _accept(factory, headers, body)
+    assert (refused.value.http_status, refused.value.code) == (400, "INVALID_PSP_EVENT")
+
+
 def test_stale_signed_event_is_refused(factory: sessionmaker[Session]) -> None:
     headers, body = signed_event(
         {"stableKey": "authorize:pay_x", "outcome": "SUCCEEDED"},

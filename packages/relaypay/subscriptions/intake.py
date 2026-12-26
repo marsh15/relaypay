@@ -24,7 +24,9 @@ from relaypay.subscriptions.models import (
 from relaypay.subscriptions.service import (
     ensure_default_policy,
     open_recovery_case,
+    record_decline,
     record_payment_attempt,
+    record_recovered_payment,
 )
 
 RECOVERY_DEFINITION_STEPS: list[dict[str, object]] = [{"key": "recover", "kind": "SYSTEM"}]
@@ -36,7 +38,7 @@ class RecurringPaymentFailedPayload(BaseModel):
     invoice_id: str = Field(alias="invoiceId", pattern=r"^inv_[0-9a-f]{32}$")
     provider_attempt_id: str = Field(alias="providerAttemptId", min_length=1, max_length=128)
     provider_code: str = Field(alias="providerCode", min_length=1, max_length=64)
-    outcome: Literal["VERIFIED_FAILED", "TRANSPORT_UNKNOWN"]
+    outcome: Literal["VERIFIED_FAILED", "VERIFIED_SUCCEEDED", "TRANSPORT_UNKNOWN"]
     evidence: dict[str, object]
 
 
@@ -58,20 +60,21 @@ class RecurringPaymentFailedEnvelope(BaseModel):
 class RecoveryIntakeResult:
     attempt: RecurringPaymentAttempt
     case: RecoveryCase | None
+    replayed: bool = False
 
 
 def assert_pii_free_evidence(value: object, *, depth: int = 0) -> None:
     if depth > 6:
         raise RelayPayError(
             code="EVENT_EVIDENCE_TOO_DEEP",
-            message="Recurring payment evidence exceeds nesting limit",
+            message="Evidence is nested too deeply",
             http_status=422,
         )
     if isinstance(value, str):
         if tokenize_pii(value).values:
             raise RelayPayError(
                 code="EVENT_CONTAINS_PII",
-                message="Recurring payment event evidence must be tokenized",
+                message="Evidence must not contain personal data",
                 http_status=422,
             )
         return
@@ -85,7 +88,7 @@ def assert_pii_free_evidence(value: object, *, depth: int = 0) -> None:
             if any(token in key.casefold().replace("_", "") for token in blocked):
                 raise RelayPayError(
                     code="EVENT_CONTAINS_PII",
-                    message="Recurring payment event evidence contains a forbidden field",
+                    message="Evidence must not have a field for personal data",
                     http_status=422,
                 )
             assert_pii_free_evidence(item, depth=depth + 1)
@@ -162,6 +165,7 @@ def consume_recurring_payment_failed(
                 RecurringPaymentAttempt.environment_id == environment.id,
                 RecurringPaymentAttempt.invoice_id == invoice.id,
                 RecurringPaymentAttempt.provider_attempt_id == provider_attempt_id,
+                RecurringPaymentAttempt.outcome == envelope.payload.outcome,
             )
         )
         if attempt is None:
@@ -177,28 +181,41 @@ def consume_recurring_payment_failed(
                 RecoveryCase.invoice_id == invoice.id,
             )
         )
-        return RecoveryIntakeResult(attempt, case)
+        return RecoveryIntakeResult(attempt, case, replayed=True)
+    # Locked before the invoice changes, in the same order as the recovery executor.
+    case = session.scalar(
+        select(RecoveryCase)
+        .where(
+            RecoveryCase.organisation_id == organisation.id,
+            RecoveryCase.environment_id == environment.id,
+            RecoveryCase.invoice_id == invoice.id,
+        )
+        .with_for_update()
+    )
     already_paid = invoice.status == "PAID"
+    occurred_at = datetime.fromisoformat(envelope.occurred_at.isoformat())
     attempt = record_payment_attempt(
         session,
         invoice=invoice,
         provider_attempt_id=envelope.payload.provider_attempt_id,
         provider_code=envelope.payload.provider_code,
         outcome=envelope.payload.outcome,
-        occurred_at=datetime.fromisoformat(envelope.occurred_at.isoformat()),
+        occurred_at=occurred_at,
         evidence=envelope.payload.evidence,
     )
     session.flush([attempt])
-    if envelope.payload.outcome == "TRANSPORT_UNKNOWN":
+    if attempt.outcome == "TRANSPORT_UNKNOWN":
         return RecoveryIntakeResult(attempt, None)
+    if attempt.outcome == "VERIFIED_SUCCEEDED":
+        if case is not None:
+            record_recovered_payment(session, case=case, now=occurred_at)
+        return RecoveryIntakeResult(attempt, case)
     if already_paid:
-        # The invoice is settled: keep the attempt as evidence but start no recovery for it.
-        case = session.scalar(
-            select(RecoveryCase).where(
-                RecoveryCase.organisation_id == organisation.id,
-                RecoveryCase.environment_id == environment.id,
-                RecoveryCase.invoice_id == invoice.id,
-            )
+        return RecoveryIntakeResult(attempt, case)  # kept as evidence; nothing to recover
+    if case is not None:
+        # The case goes on, unless this decline rules out charging again.
+        record_decline(
+            session, case=case, classification=attempt.failure_classification, now=occurred_at
         )
         return RecoveryIntakeResult(attempt, case)
     definition = ensure_active_definition(
@@ -236,6 +253,6 @@ def consume_recurring_payment_failed(
         trigger_attempt=attempt,
         workflow_run=run,
         policy=policy,
-        now=datetime.fromisoformat(envelope.occurred_at.isoformat()),
+        now=occurred_at,
     )
     return RecoveryIntakeResult(attempt, case)

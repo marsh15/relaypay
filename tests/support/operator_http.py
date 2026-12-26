@@ -27,6 +27,7 @@ def _password_hash() -> str:
 def api_settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "APP_ENV": "test",
+        "LOG_LEVEL": "WARNING",  # a failing test should show its failure, not every request
         "RELAYPAY_DATABASE_URL": relaypay_database_url(),
         "PROVIDER_DATABASE_URL": provider_database_url(),
         "RECEIVER_DATABASE_URL": relaypay_database_url(),

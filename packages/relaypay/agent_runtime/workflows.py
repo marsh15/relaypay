@@ -92,12 +92,14 @@ def read_run(
     )
     if run is None:
         raise not_found("Workflow run")
-    steps = list(
-        session.scalars(
-            select(WorkflowStep)
-            .where(WorkflowStep.workflow_run_id == run.id)
-            .order_by(WorkflowStep.created_at, WorkflowStep.id)
-        ).all()
+    # One transaction creates every step of a run, so their times are equal. The definition has the
+    # order in which they run.
+    definition = session.get_one(WorkflowDefinition, run.workflow_definition_id)
+    defined = definition.definition.get("steps")
+    keys = [step["key"] for step in defined] if isinstance(defined, list) else []
+    steps = sorted(
+        session.scalars(select(WorkflowStep).where(WorkflowStep.workflow_run_id == run.id)),
+        key=lambda step: keys.index(step.step_key) if step.step_key in keys else len(keys),
     )
     artifacts = list(
         session.scalars(

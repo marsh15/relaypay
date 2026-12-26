@@ -14,7 +14,6 @@ from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import APIKey, APIKeyVersion, Environment, Organisation
 from relaypay.identity.security import issue_api_key
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.merchant_balances.service import ensure_default_merchant_account
 from relaypay.payments.service import create_customer
 from sqlalchemy import select
@@ -45,16 +44,6 @@ def seed_load_tenant() -> dict[str, str]:
                 raise RuntimeError("TEST environment was not provisioned")
             merchant = ensure_default_merchant_account(
                 session, organisation_id=organisation.id, environment_id=environment.id
-            )
-            session.add(
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    environment_id=environment.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                )
             )
             issued, digest = issue_api_key(
                 pepper=settings.API_KEY_PEPPER.get_secret_value(), environment_type="TEST"

@@ -6,8 +6,7 @@
 
 Exit status: 0 when the harness found nothing wrong; 1 when a seed hit a harness-level failure
 (unexpected exception, no quiescence, provider exactly-once broken) or the invariant checker
-reported violations; 2 when ``--require-invariants`` is given and the hand-written checker is not
-implemented yet.
+reported violations.
 """
 
 import argparse
@@ -33,9 +32,6 @@ from scripts.chaos.driver import (
 from scripts.chaos.ops import generate_schedule, schedule_stats
 
 OUTPUT_DIR = Path("output/chaos")
-NOT_EVALUATED = (
-    "INVARIANTS NOT EVALUATED: hand-written checker not implemented (relaypay/proof/invariants.py)"
-)
 DEFAULT_WORKERS = 3  # Compose caps Postgres at one CPU: 2-3 writers saturate it, more thrash
 CONNECTION_HEADROOM = 0.6  # share of the free server connections the run may use
 
@@ -62,11 +58,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--ops", type=int, default=1000, help="operations per seed")
     parser.add_argument("--workers", type=int, default=None, help="parallel seeds (ci mode)")
-    parser.add_argument(
-        "--require-invariants",
-        action="store_true",
-        help="exit 2 if the invariant checker is not implemented",
-    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -145,18 +136,11 @@ def run_ci(args: argparse.Namespace) -> int:
     elapsed = time.monotonic() - started
 
     failing = [r for r in results if r.failed]
-    evaluated = [r for r in results if r.invariants != "SKIPPED"]
-    violations = sum(len(r.violations) for r in results)
-    invariants: str | dict[str, Any] = (
-        "SKIPPED"
-        if not evaluated
-        else {
-            "violations": sum(
-                int(r.invariants["violations"]) for r in evaluated if isinstance(r.invariants, dict)
-            ),
-            "seeds_evaluated": len(evaluated),
-        }
-    )
+    evaluated = [r.invariants for r in results if r.invariants is not None]
+    invariants = {
+        "violations": sum(int(checked["violations"]) for checked in evaluated),
+        "seeds_evaluated": len(evaluated),
+    }
     summary: dict[str, Any] = {
         "mode": "ci",
         "started_at": started_at.isoformat(),
@@ -168,7 +152,6 @@ def run_ci(args: argparse.Namespace) -> int:
         "faults_injected": _merge([r.faults for r in results]),
         "rejections": _merge([r.rejections for r in results]),
         "payouts": _merge([r.payouts for r in results]),
-        "findings": _merge([r.findings for r in results]),
         "quiesce_passes": {
             "max": max((r.quiesce_passes for r in results), default=0),
             "mean": round(sum(r.quiesce_passes for r in results) / max(len(results), 1), 2),
@@ -190,12 +173,7 @@ def run_ci(args: argparse.Namespace) -> int:
         f"faults={sum(sum(r.faults.values()) for r in results)} "
         f"max_quiesce_passes={summary['quiesce_passes']['max']}"
     )
-    if summary["findings"]:
-        print(f"findings (not failures): {json.dumps(summary['findings'])}")
-    if invariants == "SKIPPED":
-        print(NOT_EVALUATED)
-    else:
-        print(f"invariants: {violations} violations in {len(evaluated)} seeds")
+    print(f"invariants: {invariants['violations']} violations in {len(evaluated)} seeds")
     harness_failures = [r for r in failing if r.failures]
     print(
         f"harness: {'FAIL' if harness_failures else 'PASS'} "
@@ -207,11 +185,7 @@ def run_ci(args: argparse.Namespace) -> int:
             f"repro seed {result.seed}: uv run python -m scripts.chaos.run --mode ci "
             f"--seeds-list {result.seed} --ops {n_ops}"
         )
-    if failing:
-        return 1
-    if invariants == "SKIPPED" and args.require_invariants:
-        return 2
-    return 0
+    return 1 if failing else 0
 
 
 def _collect(result: SeedResult, results: list[SeedResult]) -> None:

@@ -8,9 +8,9 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
+from ...models.error_response import ErrorResponse
 from ...models.get_reconciliation_mismatches_api_admin_v1_environments_environment_id_reconciliation_mismatches_get_response_200_item import GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item
 from ...models.get_reconciliation_mismatches_api_admin_v1_environments_environment_id_reconciliation_mismatches_get_status_type_0 import GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0
-from ...models.http_validation_error import HTTPValidationError
 from ...types import UNSET, Unset
 from typing import cast
 
@@ -20,6 +20,7 @@ def _get_kwargs(
     environment_id: str,
     *,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
@@ -47,6 +48,13 @@ def _get_kwargs(
         json_status = status
     params["status"] = json_status
 
+    json_run_id: None | str | Unset
+    if isinstance(run_id, Unset):
+        json_run_id = UNSET
+    else:
+        json_run_id = run_id
+    params["runId"] = json_run_id
+
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
@@ -64,7 +72,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item] | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item] | None:
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
@@ -78,7 +86,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -90,7 +98,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -104,16 +112,18 @@ def sync_detailed(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]:
+) -> Response[ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]:
     """ Get Reconciliation Mismatches
 
     Args:
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -122,13 +132,14 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]
+        Response[ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]
      """
 
 
     kwargs = _get_kwargs(
         environment_id=environment_id,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -145,16 +156,18 @@ def sync(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item] | None:
+) -> ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item] | None:
     """ Get Reconciliation Mismatches
 
     Args:
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -163,7 +176,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]
+        ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]
      """
 
 
@@ -171,6 +184,7 @@ def sync(
         environment_id=environment_id,
 client=client,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -181,16 +195,18 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]:
+) -> Response[ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]:
     """ Get Reconciliation Mismatches
 
     Args:
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -199,13 +215,14 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]
+        Response[ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]]
      """
 
 
     kwargs = _get_kwargs(
         environment_id=environment_id,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 
@@ -222,16 +239,18 @@ async def asyncio(
     *,
     client: AuthenticatedClient | Client,
     status: GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetStatusType0 | None | Unset = UNSET,
+    run_id: None | str | Unset = UNSET,
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item] | None:
+) -> ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item] | None:
     """ Get Reconciliation Mismatches
 
     Args:
         environment_id (str):
         status (GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismat
             chesGetStatusType0 | None | Unset):
+        run_id (None | str | Unset):
         authorization (None | str | Unset):
         relaypay_session (None | str | Unset):
 
@@ -240,7 +259,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]
+        ErrorResponse | list[GetReconciliationMismatchesApiAdminV1EnvironmentsEnvironmentIdReconciliationMismatchesGetResponse200Item]
      """
 
 
@@ -248,6 +267,7 @@ async def asyncio(
         environment_id=environment_id,
 client=client,
 status=status,
+run_id=run_id,
 authorization=authorization,
 relaypay_session=relaypay_session,
 

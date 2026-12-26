@@ -12,7 +12,6 @@ from relaypay.errors import RelayPayError
 from relaypay.idempotency import Fingerprint, build_fingerprint, canonical_json_bytes, digest_secret
 from relaypay.identity.models import Organisation
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.ledger.service import post_capture_journal
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.payments.service import (
@@ -26,9 +25,11 @@ from relaypay.provider_operations.models import IdempotencyRecord, ProviderOpera
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 KEY_PEPPER = "payment-command-test-pepper"
 
 
@@ -55,24 +56,6 @@ def merchant(factory: sessionmaker[Session]) -> tuple[uuid.UUID, Customer]:
             display_name="Synthetic customer",
         )
         session.add(customer)
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
-        )
     return organisation.id, customer
 
 

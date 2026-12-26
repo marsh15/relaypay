@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import httpx
 
-from relaypay_sdk.errors import RelayPayAPIError
+from relaypay_sdk.errors import RelayPayAPIError, RelayPayConnectionError
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,8 +100,34 @@ class RelayPayClient:
     def close(self) -> None:
         self._client.close()
 
+    def create_customer(
+        self, *, merchant_customer_reference: str, display_name: str | None = None
+    ) -> dict[str, Any]:
+        """Create a customer. If the reference is taken, ``error.details`` names its customer."""
+        body: dict[str, Any] = {"merchant_customer_reference": merchant_customer_reference}
+        if display_name is not None:
+            body["display_name"] = display_name
+        return self._json("POST", "/api/v1/customers", json=body)
+
+    def find_customer(self, *, merchant_customer_reference: str) -> dict[str, Any] | None:
+        """The customer with your reference, or ``None``."""
+        page = self._json(
+            "GET",
+            "/api/v2/customers",
+            params={"merchantCustomerReference": merchant_customer_reference},
+        )
+        return next(iter(page["data"]), None)
+
+    def _json(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        return cast(dict[str, Any], self._request(method, path, **kwargs).json())
+
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        response = self._client.request(method, path, **kwargs)
+        try:
+            response = self._client.request(method, path, **kwargs)
+        except httpx.TransportError as lost:
+            raise RelayPayConnectionError(
+                f"No response to {method} {path}: {type(lost).__name__}"
+            ) from lost
         if response.is_success:
             return response
         try:
@@ -149,29 +175,21 @@ class RelayPayClient:
         amount: int,
         idempotency_key: IdempotencyKey,
     ) -> dict[str, Any]:
-        return cast(
-            dict[str, Any],
-            self._request(
-                "POST",
-                "/api/v1/payment_intents",
-                headers={"Idempotency-Key": idempotency_key.value},
-                json={
-                    "customer_id": customer_id,
-                    "merchant_reference": merchant_reference,
-                    "amount": amount,
-                    "currency": "INR",
-                },
-            ).json(),
+        return self._json(
+            "POST",
+            "/api/v1/payment_intents",
+            headers={"Idempotency-Key": idempotency_key.value},
+            json={
+                "customer_id": customer_id,
+                "merchant_reference": merchant_reference,
+                "amount": amount,
+                "currency": "INR",
+            },
         )
 
     def get_payment_intent_v2(self, payment_intent_id: str) -> dict[str, Any]:
         """v2 view: persisted status, authorization hold, capture fee split, and any void."""
-        return cast(
-            dict[str, Any],
-            self._request(
-                "GET", f"/api/v2/payment_intents/{quote(payment_intent_id, safe='')}"
-            ).json(),
-        )
+        return self._json("GET", f"/api/v2/payment_intents/{quote(payment_intent_id, safe='')}")
 
     def authorize(
         self,
@@ -199,21 +217,51 @@ class RelayPayClient:
         """Release an authorised, uncaptured payment's hold (v2)."""
         return self._command(payment_intent_id, "void", idempotency_key, {})
 
+    def refund(
+        self,
+        payment_intent_id: str,
+        *,
+        amount: int,
+        idempotency_key: IdempotencyKey,
+        merchant_refund_reference: str | None = None,
+    ) -> dict[str, Any]:
+        """Refund part or all of a captured payment."""
+        body: dict[str, Any] = {"amount": amount, "currency": "INR"}
+        if merchant_refund_reference is not None:
+            body["merchant_refund_reference"] = merchant_refund_reference
+        return self._command(payment_intent_id, "refunds", idempotency_key, body, version="v1")
+
+    def iter_refunds(
+        self, payment_intent_id: str, *, page_size: int = 25
+    ) -> Iterator[dict[str, Any]]:
+        """Every refund of a payment, newest first, with your own reference and its status."""
+        path = f"/api/v2/payment_intents/{quote(payment_intent_id, safe='')}/refunds"
+        params: dict[str, str | int] = {"limit": page_size}
+        while True:
+            page = self._json("GET", path, params=params)
+            yield from page["data"]
+            if page["nextCursor"] is None:
+                return
+            params["after"] = page["nextCursor"]
+
+    def get_operation(self, operation_id: str) -> dict[str, Any]:
+        """Where a command stands: use it to follow one that answered ``PROCESSING``."""
+        return self._json("GET", f"/api/v1/operations/{quote(operation_id, safe='')}")
+
     def _command(
         self,
         payment_intent_id: str,
         command: str,
         idempotency_key: IdempotencyKey,
         body: dict[str, Any],
+        *,
+        version: str = "v2",
     ) -> dict[str, Any]:
-        return cast(
-            dict[str, Any],
-            self._request(
-                "POST",
-                f"/api/v2/payment_intents/{quote(payment_intent_id, safe='')}/{command}",
-                headers={"Idempotency-Key": idempotency_key.value},
-                json=body,
-            ).json(),
+        return self._json(
+            "POST",
+            f"/api/{version}/payment_intents/{quote(payment_intent_id, safe='')}/{command}",
+            headers={"Idempotency-Key": idempotency_key.value},
+            json=body,
         )
 
     def iter_payment_intents(

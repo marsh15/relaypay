@@ -1,5 +1,4 @@
 import hashlib
-import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +18,7 @@ from relaypay.identity.security import Principal
 from relaypay.ids import new_public_id, new_uuid
 from sqlalchemy import select
 
+from tests.support.db import relaypay_database_url
 from tests.support.workflow_step_prototype import (
     activate_definition,
     claim_step,
@@ -43,10 +43,7 @@ class RecordingPublisher:
 
 
 def test_broker_loss_dedupe_lease_reclaim_version_pin_and_budget_gate() -> None:
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m10-agent-runtime")
     factory = build_session_factory(engine)
     organisation_id, environment_id = new_uuid(), new_uuid()

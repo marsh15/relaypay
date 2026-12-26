@@ -7,6 +7,8 @@ export default defineConfig({
   timeout: 240_000,
   expect: { timeout: 90_000 },
   retries: process.env.CI ? 1 : 0,
+  // The second try leaves a trace of what failed. It must not turn a journey that sometimes fails green.
+  failOnFlakyTests: Boolean(process.env.CI),
   reporter: process.env.CI ? "github" : "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000",

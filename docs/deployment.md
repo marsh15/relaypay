@@ -53,9 +53,9 @@ Other console API calls go through the console's route allowlist. Provider contr
 the API's scrape endpoint stay internal.
 
 Verify `https://$CADDY_DOMAIN/health/live` and `/health/ready`, then bootstrap a private operator
-account. Production seeding initializes the simulator accounts. It disables the two reserved
-demo identities and their original organisations on existing volumes, which blocks their
-sessions and merchant keys while retaining their history.
+account. Production seeding initializes the simulator accounts. It disables every public demo
+account and the two demo organisations on existing volumes, which blocks their sessions and merchant
+keys while retaining their history.
 
 From Bash on the host, set your operator email and enter a private password at the prompt.
 Use a new email for a dedicated platform administrator.

@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.streamed_statement_import import StreamedStatementImport
 from ...types import File, FileTypes
 from ...types import UNSET, Unset
@@ -74,7 +74,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | StreamedStatementImport | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | StreamedStatementImport | None:
     if response.status_code == 200:
         response_200 = StreamedStatementImport.from_dict(response.json())
 
@@ -90,7 +90,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_201
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -102,7 +102,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | StreamedStatementImport]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | StreamedStatementImport]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -123,7 +123,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | StreamedStatementImport]:
+) -> Response[ErrorResponse | StreamedStatementImport]:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -143,7 +143,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | StreamedStatementImport]
+        Response[ErrorResponse | StreamedStatementImport]
      """
 
 
@@ -177,7 +177,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | StreamedStatementImport | None:
+) -> ErrorResponse | StreamedStatementImport | None:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -197,7 +197,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | StreamedStatementImport
+        ErrorResponse | StreamedStatementImport
      """
 
 
@@ -226,7 +226,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | StreamedStatementImport]:
+) -> Response[ErrorResponse | StreamedStatementImport]:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -246,7 +246,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | StreamedStatementImport]
+        Response[ErrorResponse | StreamedStatementImport]
      """
 
 
@@ -280,7 +280,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | StreamedStatementImport | None:
+) -> ErrorResponse | StreamedStatementImport | None:
     """ Post Streamed Statement Import
 
      Import a CSV statement of any size: the body is streamed, never held in memory.
@@ -300,7 +300,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | StreamedStatementImport
+        ErrorResponse | StreamedStatementImport
      """
 
 

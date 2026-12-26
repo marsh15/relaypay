@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.response_get_scenario_api_demo_scenarios_scenario_run_id_get import ResponseGetScenarioApiDemoScenariosScenarioRunIdGet
 from ...types import UNSET, Unset
 from typing import cast
@@ -48,7 +48,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet | None:
     if response.status_code == 200:
         response_200 = ResponseGetScenarioApiDemoScenariosScenarioRunIdGet.from_dict(response.json())
 
@@ -57,7 +57,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -69,7 +69,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -85,7 +85,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]:
+) -> Response[ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]:
     """ Get Scenario
 
     Args:
@@ -98,7 +98,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]
+        Response[ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]
      """
 
 
@@ -122,7 +122,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet | None:
+) -> ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet | None:
     """ Get Scenario
 
     Args:
@@ -135,7 +135,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet
+        ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet
      """
 
 
@@ -154,7 +154,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]:
+) -> Response[ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]:
     """ Get Scenario
 
     Args:
@@ -167,7 +167,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]
+        Response[ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet]
      """
 
 
@@ -191,7 +191,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet | None:
+) -> ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet | None:
     """ Get Scenario
 
     Args:
@@ -204,7 +204,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet
+        ErrorResponse | ResponseGetScenarioApiDemoScenariosScenarioRunIdGet
      """
 
 

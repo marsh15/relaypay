@@ -7,9 +7,16 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from relaypay import send_window
 from relaypay.agent_runtime.models import ApprovalRequest, WorkflowDefinition, WorkflowRun
 from relaypay.agent_runtime.workflows import decide_approval
-from relaypay.analytics.service import evidence_precision
+from relaypay.analytics.service import (
+    Ratio,
+    analyst_interventions,
+    dispute_completion,
+    evidence_precision,
+    handling_time,
+)
 from relaypay.disputes.evidence import draft_from_allowlisted_evidence
 from relaypay.disputes.models import (
     DisputeCase,
@@ -21,6 +28,7 @@ from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.disputes.service import (
     SUBMISSION_NOT_FOUND_GRACE,
     NetworkObservation,
+    _withdraw_package,
     create_draft,
     freeze_draft,
     latest_draft_for_admin,
@@ -136,6 +144,7 @@ def _freeze(session: Session, dispute: Dispute) -> tuple[DisputePackageVersion, 
         session,
         case=case,
         draft=draft,
+        response_html=draft.response_text.encode(),
         attachments=(),
         signing_secret=SECRET,
         maker_user_id=maker,
@@ -262,6 +271,81 @@ def test_a_submission_lost_before_sending_goes_to_review_after_the_grace_period(
     assert network.effect_count == 0  # looked up only, never sent again
 
 
+def test_a_submission_resumed_long_after_it_was_recorded_is_not_sent(
+    factory: sessionmaker[Session], dispute: Dispute, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A suspended process looks up instead: the case may be in review as never received."""
+    package_id = _approved_package(factory, dispute)
+    network = DeterministicDisputeNetwork()
+    monkeypatch.setattr(send_window, "SEND_WINDOW", timedelta(0))
+
+    attempt = submit_approved_package(factory, package_public_id=package_id, network=network)
+
+    assert attempt.status == "AMBIGUOUS"
+    assert network.effect_count == 0
+
+
+@pytest.mark.parametrize("response_lost", [False, True])
+def test_a_package_withdrawn_while_it_is_sent_keeps_the_network_s_answer(
+    factory: sessionmaker[Session], dispute: Dispute, response_lost: bool
+) -> None:
+    """v2.0.0 let anybody draft again during the call, and may still run while this one starts."""
+    package_id = _approved_package(factory, dispute)
+
+    class RedraftedMeanwhile(DeterministicDisputeNetwork):
+        def submit(self, *, stable_key: str, package_bytes: bytes) -> NetworkObservation:
+            with factory() as session, session.begin():
+                case = session.get_one(DisputeCase, dispute.case_id)
+                _withdraw_package(session, case)
+                case.status = "DRAFTED"
+            return super().submit(stable_key=stable_key, package_bytes=package_bytes)
+
+    network = RedraftedMeanwhile(lose_first_response=response_lost)
+    sent = submit_approved_package(factory, package_public_id=package_id, network=network)
+    assert sent.status == ("AMBIGUOUS" if response_lost else "SUCCEEDED")
+    asked = submit_approved_package(factory, package_public_id=package_id, network=network)
+
+    assert (asked.status, network.effect_count) == ("SUCCEEDED", 1)
+    assert _case_status(factory, dispute) == "SUBMITTED"
+    with pytest.raises(RelayPayError) as refused:
+        _redraft(factory, dispute)
+    assert refused.value.code == "DISPUTE_ALREADY_SUBMITTED"
+
+
+@pytest.mark.parametrize(
+    ("first_response_lost", "status"), [(False, "SUBMITTED"), (True, "SUBMITTING")]
+)
+def test_a_second_package_that_never_arrived_does_not_hide_the_first(
+    factory: sessionmaker[Session],
+    dispute: Dispute,
+    monkeypatch: pytest.MonkeyPatch,
+    first_response_lost: bool,
+    status: str,
+) -> None:
+    """Earlier versions could send two packages for one case."""
+    first = _approved_package(factory, dispute)
+    network = DeterministicDisputeNetwork(lose_first_response=first_response_lost)
+    submit_approved_package(factory, package_public_id=first, network=network)
+    sent_at = datetime.now(UTC)
+    with monkeypatch.context() as earlier_version:
+        earlier_version.setattr(
+            "relaypay.disputes.service._require_unanswered_case", lambda *_: None
+        )
+        _redraft(factory, dispute)
+        second = _approved_package(factory, dispute)
+        with pytest.raises(RuntimeError, match="process killed"):
+            submit_approved_package(
+                factory, package_public_id=second, network=_CrashBeforeSend(), now=sent_at
+            )
+
+    lost = submit_approved_package(
+        factory, package_public_id=second, network=network, now=sent_at + SUBMISSION_NOT_FOUND_GRACE
+    )
+    assert (lost.status, _case_status(factory, dispute)) == ("FAILED", status)
+    submit_approved_package(factory, package_public_id=first, network=network)
+    assert _case_status(factory, dispute) == "SUBMITTED"
+
+
 def test_a_late_unknown_lookup_cannot_undo_a_successful_submission(
     factory: sessionmaker[Session], dispute: Dispute
 ) -> None:
@@ -371,3 +455,72 @@ def test_console_freeze_replays_and_names_the_maker(
             )
         )
         assert audited == 1
+
+
+def test_the_workflow_run_completes_when_the_dispute_is_submitted(
+    factory: sessionmaker[Session], dispute: Dispute
+) -> None:
+    def run_state() -> tuple[str, bool, object]:
+        with factory() as session, session.begin():
+            case = session.get_one(DisputeCase, dispute.case_id)
+            run = session.get_one(WorkflowRun, case.workflow_run_id)
+            scope = (case.organisation_id, case.environment_id)
+            kinds = handling_time(session, scope)["kinds"]
+            assert isinstance(kinds, dict)
+            sample = kinds.get("dispute-response", {}).get("samples", 0)
+            return run.status, run.completed_at is not None, sample
+
+    submit_approved_package(
+        factory,
+        package_public_id=_approved_package(factory, dispute),
+        network=_RefusingNetwork(),
+    )
+    # A refused package goes back to the analyst, so the work is not finished yet.
+    assert run_state() == ("RUNNING", False, 0)
+
+    _redraft(factory, dispute)
+    submit_approved_package(
+        factory,
+        package_public_id=_approved_package(factory, dispute),
+        network=DeterministicDisputeNetwork(),
+    )
+    assert run_state() == ("SUCCEEDED", True, 1)
+
+
+def test_an_analysis_never_reports_a_negative_duration(
+    factory: sessionmaker[Session], dispute: Dispute
+) -> None:
+    """The start and the end of a run can be stamped by two clocks."""
+    with factory() as session, session.begin():
+        case = session.get_one(DisputeCase, dispute.case_id)
+        run = session.get_one(WorkflowRun, case.workflow_run_id)
+        run.status, run.completed_at = "SUCCEEDED", run.created_at - timedelta(seconds=1)
+        session.flush()
+        kinds = handling_time(session, (case.organisation_id, case.environment_id))["kinds"]
+        assert isinstance(kinds, dict)
+        assert kinds["dispute-response"]["automatedMinutes"] == 0
+        assert kinds["dispute-response"]["reduction"] == 1
+
+
+def test_dispute_analytics_count_submitted_packages_and_each_edited_case_once(
+    factory: sessionmaker[Session], dispute: Dispute
+) -> None:
+    def analytics() -> tuple[Ratio, Ratio]:
+        scope = (dispute.world.organisation_id, dispute.world.environment_id)
+        with factory() as session, session.begin():
+            return dispute_completion(session, scope), analyst_interventions(session, scope)
+
+    with factory() as session, session.begin():
+        _freeze(session, dispute)
+    # A package that still waits for approval has completed nothing.
+    assert analytics() == (Ratio(0, 1), Ratio(0, 1))
+
+    for _ in range(2):
+        _redraft(factory, dispute)
+    submit_approved_package(
+        factory,
+        package_public_id=_approved_package(factory, dispute),
+        network=DeterministicDisputeNetwork(),
+    )
+    # Two extra drafts are one case that needed an analyst, so the rate cannot pass 100%.
+    assert analytics() == (Ratio(1, 1), Ratio(1, 1))

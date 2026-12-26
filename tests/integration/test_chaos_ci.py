@@ -2,15 +2,15 @@
 
 The first test asserts harness-level success only (no unexpected exceptions, quiescence,
 provider exactly-once, injected crashes and lost responses, every acknowledged command
-recorded). The second also runs the hand-written invariant checker and stays red until the
-maintainer implements ``relaypay/proof/invariants.py``.
+recorded). The second also runs the invariant checker over each seed's final state.
 """
 
 import pytest
 from relaypay.proof import AckedOp, check_invariants
 
+from scripts.chaos import driver
 from scripts.chaos.driver import SeedResult, bank_factory, run_seed
-from scripts.chaos.ops import generate_schedule
+from scripts.chaos.ops import Op, OpKind, generate_schedule
 from tests.support.db import relaypay_database_url, require_postgres
 
 SEEDS = (101, 102)
@@ -62,8 +62,29 @@ def test_ci_chaos_records_every_acknowledged_command(results: list[SeedResult]) 
 @pytest.mark.chaos
 @pytest.mark.core_spec
 def test_ci_chaos_snapshots_satisfy_every_invariant(results: list[SeedResult]) -> None:
-    """Red until the maintainer implements ``check_invariants``."""
     for result in results:
         assert check_invariants(result.snapshot, quiesced=result.quiesced) == [], (
             f"seed {result.seed}"
         )
+
+
+@pytest.mark.chaos
+def test_a_payout_whose_answer_was_lost_last_is_settled_or_fails_the_seed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    require_postgres()
+    schedule = [
+        Op(index=0, kind=OpKind.CREATE, amount=100_000),
+        Op(index=1, kind=OpKind.AUTHORIZE, target=0),
+        Op(index=2, kind=OpKind.CAPTURE, target=0),
+        Op(index=3, kind=OpKind.SETTLE),
+        Op(index=4, kind=OpKind.PAYOUT, pct=100, outcome="LOSE_RESPONSE"),
+    ]
+    with bank_factory(pool_size=2) as bank:
+        settled = run_seed(103, len(schedule), bank, schedule=schedule, keep_snapshot=True)
+        monkeypatch.setattr(driver, "run_payout_batch", lambda *_, **__: 0)
+        stranded = run_seed(104, len(schedule), bank, schedule=schedule)
+
+    assert settled.failures == []
+    assert [payout.status for payout in settled.snapshot.payouts] == ["SUCCEEDED"]
+    assert stranded.failed and "1 payouts unresolved" in stranded.failures[0]

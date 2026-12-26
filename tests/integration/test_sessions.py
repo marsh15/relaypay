@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from apps.api.main import create_app
+from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
@@ -20,9 +21,9 @@ pytestmark = pytest.mark.integration
 def settings() -> Settings:
     return Settings(
         APP_ENV="test",
-        RELAYPAY_DATABASE_URL="postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-        PROVIDER_DATABASE_URL="postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider",
-        RECEIVER_DATABASE_URL="postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay",
+        RELAYPAY_DATABASE_URL=relaypay_database_url(),
+        PROVIDER_DATABASE_URL=provider_database_url(),
+        RECEIVER_DATABASE_URL=receiver_database_url(),
         SESSION_SECRET="session-secret-for-tests-at-least-32-bytes",
         CSRF_SECRET="csrf-secret-for-tests-at-least-32-bytes",
         API_KEY_PEPPER="api-key-pepper-for-tests-at-least-32-bytes",

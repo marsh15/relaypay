@@ -131,7 +131,7 @@ def test_the_default_policy_never_retires_one_configured_meanwhile(
     assert configured == 15
 
 
-def test_overlapping_forecasts_share_one_sequence(
+def test_overlapping_forecasts_get_consecutive_sequences(
     factory: sessionmaker[Session], tenant: Tenant
 ) -> None:
     organisation, environment, _ = tenant
@@ -147,15 +147,14 @@ def test_overlapping_forecasts_share_one_sequence(
         assert _forecast(session, tenant, now).sequence == 1
     _successful_capture(factory, organisation, environment, 5_000, now - timedelta(hours=1))
 
-    # Both see the new capture. The second replays the first one's forecast of it.
-    assert overlapping(factory, APPLICATION, lambda s: _forecast(s, tenant, now), record) == 2
+    assert overlapping(factory, APPLICATION, lambda s: _forecast(s, tenant, now), record) == 3
     with factory() as session, session.begin():
         sequences = session.scalars(
             select(SettlementForecast.sequence)
             .where(SettlementForecast.merchant_account_id == tenant[2].id)
             .order_by(SettlementForecast.sequence)
         ).all()
-        assert sequences == [1, 2]
+        assert sequences == [1, 2, 3]
 
 
 def test_overlapping_daily_forecasts_record_one(

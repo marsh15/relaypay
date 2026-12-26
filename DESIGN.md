@@ -55,8 +55,19 @@ Light only: the console is used at a desk under office light, and the paper meta
 Menu disclosure below that. It contains:
 - grouped navigation (Proof, Records, Money movement, Casework, Automation) with
   `aria-current`;
-- **Open record by ID**, which jumps to `pay_…` or `jrn_…` records;
-- the sandbox note, organisation ID and Sign out.
+- **Find a record**, which opens the page of an ID (its own, or its payment's) or of a merchant reference;
+- the sandbox note, the organisation, person and role that are signed in, and Sign out.
+
+## Actions
+
+- An action that moves money, sends an answer to the network, ends a recovery, changes a fee or a key, or asks
+  the provider about an operation again opens a dialog that says what will happen (`ConfirmedAction`, or
+  `ConfirmDialog` behind a form). A message that is due, and asking how a submission or a recovery action
+  ended, start at the first press. Then the page says in place how it ended.
+- A lost answer is never called a failure. The message says that the command may have been recorded, and
+  a repeat uses the same key (`lib/console-command.ts`).
+- Actions a role cannot use are not shown, or shown disabled. One line says which role can.
+- An empty list says why it is empty: nothing yet, nothing for this filter, or not known.
 
 ## Motion
 
@@ -77,7 +88,7 @@ Menu disclosure below that. It contains:
 ## Contracts to keep
 
 The Playwright and axe journeys in `apps/console/e2e` pin these elements:
-- heading names and levels ("Payments" h1, "Trace the committed proof", "Capture finalized",
+- heading names and levels ("Payments" h1, "Payment evidence", "Capture finalized",
   "Questions", "Findings" …);
 - link names ("Settlement" and "Payments" must stay unique);
 - form labels;

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { ConsoleShell } from "@/components/console-shell";
-import type { QueryValue } from "@/lib/console-redirect";
+import { ReviewNotice } from "@/components/review-notice";
+import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
 import { permissionsFor } from "@/lib/permissions";
-import { requireSession } from "@/lib/server-reads";
+import { requireSession, selectEnvironment } from "@/lib/server-reads";
 import { ScenarioLab } from "./scenario-lab";
 
 export const metadata: Metadata = { title: "Scenario Lab" };
@@ -12,7 +13,10 @@ export default async function LabPage({
 }: {
   searchParams: Promise<{ environment?: QueryValue }>;
 }) {
-  const session = await requireSession("/lab", (await searchParams).environment);
+  const query = await searchParams;
+  const session = await requireSession("/lab", query.environment);
+  const login = consoleLoginPath("/lab", query.environment);
+  const { environment } = await selectEnvironment(query.environment, login);
   return (
     <ConsoleShell session={session}>
       <main id="main-content" className="page page-lab">
@@ -25,6 +29,7 @@ export default async function LabPage({
             event, and delivery evidence produced by recovery.
           </p>
         </header>
+        {environment ? <ReviewNotice environmentId={environment.id} loginPath={login} /> : null}
         <ScenarioLab
           csrfToken={session.csrfToken}
           permitted={permissionsFor(session.organisationRole).administer}

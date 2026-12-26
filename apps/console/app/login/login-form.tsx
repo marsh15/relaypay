@@ -66,7 +66,7 @@ export function LoginForm({ destination }: { destination: string }) {
           {error}
         </div>
       ) : null}
-      <label htmlFor="email">Administrator email</label>
+      <label htmlFor="email">Email</label>
       <input id="email" name="email" type="email" autoComplete="username" required />
       <label htmlFor="password">Password</label>
       <input

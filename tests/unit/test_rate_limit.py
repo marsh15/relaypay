@@ -33,3 +33,15 @@ def test_limiter_drops_expired_keys_when_the_map_grows_unbounded(
     assert "old-0" not in limiter._events or len(limiter._events) <= module._MAX_TRACKED_KEYS
     # A long-stale key cannot still enforce a limit against a new client.
     limiter.check("old-0")
+
+
+def test_a_refused_sign_in_is_told_to_wait_long_enough() -> None:
+    now = [0.0]
+    limiter = FixedWindowRateLimiter(limit=1, window_seconds=60, clock=lambda: now[0])
+    limiter.check("client")
+    now[0] = 10.5
+    with pytest.raises(RelayPayError) as refused:
+        limiter.check("client")
+    assert refused.value.retry_after == 50
+    now[0] += refused.value.retry_after
+    limiter.check("client")

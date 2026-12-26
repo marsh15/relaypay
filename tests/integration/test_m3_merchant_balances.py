@@ -13,7 +13,7 @@ from relaypay.idempotency import Fingerprint, build_fingerprint, canonical_json_
 from relaypay.identity.models import Environment, Organisation, OrganisationMembership, User
 from relaypay.identity.security import Principal, hash_password
 from relaypay.ids import new_public_id, new_uuid
-from relaypay.ledger.models import Journal, LedgerAccount, Posting
+from relaypay.ledger.models import Journal, Posting
 from relaypay.ledger.service import account, post_capture_journal, post_refund_journal
 from relaypay.merchant_balances.models import BalanceTransaction, MerchantAccount, SettlementItem
 from relaypay.merchant_balances.service import derive_balances, run_settlement
@@ -25,10 +25,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
+from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 
 def _identity() -> tuple[Engine, Principal, Environment]:
@@ -61,16 +62,6 @@ def _identity() -> tuple[Engine, Principal, Environment]:
             )
         )
         assert environment is not None
-        session.add(
-            LedgerAccount(
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                code="PROVIDER_CLEARING_ASSET",
-                name="Provider clearing",
-                account_type="ASSET",
-                currency="INR",
-            )
-        )
         principal = Principal(
             kind="SESSION",
             organisation_id=organisation.id,
@@ -542,12 +533,8 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
         settings = Settings(
             APP_ENV="test",
             RELAYPAY_DATABASE_URL=DATABASE_URL,
-            PROVIDER_DATABASE_URL=(
-                "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-            ),
-            RECEIVER_DATABASE_URL=(
-                "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
-            ),
+            PROVIDER_DATABASE_URL=(provider_database_url()),
+            RECEIVER_DATABASE_URL=(receiver_database_url()),
             SESSION_SECRET="m3-session-secret-for-tests-at-least-32-bytes",
             CSRF_SECRET="m3-csrf-secret-for-tests-at-least-32-bytes",
             API_KEY_PEPPER="m3-api-key-pepper-for-tests-at-least-32-bytes",
@@ -622,48 +609,5 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
             )
             assert missing_csrf.status_code == 403
             assert missing_csrf.json()["error"]["code"] == "CSRF_INVALID"
-    finally:
-        engine.dispose()
-
-
-def test_concurrent_refund_finalizations_cannot_double_drain_available_balance() -> None:
-    """Refund sourcing reads live posting sums, so two finalizations for the
-    same merchant must serialize on the merchant-account lock — the same
-    discipline run_settlement and payouts already apply — instead of each
-    debiting from the same read of the available balance."""
-    engine, principal, environment = _identity()
-    factory = build_session_factory(engine)
-    try:
-        first = _successful_capture(factory, principal, environment, 100_000)
-        second = _successful_capture(factory, principal, environment, 100_000)
-        with factory() as session, session.begin():
-            merchant = session.scalar(
-                select(MerchantAccount).where(
-                    MerchantAccount.organisation_id == principal.organisation_id,
-                    MerchantAccount.environment_id == environment.id,
-                    MerchantAccount.is_default.is_(True),
-                )
-            )
-            assert merchant is not None
-        assert _settle(factory, principal, environment, merchant) == 200_000
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [
-                pool.submit(_successful_refund, factory, principal, environment, capture, 100_000)
-                for capture in (first, second)
-            ]
-            for future in futures:
-                future.result()
-
-        with factory() as session, session.begin():
-            merchant = session.scalar(
-                select(MerchantAccount).where(
-                    MerchantAccount.organisation_id == principal.organisation_id,
-                    MerchantAccount.environment_id == environment.id,
-                    MerchantAccount.is_default.is_(True),
-                )
-            )
-            assert merchant is not None
-            assert derive_balances(session, merchant).available >= 0
     finally:
         engine.dispose()

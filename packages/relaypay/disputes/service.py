@@ -1,5 +1,4 @@
 import hashlib
-import html
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from relaypay.agent_runtime.models import ApprovalRequest, WorkflowRun
+from relaypay.agent_runtime.models import ApprovalDecision, ApprovalRequest, WorkflowRun
 from relaypay.agent_runtime.workflows import resolve_admin_scope, store_artifact
 from relaypay.disputes.models import (
     DisputeCase,
@@ -22,8 +21,10 @@ from relaypay.disputes.package import PackageFile, freeze_package
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit, display_names
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.payments.models import PaymentIntent
+from relaypay.send_window import send_window_passed
 
 REASON_CODES = {
     "FRAUD",
@@ -207,6 +208,51 @@ def read_case(
     return case, drafts, packages
 
 
+def package_trail(
+    session: Session, package: DisputePackageVersion, *, viewer_id: uuid.UUID | None
+) -> dict[str, object]:
+    """Who prepared, decided and sent a package, and what the network answered."""
+    approval = session.scalar(
+        select(ApprovalRequest).where(ApprovalRequest.artifact_id == package.workflow_artifact_id)
+    )
+    decision = session.scalar(
+        select(ApprovalDecision)
+        .join(ApprovalRequest, ApprovalRequest.id == ApprovalDecision.approval_request_id)
+        .where(ApprovalRequest.artifact_id == package.workflow_artifact_id)
+    )
+    submission = session.scalar(
+        select(DisputeSubmissionAttempt)
+        .where(DisputeSubmissionAttempt.package_version_id == package.id)
+        .order_by(DisputeSubmissionAttempt.attempt_number.desc())
+        .limit(1)
+    )
+    maker_id = approval.maker_user_id if approval else None
+    decided_by = decision.decision_maker_user_id if decision else None
+    names = display_names(session, (maker_id, decided_by))
+    return {
+        "approvalRequestId": approval.public_id if approval else None,
+        "approvalStatus": approval.status if approval else None,
+        "makerIsCurrentUser": maker_id is not None and maker_id == viewer_id,
+        "preparedBy": names.get(maker_id) if maker_id else None,
+        "decision": {
+            "result": decision.decision,
+            "by": names.get(decision.decision_maker_user_id),
+            "note": decision.note,
+            "at": decision.created_at.isoformat(),
+        }
+        if decision
+        else None,
+        "submission": {
+            "status": submission.status,
+            "responseCode": submission.response_code,
+            "sentAt": submission.sent_at.isoformat(),
+            "completedAt": submission.completed_at.isoformat() if submission.completed_at else None,
+        }
+        if submission
+        else None,
+    }
+
+
 def latest_draft_for_admin(
     session: Session,
     *,
@@ -299,19 +345,67 @@ def lock_case_for_approval(
     )
 
 
-def _require_editable_case(session: Session, case: DisputeCase) -> None:
-    """Lock the case and refuse new drafts or packages once submission has begun.
+def _require_unanswered_case(session: Session, case: DisputeCase) -> None:
+    """Lock the case and refuse another draft, package, decision or answer once one has been sent.
 
-    The network already holds (or may hold) the submitted package, so the case
-    cannot return to drafting and approval.
+    The network holds that package, or may hold it. The attempt says so and not the status of the
+    case, because v2.0.0 could set that back to DRAFTED after the answer.
     """
     _lock_case(session, case)
-    if case.status in {"SUBMITTING", "SUBMITTED"}:
+    if session.scalar(
+        select(DisputeSubmissionAttempt.id)
+        .where(
+            DisputeSubmissionAttempt.dispute_case_id == case.id,
+            DisputeSubmissionAttempt.status != "FAILED",
+        )
+        .limit(1)
+    ):
         raise RelayPayError(
             code="DISPUTE_ALREADY_SUBMITTED",
             message="The dispute case has already been submitted to the network",
             http_status=409,
         )
+
+
+def _status_without(
+    session: Session, refused: DisputeSubmissionAttempt
+) -> Literal["SUBMITTED", "SUBMITTING", "REQUIRES_REVIEW"]:
+    """What a case waits for after a failed attempt. Earlier versions could send two packages."""
+    others = set(
+        session.scalars(
+            select(DisputeSubmissionAttempt.status).where(
+                DisputeSubmissionAttempt.dispute_case_id == refused.dispute_case_id,
+                DisputeSubmissionAttempt.id != refused.id,
+                DisputeSubmissionAttempt.status != "FAILED",
+            )
+        )
+    )
+    if "SUCCEEDED" in others:
+        return "SUBMITTED"
+    return "SUBMITTING" if others else "REQUIRES_REVIEW"
+
+
+def _withdraw_package(session: Session, case: DisputeCase) -> None:
+    """Withdraw the package that could still be approved or sent, so a case never has two."""
+    artifact_ids = select(DisputePackageVersion.workflow_artifact_id).where(
+        DisputePackageVersion.dispute_case_id == case.id
+    )
+    session.execute(
+        update(ApprovalRequest)
+        .where(
+            ApprovalRequest.artifact_id.in_(artifact_ids),
+            ApprovalRequest.status.in_(("PENDING", "APPROVED")),
+        )
+        .values(status="INVALIDATED")
+    )
+    session.execute(
+        update(DisputePackageVersion)
+        .where(
+            DisputePackageVersion.dispute_case_id == case.id,
+            DisputePackageVersion.status.in_(("FROZEN", "APPROVED")),
+        )
+        .values(status="INVALIDATED")
+    )
 
 
 def create_draft(
@@ -337,7 +431,7 @@ def create_draft(
             http_status=422,
         )
     # Locked before the version is read, so concurrent edits get consecutive versions.
-    _require_editable_case(session, case)
+    _require_unanswered_case(session, case)
     previous = session.scalar(
         select(DisputeDraftVersion)
         .where(DisputeDraftVersion.dispute_case_id == case.id)
@@ -362,26 +456,7 @@ def create_draft(
         content_sha256=hashlib.sha256(canonical_json_bytes(content)).digest(),
         supersedes_id=None if previous is None else previous.id,
     )
-    if previous is not None:
-        artifact_ids = select(DisputePackageVersion.workflow_artifact_id).where(
-            DisputePackageVersion.dispute_case_id == case.id
-        )
-        session.execute(
-            update(ApprovalRequest)
-            .where(
-                ApprovalRequest.artifact_id.in_(artifact_ids),
-                ApprovalRequest.status.in_(("PENDING", "APPROVED")),
-            )
-            .values(status="INVALIDATED")
-        )
-        session.execute(
-            update(DisputePackageVersion)
-            .where(
-                DisputePackageVersion.dispute_case_id == case.id,
-                DisputePackageVersion.status.in_(("FROZEN", "APPROVED")),
-            )
-            .values(status="INVALIDATED")
-        )
+    _withdraw_package(session, case)
     case.status = "DRAFTED"
     session.add(item)
     return item
@@ -392,29 +467,26 @@ def freeze_draft(
     *,
     case: DisputeCase,
     draft: DisputeDraftVersion,
+    response_html: bytes,
     attachments: tuple[PackageFile, ...],
     signing_secret: bytes,
     maker_user_id: uuid.UUID,
 ) -> tuple[DisputePackageVersion, ApprovalRequest]:
     if draft.dispute_case_id != case.id or case.workflow_run_id is None:
         raise ValueError("draft and workflow must belong to the dispute case")
-    _require_editable_case(session, case)
+    _require_unanswered_case(session, case)
     run = session.get(WorkflowRun, case.workflow_run_id)
     if run is None:
         raise not_found("Workflow run")
-    rendered = (
-        "<!doctype html><html><body><h1>Dispute response</h1><p>"
-        + html.escape(draft.response_text)
-        + "</p></body></html>"
-    ).encode()
     frozen = freeze_package(
         dispute_id=case.public_id,
         draft_id=draft.public_id,
-        response_html=rendered,
+        response_html=response_html,
         attachments=attachments,
         signing_secret=signing_secret,
     )
-    # The bytes depend only on the draft and attachments, so freezing them again is a retry.
+    # The bytes depend only on what is passed in, so freezing the same reply again is a retry. They
+    # change when another operation of the payment finishes; then this is a new package.
     existing = session.execute(
         select(DisputePackageVersion, ApprovalRequest)
         .join(
@@ -434,6 +506,7 @@ def freeze_draft(
             message="This draft was already packaged and decided; edit the draft first",
             http_status=409,
         )
+    _withdraw_package(session, case)
     manifest_bytes = canonical_json_bytes(frozen.manifest)
     artifact = store_artifact(
         session,
@@ -499,9 +572,17 @@ def mark_package_approved(
     case = session.get(DisputeCase, package.dispute_case_id)
     if case is None:
         raise not_found("Dispute case")
+    _require_unanswered_case(session, case)
     package.status = "APPROVED"
     case.status = "APPROVED"
     return package
+
+
+def mark_package_rejected(session: Session, package: DisputePackageVersion) -> None:
+    """Give the case back to whoever drafts. The package stays, as a record of what was refused."""
+    case = session.get_one(DisputeCase, package.dispute_case_id)
+    _require_unanswered_case(session, case)
+    case.status = "DRAFTED"
 
 
 def submit_approved_package(
@@ -509,6 +590,7 @@ def submit_approved_package(
     *,
     package_public_id: str,
     network: DisputeNetwork,
+    principal: Principal | None = None,
     now: datetime | None = None,
 ) -> DisputeSubmissionAttempt:
     timestamp = now or datetime.now(UTC)
@@ -523,20 +605,23 @@ def submit_approved_package(
         case = session.get_one(DisputeCase, package.dispute_case_id)
         _lock_case(session, case)
         session.refresh(package, with_for_update=True)
-        if package.status not in {"APPROVED", "SUBMITTED"}:
-            raise RelayPayError(
-                code="PACKAGE_NOT_APPROVED",
-                message="Exact package approval required",
-                http_status=409,
-            )
         attempt = session.scalar(
             select(DisputeSubmissionAttempt)
             .where(DisputeSubmissionAttempt.package_version_id == package.id)
             .order_by(DisputeSubmissionAttempt.attempt_number.desc())
             .limit(1)
         )
+        # Sending needs the approval. Asking about a package that was sent does not: the network
+        # has it or not, whatever became of its approval since.
+        if attempt is None and package.status != "APPROVED":
+            raise RelayPayError(
+                code="PACKAGE_NOT_APPROVED",
+                message="Exact package approval required",
+                http_status=409,
+            )
         is_new_attempt = attempt is None
         if attempt is None:
+            _require_unanswered_case(session, case)
             # Numbered per case: an earlier package of this case may have failed.
             last_number = session.scalar(
                 select(func.max(DisputeSubmissionAttempt.attempt_number)).where(
@@ -558,25 +643,37 @@ def submit_approved_package(
             )
             session.add(attempt)
             case.status = "SUBMITTING"
+            if principal is not None:
+                append_audit(
+                    session,
+                    principal=principal,
+                    environment_id=case.environment_id,
+                    action="DISPUTE_PACKAGE_SUBMITTED",
+                    target_type="DISPUTE_PACKAGE",
+                    target_id=package.public_id,
+                    details={"disputeId": case.public_id},
+                )
         stable_key, package_bytes, attempt_id, case_id = (
             attempt.stable_key,
             package.package_bytes,
             attempt.id,
             case.id,
         )
+        recorded_at = datetime.now(UTC)
     if attempt.status in {"SUCCEEDED", "FAILED"}:
         return attempt
     try:
+        # A process suspended since it recorded the submission looks up instead: by now the case
+        # may be in review because the network had never received the package.
         observation = (
             network.submit(stable_key=stable_key, package_bytes=package_bytes)
-            if is_new_attempt
+            if is_new_attempt and not send_window_passed(recorded_at)
             else network.lookup(stable_key=stable_key)
         )
     except (ConnectionError, TimeoutError, httpx.HTTPError, ValueError):
         # HTTP clients raise httpx errors and ValueError for an unreadable body;
         # the submission may still have landed, so the outcome is ambiguous.
         observation = NetworkObservation("UNKNOWN", "NETWORK_AMBIGUOUS", b"")
-    invalidated = False
     with factory() as session, session.begin():
         case = session.get_one(DisputeCase, case_id, with_for_update=True)
         persisted = session.get_one(DisputeSubmissionAttempt, attempt_id, with_for_update=True)
@@ -586,20 +683,17 @@ def submit_approved_package(
         package = session.get_one(DisputePackageVersion, persisted.package_version_id)
         persisted.response_code = observation.code
         persisted.response_sha256 = hashlib.sha256(observation.response_bytes).digest()
-        if package.status not in {"APPROVED", "SUBMITTED"}:
-            # The approval was invalidated while the network call was in
-            # flight. The observation is committed as immutable evidence
-            # before the error is raised; the package and case must not be
-            # marked SUBMITTED.
-            persisted.status = "FAILED"
-            persisted.completed_at = timestamp
-            invalidated = True
-        elif observation.status == "SUCCEEDED":
+        if observation.status == "SUCCEEDED":
             persisted.status = "SUCCEEDED"
             persisted.completed_at = timestamp
             case.status = "SUBMITTED"
             case.submitted_at = timestamp
             package.status = "SUBMITTED"
+            session.execute(
+                update(WorkflowRun)
+                .where(WorkflowRun.id == case.workflow_run_id)
+                .values(status="SUCCEEDED", completed_at=timestamp)
+            )
         elif observation.status == "FAILED" or (
             # The network never received it, and by now it never will: the process died
             # between committing the attempt and sending it. A person decides what is next;
@@ -609,13 +703,7 @@ def submit_approved_package(
         ):
             persisted.status = "FAILED"
             persisted.completed_at = timestamp
-            case.status = "REQUIRES_REVIEW"
+            case.status = _status_without(session, persisted)
         else:
             persisted.status = "AMBIGUOUS"
-    if invalidated:
-        raise RelayPayError(
-            code="PACKAGE_INVALIDATED_BEFORE_SUBMISSION",
-            message="Exact package approval was invalidated before submission completed",
-            http_status=409,
-        )
     return persisted

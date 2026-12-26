@@ -63,14 +63,21 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
-from apps.api.routes import admin
-from tests.support.db import provider_factory, relaypay_factory, require_postgres
+from apps.api.routes.admin import reconciliation as routes
+from tests.support.db import (
+    provider_database_url,
+    provider_factory,
+    receiver_database_url,
+    relaypay_database_url,
+    relaypay_factory,
+    require_postgres,
+)
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import World, build_world, paid_payment
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 BASE_HEADER = [
     "providerItemId",
     "stableKey",
@@ -720,12 +727,8 @@ def _http_settings() -> Settings:
     return Settings(
         APP_ENV="test",
         RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL=(
-            "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-        ),
-        RECEIVER_DATABASE_URL=(
-            "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
-        ),
+        PROVIDER_DATABASE_URL=(provider_database_url()),
+        RECEIVER_DATABASE_URL=(receiver_database_url()),
         SESSION_SECRET="scale-session-secret-for-tests-at-least-32-bytes",
         CSRF_SECRET="scale-csrf-secret-for-tests-at-least-32-bytes",
         API_KEY_PEPPER="scale-api-key-pepper-for-tests-at-least-32-bytes",
@@ -1028,9 +1031,9 @@ def test_http_imports_keep_blocking_work_off_the_event_loop(
         on_loop.append(_on_event_loop())
         return import_statement(*args, **kwargs)
 
-    monkeypatch.setattr(admin, "StreamedStatementHasher", RecordingHasher)
-    monkeypatch.setattr(admin, "SPOOL_CHUNK_BYTES", 8_000)
-    monkeypatch.setattr(admin, "import_statement", recording_import)
+    monkeypatch.setattr(routes, "StreamedStatementHasher", RecordingHasher)
+    monkeypatch.setattr(routes, "SPOOL_CHUNK_BYTES", 8_000)
+    monkeypatch.setattr(routes, "import_statement", recording_import)
     path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports"
     with _signed_in(factory, world) as (client, headers):
         streamed = client.post(

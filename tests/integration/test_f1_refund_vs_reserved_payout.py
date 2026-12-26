@@ -33,7 +33,7 @@ from relaypay.provider_operations.service_types import ProviderObservation
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import bank_database_url, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import (
     World,
@@ -50,7 +50,7 @@ from tests.support.world import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-BANK_DATABASE_URL = "postgresql+psycopg://bank_app:bank_app_dev@localhost:55432/bank"
+BANK_DATABASE_URL = bank_database_url()
 BANK_ACCOUNT = "bank_f1_test"
 BANK_SECRET = "f1-synthetic-bank-secret"
 AMOUNT = 100_000

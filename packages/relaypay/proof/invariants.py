@@ -229,21 +229,21 @@ def _fee_split_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Viola
 # 8
 def _duplicate_provider_effect(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
     found: list[Violation] = []
-    effects: dict[tuple[str, str], int] = defaultdict(int)
+    effects: dict[str, int] = defaultdict(int)
     for effect in snapshot.provider_effects:
-        effects[(effect.provider_account_id, effect.stable_key)] += 1
+        effects[effect.stable_key] += 1
     found.extend(
         _violation(
             InvariantCode.DUPLICATE_PROVIDER_EFFECT,
             stable_key,
             f"{count} provider effects share the stable key",
         )
-        for (_, stable_key), count in effects.items()
+        for stable_key, count in effects.items()
         if count > 1
     )
     journals: dict[tuple[str, str], int] = defaultdict(int)
     for journal in snapshot.journals:
-        if journal.journal_type in {"CAPTURE", "REFUND"}:
+        if journal.journal_type in {"CAPTURE", "REFUND", "SETTLEMENT"}:
             journals[(journal.journal_type, journal.reference_id)] += 1
     found.extend(
         _violation(
@@ -330,7 +330,7 @@ def _history_defect(status: str, rows: list[tuple[int, str | None, str]]) -> str
 def _allowed_payment_statuses(
     snapshot: SystemSnapshot,
 ) -> Callable[[str], set[str]]:
-    """Statuses a payment may hold given its authorizations, captures and refunds."""
+    """Statuses a payment may hold given its authorizations, captures, refunds and voids."""
     authorised: dict[str, set[str]] = defaultdict(set)
     captured: dict[str, int] = defaultdict(int)
     refunded: dict[str, int] = defaultdict(int)
@@ -342,6 +342,12 @@ def _allowed_payment_statuses(
     for refund in snapshot.refunds:
         if refund.status == "SUCCEEDED":
             refunded[refund.payment_intent_id] += refund.amount
+    declined = {c.payment_intent_id for c in snapshot.captures if c.status == "FAILED"}
+    voided = {
+        operation.payment_intent_id
+        for operation in snapshot.provider_operations
+        if operation.kind == "VOID" and operation.status == "SUCCEEDED"
+    }
 
     def allowed(payment_id: str) -> set[str]:
         if refunded[payment_id] > 0:
@@ -350,8 +356,12 @@ def _allowed_payment_statuses(
         if captured[payment_id] > 0:
             return {"captured"}
         statuses = authorised[payment_id]
+        if payment_id in voided:
+            return {"cancelled"}
+        if payment_id in declined:
+            return {"failed"}
         if "SUCCEEDED" in statuses:
-            return {"authorised", "failed", "expired", "cancelled"}
+            return {"authorised", "expired"}
         if statuses == {"FAILED"}:
             return {"failed"}
         return {"created", "requires_action", "failed", "expired", "cancelled"}
@@ -473,6 +483,9 @@ def _acked_op_missing(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violati
 
 
 # 15
+UNACCEPTED = {None, "", "APPLY_FAILURE"}
+
+
 def _not_quiesced(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
     found: list[Violation] = []
     for operation in snapshot.provider_operations:
@@ -482,14 +495,9 @@ def _not_quiesced(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
                     InvariantCode.NOT_QUIESCED, operation.id, "operation is still PROCESSING"
                 )
             )
-        elif operation.status == "REQUIRES_REVIEW" and not operation.review_reason:
-            found.append(
-                _violation(
-                    InvariantCode.NOT_QUIESCED,
-                    operation.id,
-                    "operation awaits review with no reason",
-                )
-            )
+        elif operation.status == "REQUIRES_REVIEW" and operation.review_reason in UNACCEPTED:
+            problem = f"operation awaits review for {operation.review_reason or 'no reason'}"
+            found.append(_violation(InvariantCode.NOT_QUIESCED, operation.id, problem))
     return found
 
 
@@ -533,8 +541,115 @@ def _stored_balance_drift(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Vio
     return found
 
 
+# 17
+def _provider_outcome_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    amounts = {
+        **{authorization.id: authorization.amount for authorization in snapshot.authorizations},
+        **{capture.id: capture.amount for capture in snapshot.captures},
+        **{refund.id: refund.amount for refund in snapshot.refunds},
+    }
+    effects = {effect.stable_key: effect for effect in snapshot.provider_effects}
+    agreeing = {"SUCCEEDED": {"SUCCEEDED"}, "FAILED": {"DECLINED", "absent"}}
+    found: list[Violation] = []
+    for operation in snapshot.provider_operations:
+        if operation.status not in TERMINAL_STATUSES:
+            continue
+        effect = effects.get(operation.stable_provider_key)
+        outcome = effect.status if effect is not None else "absent"
+        if outcome not in agreeing[operation.status]:
+            problem = f"operation is {operation.status} but the provider effect is {outcome}"
+        elif effect is not None and effect.kind != operation.kind:
+            problem = f"{operation.kind} operation has a {effect.kind} effect"
+        elif effect is not None and effect.amount != amounts.get(
+            operation.resource_id, effect.amount
+        ):
+            problem = f"provider amount {effect.amount} != {amounts[operation.resource_id]}"
+        else:
+            continue
+        found.append(_violation(InvariantCode.PROVIDER_OUTCOME_MISMATCH, operation.id, problem))
+    return found
+
+
+# 18
+def _bank_outcome_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    if snapshot.bank_effects is None:
+        return []
+    transfers: dict[str, list[int]] = defaultdict(list)
+    for effect in snapshot.bank_effects:
+        if effect.status != "DECLINED":
+            transfers[effect.payout_reference].append(effect.amount)
+    return [
+        _violation(
+            InvariantCode.BANK_OUTCOME_MISMATCH,
+            payout.id,
+            f"{payout.status} payout of {payout.amount} has bank transfers "
+            f"{transfers[payout.public_id]}",
+        )
+        for payout in snapshot.payouts
+        if payout.status in TERMINAL_STATUSES
+        and transfers[payout.public_id] != ([payout.amount] if payout.status == "SUCCEEDED" else [])
+    ] + [
+        _violation(
+            InvariantCode.BANK_OUTCOME_MISMATCH,
+            reference,
+            f"unknown payout has {transfers[reference]}",
+        )
+        for reference in set(transfers) - {payout.public_id for payout in snapshot.payouts}
+    ]
+
+
+# 19
+def _reservation_drift(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    held: dict[str, int] = defaultdict(int)
+    for reservation in snapshot.payout_reservations:
+        held[reservation.payout_id] += reservation.amount_delta
+    return [
+        _violation(
+            InvariantCode.RESERVATION_DRIFT,
+            payout.id,
+            f"{payout.status} payout of {payout.amount} holds {held[payout.id]}",
+        )
+        for payout in snapshot.payouts
+        if held[payout.id] != (0 if payout.status in TERMINAL_STATUSES else payout.amount)
+    ]
+
+
+# 20
+def _journal_amount_mismatch(snapshot: SystemSnapshot, ledger: _Ledger) -> list[Violation]:
+    found: list[Violation] = []
+
+    def compare(journal_id: str | None, amount: int, what: str) -> None:
+        if journal_id is None or journal_id not in ledger.postings_by_journal:
+            return  # reported as invariant 9 or 1
+        sides: dict[str, int] = defaultdict(int)
+        for _, side, posted in ledger.postings_by_journal[journal_id]:
+            sides[side] += posted
+        # One side of an unbalanced journal may still be right; that is invariant 1 alone.
+        if amount not in sides.values():
+            problem = f"{what} of {amount} is booked as {sides['DEBIT']}"
+            found.append(_violation(InvariantCode.JOURNAL_AMOUNT_MISMATCH, journal_id, problem))
+
+    left = {c.id: c.amount - c.fee_amount - c.gst_amount for c in snapshot.captures}
+    for refund in snapshot.refunds:
+        if refund.status == "SUCCEEDED" and refund.journal_id is not None:
+            compare(refund.journal_id, refund.amount, "refund")
+            taken = ledger.credit_minus_debit(refund.journal_id, code=PENDING_CODE)
+            left[refund.capture_id] = left.get(refund.capture_id, 0) + taken
+    for payout in snapshot.payouts:
+        if payout.status == "SUCCEEDED":
+            compare(payout.journal_id, payout.amount, "payout")
+    for item in snapshot.settlement_items:
+        compare(item.journal_id, item.amount, "settlement item")
+        owed = left.get(item.capture_id, item.amount)
+        if item.amount != owed:
+            problem = f"settled {item.amount} of a capture that was owed {owed}"
+            subject = item.capture_id
+            found.append(_violation(InvariantCode.JOURNAL_AMOUNT_MISMATCH, subject, problem))
+    return found
+
+
 Check = Callable[[SystemSnapshot, _Ledger], list[Violation]]
-# In invariant order; the flag marks the checks evaluated only when quiesced (13 and 15).
+# In invariant order; the flag marks the checks evaluated only when quiesced (13, 15, 17, 18).
 CHECKS: tuple[tuple[Check, bool], ...] = (
     (_journal_unbalanced, False),
     (_ledger_equation, False),
@@ -552,6 +667,10 @@ CHECKS: tuple[tuple[Check, bool], ...] = (
     (_acked_op_missing, False),
     (_not_quiesced, True),
     (_stored_balance_drift, False),
+    (_provider_outcome_mismatch, True),
+    (_bank_outcome_mismatch, True),
+    (_reservation_drift, False),
+    (_journal_amount_mismatch, False),
 )
 
 
@@ -565,7 +684,7 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
     one code that names it and under no other code.
 
     ``quiesced`` is True only when the caller guarantees no request is in flight and every
-    recovery worker has drained; invariants 13 and 15 are evaluated only then. All other
+    recovery worker has drained; invariants 13, 15, 17 and 18 are evaluated only then. All other
     invariants hold at every instant, including mid-flight, and must not flag legitimately
     in-flight (PROCESSING) work.
 
@@ -606,9 +725,9 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
        Both amounts are read from the capture row (zero without a fee schedule). A SUCCEEDED
        capture with no journal is reported only under invariant 9, not here.
 
-    8. DUPLICATE_PROVIDER_EFFECT. At most one ``ProviderEffectSnap`` per (provider_account_id,
-       stable_key) (subject: stable key), and at most one journal per (journal_type,
-       reference_id) for CAPTURE and REFUND journals (subject: reference id).
+    8. DUPLICATE_PROVIDER_EFFECT. At most one ``ProviderEffectSnap`` per stable key, over all
+       provider accounts (subject: stable key), and at most one journal per (journal_type,
+       reference_id) for CAPTURE, REFUND and SETTLEMENT journals (subject: reference id).
 
     9. MISSING_OR_ORPHAN_JOURNAL. Every SUCCEEDED capture and SUCCEEDED refund (and SUCCEEDED
        payout) names a journal that exists, and every CAPTURE, REFUND and PAYOUT journal is
@@ -626,7 +745,7 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
         from_status is PROCESSING, every later row's from_status equals the previous row's
         to_status, SUCCEEDED and FAILED have no outgoing row, and the last to_status equals the
         operation's current status. (b) When ``PaymentIntentSnap.status`` is not None it equals
-        the status derived from the payment's authorizations, captures and refunds.
+        the status derived from the payment's authorizations, captures, refunds and voids.
         (subject: operation id or payment intent id).
 
     12. PROJECTION_DRIFT. For every balance transaction, its deltas equal the posting effect of
@@ -648,7 +767,8 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
 
     15. NOT_QUIESCED. Only when ``quiesced``: no provider operation is PROCESSING, and none is
         REQUIRES_REVIEW without a ``review_reason`` (subject: operation id). REQUIRES_REVIEW with
-        a reason is an accepted resting state.
+        a reason is an accepted resting state, except for APPLY_FAILURE: the provider's answer is
+        known and RelayPay failed to record it.
 
     16. STORED_BALANCE_DRIFT. Only when ``ledger_account_balances`` is not None: every ledger
         account with a ``merchant_account_id`` has exactly one ``LedgerAccountBalanceSnap``, whose
@@ -657,6 +777,25 @@ def check_invariants(snapshot: SystemSnapshot, *, quiesced: bool) -> list[Violat
         platform account (``merchant_account_id`` None) has one, and every row names a ledger
         account in the snapshot (subject: account id). The stored row is a cache of the
         ledger (ADR-014); this is the proof that it equals the ledger.
+
+    17. PROVIDER_OUTCOME_MISMATCH. Only when ``quiesced``: a finished operation says what the
+        provider did. A SUCCEEDED operation has a SUCCEEDED effect of the same kind and amount; a
+        FAILED one has a DECLINED effect or none (subject: operation id). An operation in
+        REQUIRES_REVIEW claims nothing and is not compared.
+
+    18. BANK_OUTCOME_MISMATCH. Only when ``quiesced`` and ``bank_effects`` is not None: over all
+        attempts of a payout, the bank transferred its amount exactly once when it is SUCCEEDED
+        and never when it is FAILED (subject: payout id). A transfer still PENDING counts as made.
+        No transfer names a payout that is not in the snapshot (subject: payout reference); a
+        snapshot of some organisations reads only the transfers of their own payouts.
+
+    19. RESERVATION_DRIFT. A finished payout holds no reserved balance, and an unfinished one
+        holds exactly its amount (subject: payout id).
+
+    20. JOURNAL_AMOUNT_MISMATCH. The journal of a SUCCEEDED refund, of a SUCCEEDED payout and of
+        a settlement item moves exactly the amount of what it books (subject: journal id), and a
+        settlement item is exactly what its capture was still owed: net, less what refunds had
+        taken from pending (subject: capture id). Invariant 7 does this for captures.
     """
     ledger = _Ledger.of(snapshot)
     found: list[Violation] = []

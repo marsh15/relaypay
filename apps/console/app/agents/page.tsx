@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { routeWords } from "@/components/casework/runs";
 import { ConsoleShell } from "@/components/console-shell";
-import { listLimit, RecordCount, StateBadge } from "@/components/evidence/shared";
-import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { EnvironmentPicker } from "@/components/environment-picker";
+import { listLimit, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Agent operations" };
@@ -13,7 +15,6 @@ type WorkflowRun = {
   route: string;
   tokensUsed: number;
   tokenBudget: number;
-  costUsedUsdMicros: number;
   createdAt: string;
 };
 
@@ -39,24 +40,60 @@ export default async function AgentOperations({
         <header className="operations-header">
           <div>
             <h1>Agent operations</h1>
-            <p>Inspect durable queues, run traces, approval waits, and dead-letter evidence.</p>
+            <p>
+              A run is the record of one piece of work that RelayPay does by itself: answering a settlement question,
+              answering a dispute or recovering a declined subscription charge. The agents follow fixed rules inside
+              RelayPay and call no outside AI model. There is nothing to do here: decisions wait on the case itself.
+            </p>
           </div>
-          <form className="environment-picker" method="get">
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.type}</option>)}
-            </select>
-            <button className="button button-secondary" type="submit">Apply scope</button>
-          </form>
+          <EnvironmentPicker environments={environments} selected={environment} />
         </header>
         <section className="resource-panel" aria-labelledby="agent-queue-title">
           <div className="resource-heading">
-            <div><h2 id="agent-queue-title">Workflow runs</h2></div>
+            <div>
+              <h2 id="agent-queue-title">Workflow runs</h2>
+              <p className="resource-note">Newest first</p>
+            </div>
             {runs ? <RecordCount count={runs.length} noun="runs" /> : null}
           </div>
-          {runs === null ? <div className="callout callout-danger" role="alert">Workflow runs are temporarily unavailable.</div> : null}
-          {runs?.length === 0 ? <div className="resource-empty" role="status"><h3>No workflow runs</h3><p>Triggered agent workflows will appear here with immutable trace evidence.</p></div> : null}
-          {runs?.length ? <div className="table-scroll" tabIndex={0} aria-label="Scrollable workflow runs"><table className="operations-table"><thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Route</th><th scope="col" className="numeric">Tokens used / budget</th><th scope="col" className="numeric">Cost</th></tr></thead><tbody>{runs.map((run) => <tr key={run.id}><td><Link href={`/agents/${run.id}?environment=${environment?.id}`}><code>{run.id}</code></Link></td><td><StateBadge state={run.status} /></td><td>{run.route}</td><td className="numeric">{run.tokensUsed.toLocaleString("en-IN")} / {run.tokenBudget.toLocaleString("en-IN")}</td><td className="numeric">{run.costUsedUsdMicros.toLocaleString("en-IN")} µUSD</td></tr>)}</tbody></table></div> : null}
+          {runs === null ? (
+            <div className="callout callout-danger" role="alert">Workflow runs are temporarily unavailable.</div>
+          ) : runs.length === 0 ? (
+            <div className="resource-empty" role="status">
+              <h3>No workflow runs</h3>
+              <p>One starts with every settlement question, recorded dispute and declined subscription charge.</p>
+            </div>
+          ) : (
+            <div className="table-scroll" tabIndex={0} aria-label="Scrollable workflow runs">
+              <table className="operations-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Run</th>
+                    <th scope="col">Route</th>
+                    <th scope="col">State</th>
+                    <th scope="col">Started</th>
+                    <th scope="col" className="count">Tokens, estimated</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runs.map((run) => (
+                    <tr key={run.id}>
+                      <th scope="row">
+                        <Link href={withEnvironment(`/agents/${run.id}`, environment?.id)}>{routeWords(run.route)}</Link>
+                        <div><code>{run.id}</code></div>
+                      </th>
+                      <td><code>{run.route}</code></td>
+                      <td><StateBadge state={run.status} /></td>
+                      <td><Timestamp value={run.createdAt} /></td>
+                      <td className="count">
+                        {run.tokensUsed.toLocaleString("en-IN")} of {run.tokenBudget.toLocaleString("en-IN")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </main>
     </ConsoleShell>

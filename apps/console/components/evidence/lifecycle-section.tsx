@@ -22,8 +22,11 @@ export function LifecycleSection({ evidence }: { evidence: Evidence }) {
           <li key={resource.id}>
             <span className="timeline-marker" aria-hidden="true" />
             <div>
-              <strong>{resource.type.toLowerCase()} state committed</strong>
+              <strong>
+                {resource.type.charAt(0) + resource.type.slice(1).toLowerCase()} of <Money paise={resource.amount} />
+              </strong>
               <StateBadge state={resource.status} />
+              {resource.finalizedAt ? <Timestamp value={resource.finalizedAt} /> : null}
             </div>
             <code>{resource.id}</code>
           </li>
