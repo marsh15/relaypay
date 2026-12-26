@@ -1,14 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { submitSignIn } from "./support";
 
 test("administrator asks settlement questions with cited deterministic answers", async ({
   page,
 }) => {
   await page.goto("/login?next=/settlement");
-  await page.getByLabel("Email").fill("admin@northstar.test");
-  await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
-  await page.getByRole("button", { name: "Sign in" }).click();
-
+  await submitSignIn(page);
   await expect(page).toHaveURL(/^https?:\/\/[^/]+\/settlement(?:\?.*)?$/);
   await expect(page.getByRole("heading", { name: "Settlement intelligence" })).toBeVisible();
   await expect(

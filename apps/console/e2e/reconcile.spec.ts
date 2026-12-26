@@ -2,17 +2,15 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { submitSignIn } from "./support";
 
 const fixtures = resolve(__dirname, "../../../examples/reconcile");
 
 test("administrator compares synthetic settlement and order exports", async ({ page }) => {
   await page.goto("/reconcile");
   await expect(page).toHaveURL(/\/login\?next=(?:\/|%2F)reconcile$/i);
-  await page.getByLabel("Email").fill("admin@northstar.test");
-  await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
-  await page.getByRole("button", { name: "Sign in" }).click();
-
-  await expect(page).toHaveURL(/\/reconcile$/);
+  await submitSignIn(page);
+  await expect(page).toHaveURL((url) => url.pathname === "/reconcile");
   await expect(page.getByRole("heading", { name: "Seller reconciliation", level: 1 })).toBeVisible();
   await expect(page.getByRole("navigation").getByRole("link", { name: "Reconcile" })).toBeVisible();
   await page.getByLabel("Settlement CSV").setInputFiles(resolve(fixtures, "settlement.csv"));

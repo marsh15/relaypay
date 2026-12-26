@@ -1,22 +1,17 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-
-async function signIn(page: import("@playwright/test").Page, next: string) {
-  await page.goto(`/login?next=${next}`);
-  await page.getByLabel("Email").fill("admin@northstar.test");
-  await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
-  await page.getByRole("button", { name: "Sign in" }).click();
-}
+import { submitSignIn } from "./support";
 
 test("administrator filters payments by status and opens the evidence trail", async ({ page }) => {
-  await signIn(page, "/lab");
-  await expect(page).toHaveURL(/\/lab$/);
+  await page.goto("/login?next=/lab");
+  await submitSignIn(page);
+  await expect(page).toHaveURL((url) => url.pathname === "/lab");
   // Creates one captured payment (with its journal) in the synthetic sandbox.
   await page.getByRole("button", { name: "Run lost-response scenario" }).click();
   await expect(page.getByText("Lost-response scenario verified successfully")).toBeVisible();
 
   await page.getByRole("link", { name: "Payments", exact: true }).click();
-  await expect(page).toHaveURL(/\/payments(?:\?.*)?$/);
+  await expect(page).toHaveURL((url) => url.pathname === "/payments");
   await expect(page.getByRole("heading", { name: "Payments", level: 1 })).toBeVisible();
 
   await page.getByLabel("Status", { exact: true }).selectOption("captured");
@@ -42,8 +37,9 @@ test("administrator filters payments by status and opens the evidence trail", as
 });
 
 test("administrator drills from ledger journals to balanced postings", async ({ page }) => {
-  await signIn(page, "/ledger");
-  await expect(page).toHaveURL(/\/ledger(?:\?.*)?$/);
+  await page.goto("/login?next=/ledger");
+  await submitSignIn(page);
+  await expect(page).toHaveURL((url) => url.pathname === "/ledger");
   await expect(page.getByRole("heading", { name: "Ledger journals", level: 1 })).toBeVisible();
 
   const table = page.getByRole("table", { name: "Posted journals, newest first" });

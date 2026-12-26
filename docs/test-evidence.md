@@ -68,6 +68,11 @@ One journey failed in its first run against the containers. The console was righ
 the page was still changing. It also could not have failed for a broken search by operation ID. Both are corrected, and it
 then passed four times in a row.
 
+GitHub CI then found a journey that passed only on its second try, which now fails the run. Locally each file had run on its
+own. In one run together they need more than the ten sign-ins a minute that the API allows, and five address checks also
+matched the sign-in page, so the test waited for a button that could not appear. The journeys now wait for the limit. All
+49 pass in one run with CI's settings, with the limit already reached at the start.
+
 The chaos sweep ran before the last fixes to disputes, which it does not touch. The edge, load-test and Compose files did
 not change after their checks.
 

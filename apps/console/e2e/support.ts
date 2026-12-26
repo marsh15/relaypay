@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type APIResponse, type Browser, type Cookie } from "@playwright/test";
+import { expect, type APIRequestContext, type APIResponse, type Browser, type Cookie, type Page } from "@playwright/test";
 
 type Json = Record<string, unknown>;
 
@@ -14,6 +14,17 @@ export async function answer(response: Promise<APIResponse>): Promise<Json> {
   const settled = await response;
   expect(settled.ok(), await settled.text()).toBe(true);
   return (await settled.json()) as Json;
+}
+
+/** Signs in on the login page that is open. Repeated like `signIn`, which is for journeys that start elsewhere. */
+export async function submitSignIn(page: Page): Promise<void> {
+  await expect(async () => {
+    await page.getByLabel("Email").fill("admin@northstar.test");
+    await page.getByLabel("Password").fill("RelayPay-Northstar-2026!");
+    const answered = page.waitForResponse("**/backend/api/session/login");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    expect((await answered).status()).toBe(200);
+  }).toPass({ intervals: [15_000], timeout: 120_000 });
 }
 
 /** One sign-in for a whole file, retried: the API allows ten a minute and every journey needs one. */
