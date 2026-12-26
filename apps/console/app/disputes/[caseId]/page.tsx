@@ -19,6 +19,7 @@ type Submission = { status: string; responseCode: string | null; sentAt: string;
 type Package = {
   id: string;
   version: number;
+  draftId: string | null;
   status: string;
   sha256: string;
   byteLength: number;
@@ -164,9 +165,9 @@ export default async function DisputeCasePage({
   const environmentPath = `/api/admin/v1/environments/${environmentId}`;
   const item = await readRecord<DisputeCase>(record(environmentId), consoleLoginPath(path, environmentId));
   const permissions = permissionsFor(session.organisationRole);
-  const draft = item.drafts[0] ?? null;
-  // A new draft invalidates every package before it, so any other package holds the newest draft.
+  // A new draft invalidates the packages before it, but not one that was sent: that one holds the reply.
   const frozen = item.packages.find((entry) => entry.status !== "INVALIDATED") ?? null;
+  const draft = item.drafts.find((entry) => entry.id === frozen?.draftId) ?? item.drafts[0] ?? null;
   const earlier = item.packages.filter((entry) => entry !== frozen);
   const stage = disputeStage(item.status, draft !== null, frozen);
   const editing = permissions.operate && ["drafted", "rejected", "refused"].includes(stage);

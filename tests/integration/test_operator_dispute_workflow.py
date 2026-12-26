@@ -28,6 +28,7 @@ from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.disputes.service import (
     SUBMISSION_NOT_FOUND_GRACE,
     NetworkObservation,
+    _withdraw_package,
     create_draft,
     freeze_draft,
     latest_draft_for_admin,
@@ -282,6 +283,33 @@ def test_a_submission_resumed_long_after_it_was_recorded_is_not_sent(
 
     assert attempt.status == "AMBIGUOUS"
     assert network.effect_count == 0
+
+
+@pytest.mark.parametrize("response_lost", [False, True])
+def test_a_package_withdrawn_while_it_is_sent_keeps_the_network_s_answer(
+    factory: sessionmaker[Session], dispute: Dispute, response_lost: bool
+) -> None:
+    """v2.0.0 let anybody draft again during the call, and may still run while this one starts."""
+    package_id = _approved_package(factory, dispute)
+
+    class RedraftedMeanwhile(DeterministicDisputeNetwork):
+        def submit(self, *, stable_key: str, package_bytes: bytes) -> NetworkObservation:
+            with factory() as session, session.begin():
+                case = session.get_one(DisputeCase, dispute.case_id)
+                _withdraw_package(session, case)
+                case.status = "DRAFTED"
+            return super().submit(stable_key=stable_key, package_bytes=package_bytes)
+
+    network = RedraftedMeanwhile(lose_first_response=response_lost)
+    sent = submit_approved_package(factory, package_public_id=package_id, network=network)
+    assert sent.status == ("AMBIGUOUS" if response_lost else "SUCCEEDED")
+    asked = submit_approved_package(factory, package_public_id=package_id, network=network)
+
+    assert (asked.status, network.effect_count) == ("SUCCEEDED", 1)
+    assert _case_status(factory, dispute) == "SUBMITTED"
+    with pytest.raises(RelayPayError) as refused:
+        _redraft(factory, dispute)
+    assert refused.value.code == "DISPUTE_ALREADY_SUBMITTED"
 
 
 def test_a_late_unknown_lookup_cannot_undo_a_successful_submission(

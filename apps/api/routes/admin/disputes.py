@@ -135,6 +135,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
             )
             payment = session.get_one(PaymentIntent, case.payment_intent_id)
             customer = session.get_one(Customer, payment.customer_id)
+            draft_ids = {draft.id: draft.public_id for draft in drafts}
             return {
                 "id": case.public_id,
                 "networkDisputeId": case.network_dispute_id,
@@ -169,6 +170,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                     {
                         "id": package.public_id,
                         "version": package.version,
+                        "draftId": draft_ids.get(package.draft_version_id),
                         "status": package.status,
                         "sha256": package.package_sha256.hex(),
                         "byteLength": package.byte_length,

@@ -3,14 +3,15 @@
 In isolated schemas at the releases before them:
 
 1. The upgrades change no attempt and no link. Of the operations in review, only those that wait for
-   the provider's answer get a next lookup, because the release before them had stopped asking. A
-   dispute that was answered is submitted again, and a rejected one is back with whoever drafts.
+   the provider's answer get a next lookup, because the release before them had stopped asking. Of a
+   dispute, the package that was sent counts, and a rejected one is back with whoever drafts.
 2. An unknown attempt then takes one verified outcome, a stored command answer cannot be changed,
    and a failed payment link can be kept.
 3. The RelayPay downgrade is clean while nothing uses the new room, and refused, changing nothing,
    once an attempt has been resolved. The commerce downgrade deletes exactly the failed links.
 """
 
+import hashlib
 import os
 import uuid
 from collections.abc import Callable, Iterator
@@ -119,11 +120,61 @@ def _add(engine: Engine, *rows: object) -> None:
         session.add_all(rows)
 
 
-def _dispute(name: str, case_status: str, request_status: str, *, answered: bool) -> list[object]:
-    """A dispute with one package, as the previous release left it."""
+# Disputes as the previous release left them, and what the upgrade makes of each: the status of the
+# case, then for each package its status, that of its approval request and that of its submission.
+_Package = tuple[str, str, str | None]
+_DISPUTES: dict[str, tuple[tuple[str, list[_Package]], tuple[str, list[_Package]]]] = {
+    "drafted again after the answer": (
+        ("DRAFTED", [("SUBMITTED", "INVALIDATED", "SUCCEEDED")]),
+        ("SUBMITTED", [("SUBMITTED", "APPROVED", "SUCCEEDED")]),
+    ),
+    "packaged again after the answer": (
+        (
+            "WAITING_FOR_APPROVAL",
+            [("SUBMITTED", "INVALIDATED", "SUCCEEDED"), ("FROZEN", "PENDING", None)],
+        ),
+        (
+            "SUBMITTED",
+            [("SUBMITTED", "APPROVED", "SUCCEEDED"), ("INVALIDATED", "INVALIDATED", None)],
+        ),
+    ),
+    "drafted again, answer unknown": (
+        ("DRAFTED", [("INVALIDATED", "INVALIDATED", "SENT")]),
+        ("SUBMITTING", [("APPROVED", "APPROVED", "SENT")]),
+    ),
+    "approved again, answer unknown": (
+        ("APPROVED", [("INVALIDATED", "INVALIDATED", "AMBIGUOUS"), ("APPROVED", "APPROVED", None)]),
+        (
+            "SUBMITTING",
+            [("APPROVED", "APPROVED", "AMBIGUOUS"), ("INVALIDATED", "INVALIDATED", None)],
+        ),
+    ),
+    "then rejected, answer unknown": (
+        (
+            "WAITING_FOR_APPROVAL",
+            [("INVALIDATED", "INVALIDATED", "SENT"), ("FROZEN", "REJECTED", None)],
+        ),
+        ("SUBMITTING", [("APPROVED", "APPROVED", "SENT"), ("INVALIDATED", "REJECTED", None)]),
+    ),
+    "drafted again after a refusal": (
+        ("DRAFTED", [("INVALIDATED", "INVALIDATED", "FAILED")]),
+        ("DRAFTED", [("INVALIDATED", "INVALIDATED", "FAILED")]),
+    ),
+    "rejected": (
+        ("WAITING_FOR_APPROVAL", [("FROZEN", "REJECTED", None)]),
+        ("DRAFTED", [("FROZEN", "REJECTED", None)]),
+    ),
+    "waiting": (
+        ("WAITING_FOR_APPROVAL", [("FROZEN", "PENDING", None)]),
+        ("WAITING_FOR_APPROVAL", [("FROZEN", "PENDING", None)]),
+    ),
+}
+
+
+def _dispute(name: str, case_status: str, packages: list[_Package]) -> list[object]:
     scope = {"organisation_id": uuid.uuid4(), "environment_id": uuid.uuid4()}
-    case_id, package_id, artifact_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    digest = name.encode().ljust(32)
+    case_id = uuid.uuid4()
+    digest = hashlib.sha256(name.encode()).digest()
     rows: list[object] = [
         DisputeCase(
             id=case_id,
@@ -138,46 +189,67 @@ def _dispute(name: str, case_status: str, request_status: str, *, answered: bool
             source_sha256=digest,
             status=case_status,
             **scope,
-        ),
-        DisputePackageVersion(
-            id=package_id,
-            public_id=name,
-            dispute_case_id=case_id,
-            draft_version_id=uuid.uuid4(),
-            workflow_artifact_id=artifact_id,
-            version=1,
-            manifest={},
-            package_bytes=b"",
-            package_sha256=digest,
-            byte_length=0,
-            status="SUBMITTED" if answered else "FROZEN",
-            **scope,
-        ),
-        ApprovalRequest(
-            public_id=name,
-            workflow_run_id=uuid.uuid4(),
-            artifact_id=artifact_id,
-            artifact_sha256=digest,
-            maker_user_id=uuid.uuid4(),
-            status=request_status,
-            **scope,
-        ),
-    ]
-    if answered:
-        rows.append(
-            DisputeSubmissionAttempt(
-                public_id=name,
-                dispute_case_id=case_id,
-                package_version_id=package_id,
-                attempt_number=1,
-                stable_key=name,
-                request_sha256=digest,
-                status="SUCCEEDED",
-                sent_at=datetime.now(UTC),
-                **scope,
-            )
         )
+    ]
+    for version, (package_status, request_status, attempt_status) in enumerate(packages, start=1):
+        package_id, artifact_id, key = uuid.uuid4(), uuid.uuid4(), f"{name} {version}"
+        digest = hashlib.sha256(key.encode()).digest()
+        rows += [
+            DisputePackageVersion(
+                id=package_id,
+                public_id=key,
+                dispute_case_id=case_id,
+                draft_version_id=uuid.uuid4(),
+                workflow_artifact_id=artifact_id,
+                version=version,
+                manifest={},
+                package_bytes=b"",
+                package_sha256=digest,
+                byte_length=0,
+                status=package_status,
+                **scope,
+            ),
+            ApprovalRequest(
+                public_id=key,
+                workflow_run_id=uuid.uuid4(),
+                artifact_id=artifact_id,
+                artifact_sha256=digest,
+                maker_user_id=uuid.uuid4(),
+                status=request_status,
+                **scope,
+            ),
+        ]
+        if attempt_status is not None:
+            rows.append(
+                DisputeSubmissionAttempt(
+                    public_id=key,
+                    dispute_case_id=case_id,
+                    package_version_id=package_id,
+                    attempt_number=1,
+                    stable_key=key,
+                    request_sha256=digest,
+                    status=attempt_status,
+                    sent_at=datetime.now(UTC),
+                    **scope,
+                )
+            )
     return rows
+
+
+def _stored_disputes(engine: Engine) -> dict[str, tuple[str, list[_Package]]]:
+    stored: dict[str, tuple[str, list[_Package]]] = {}
+    with engine.connect() as connection:
+        for name, case_status, *package in connection.execute(
+            text(
+                "SELECT c.public_id, c.status, p.status, r.status, a.status FROM dispute_cases c "
+                "JOIN dispute_package_versions p ON p.dispute_case_id = c.id "
+                "JOIN approval_requests r ON r.artifact_id = p.workflow_artifact_id "
+                "LEFT JOIN dispute_submission_attempts a ON a.package_version_id = p.id "
+                "ORDER BY p.version"
+            )
+        ):
+            stored.setdefault(name, (case_status, []))[1].append(tuple(package))
+    return stored
 
 
 def _verify_relaypay() -> None:
@@ -198,9 +270,8 @@ def _verify_relaypay() -> None:
         for table in ("dispute_cases", "dispute_package_versions", "dispute_submission_attempts"):
             _without_foreign_keys(engine, table)
         _without_foreign_keys(engine, "approval_requests")
-        _add(engine, *_dispute("reopened", "DRAFTED", "APPROVED", answered=True))
-        _add(engine, *_dispute("rejected", "WAITING_FOR_APPROVAL", "REJECTED", answered=False))
-        _add(engine, *_dispute("waiting", "WAITING_FOR_APPROVAL", "PENDING", answered=False))
+        for name, (left_over, _) in _DISPUTES.items():
+            _add(engine, *_dispute(name, *left_over))
 
         command.upgrade(config, after)
         assert _rows(engine, attempts) == original, "the upgrade changed an attempt"
@@ -208,13 +279,10 @@ def _verify_relaypay() -> None:
             asked_again = connection.scalars(
                 text("SELECT review_reason FROM provider_operations WHERE next_lookup_at <= now()")
             ).all()
-            disputes = connection.execute(text("SELECT public_id, status FROM dispute_cases"))
-            assert dict(disputes.tuples().all()) == {
-                "reopened": "SUBMITTED",
-                "rejected": "DRAFTED",
-                "waiting": "WAITING_FOR_APPROVAL",
-            }
         assert set(asked_again) == {"PROVIDER_INDETERMINATE", "PENDING_DEADLINE_EXCEEDED"}
+        assert _stored_disputes(engine) == {
+            name: after_it for name, (_, after_it) in _DISPUTES.items()
+        }
         command.downgrade(config, before)
         assert _rows(engine, attempts) == original, "the downgrade changed an attempt"
 

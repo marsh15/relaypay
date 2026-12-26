@@ -21,3 +21,6 @@ provider signed about each finished operation with the SHA-256 of that answer, a
 case and finished operations only, so freezing an unchanged draft again gives the same bytes. After a refund
 it gives a new package, which withdraws the one before it: a case has at most one package that can be approved
 or sent. The evidence itself is fixed when an operator records the dispute, before anybody drafts an answer.
+
+Once a package may have been sent, nothing replaces it: the case takes no other draft, package or decision until
+the network says that it does not have it. Asking the network needs no approval, and its answer is what is stored.

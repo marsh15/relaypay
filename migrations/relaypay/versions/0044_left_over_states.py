@@ -8,8 +8,10 @@ Operations: lookups used to stop when an operation went to review, and its next 
 They now go on until the provider gives a final answer, so an operation that waits for one needs a next
 lookup. The other review reasons need a person and are left alone.
 
-Disputes: a case could be drafted again after the network had accepted its answer, and a rejected
-package left its case waiting for an approval. Both get the status that their records show.
+Disputes: a case could be drafted again after its package had been sent, which withdrew that package,
+even while nobody knew whether the network had it. The sent package counts again, what was prepared
+after it is withdrawn, and the case is submitted, or waits for the network's answer. A rejected package
+left its case waiting for an approval; whoever drafts gets it back.
 
 Downgrade changes nothing: the previous version ignores the next lookup of an operation in review, and
 these statuses mean the same to it.
@@ -30,10 +32,34 @@ def upgrade() -> None:
         "UPDATE provider_operations SET next_lookup_at = now() WHERE status = 'REQUIRES_REVIEW' "
         "AND review_reason IN ('PROVIDER_INDETERMINATE', 'PENDING_DEADLINE_EXCEEDED')"
     )
+    # A failed attempt is one that the network does not have. Any other was sent, or may have been.
     op.execute(
-        "UPDATE dispute_cases c SET status = 'SUBMITTED', updated_at = now() "
-        "WHERE c.status <> 'SUBMITTED' AND EXISTS (SELECT 1 FROM dispute_submission_attempts a "
-        "WHERE a.dispute_case_id = c.id AND a.status = 'SUCCEEDED')"
+        "UPDATE dispute_package_versions p SET status = 'INVALIDATED' "
+        "WHERE p.status IN ('FROZEN', 'APPROVED') "
+        "AND EXISTS (SELECT 1 FROM dispute_submission_attempts a "
+        "WHERE a.dispute_case_id = p.dispute_case_id AND a.status <> 'FAILED') "
+        "AND NOT EXISTS (SELECT 1 FROM dispute_submission_attempts a "
+        "WHERE a.package_version_id = p.id AND a.status <> 'FAILED')"
+    )
+    op.execute(
+        "UPDATE dispute_package_versions p SET status = 'APPROVED' "
+        "WHERE p.status = 'INVALIDATED' AND EXISTS (SELECT 1 FROM dispute_submission_attempts a "
+        "WHERE a.package_version_id = p.id AND a.status <> 'FAILED')"
+    )
+    op.execute(
+        "UPDATE approval_requests r SET updated_at = now(), "
+        "status = CASE p.status WHEN 'INVALIDATED' THEN 'INVALIDATED' ELSE 'APPROVED' END "
+        "FROM dispute_package_versions p "
+        "WHERE r.artifact_id = p.workflow_artifact_id AND r.status <> 'REJECTED' "
+        "AND EXISTS (SELECT 1 FROM dispute_submission_attempts a "
+        "WHERE a.dispute_case_id = p.dispute_case_id AND a.status <> 'FAILED')"
+    )
+    op.execute(
+        "UPDATE dispute_cases c SET status = a.status, updated_at = now() FROM ("
+        "SELECT dispute_case_id, CASE WHEN bool_or(status = 'SUCCEEDED') "
+        "THEN 'SUBMITTED' ELSE 'SUBMITTING' END AS status FROM dispute_submission_attempts "
+        "WHERE status <> 'FAILED' GROUP BY dispute_case_id) a "
+        "WHERE a.dispute_case_id = c.id AND c.status <> a.status"
     )
     op.execute(
         "UPDATE dispute_cases c SET status = 'DRAFTED', updated_at = now() "

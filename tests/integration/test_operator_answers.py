@@ -423,6 +423,7 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
     }
     assert view["payment"]["id"] == paid.payment_id
     [sent] = view["packages"]
+    assert sent["draftId"] == view["drafts"][0]["id"]
     assert (sent["preparedBy"], sent["decision"]["by"]) == ("OPERATIONS_ANALYST", "APPROVER")
     assert sent["decision"]["note"] == "Proof of delivery checked"
     assert (sent["submission"]["status"], view["status"]) == ("SUCCEEDED", "SUBMITTED")
@@ -529,6 +530,10 @@ def test_a_dispute_reopened_before_the_upgrade_keeps_its_one_answer(
             checker.post(decide, json={"decision": "APPROVED", "note": "Read"}),
             checker.post(decide, json={"decision": "REJECTED", "note": "Read"}),
         ]
+        with monkeypatch.context() as v2_0_0:
+            v2_0_0.setattr("relaypay.disputes.service._require_unanswered_case", lambda *_: None)
+            _decide(checker, base, second, "APPROVED")
+        refused.append(maker.post(f"{base}/dispute-packages/{second['id']}/submit"))
 
     assert {answer.json()["error"]["code"] for answer in refused} == {"DISPUTE_ALREADY_SUBMITTED"}
 

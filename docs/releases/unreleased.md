@@ -59,9 +59,10 @@ in v2 and the operator API.
 
 ## Upgrading
 
-1. Back up PostgreSQL and apply the migrations: RelayPay `0042` to `0044`, commerce `0002`. `0044` makes the poller
-   ask again about operations that an earlier outage left in review, and corrects the status of disputes that were
-   rejected, or drafted again after their answer. Downgrading `0043` is refused once an unknown attempt has been
+1. Stop the API and the poller of the old version, back up PostgreSQL and apply the migrations: RelayPay `0042` to
+   `0044`, commerce `0002`. `0044` makes the poller ask again about operations that an earlier outage left in review.
+   It also corrects disputes that were rejected, or drafted again after their answer was sent: the sent answer counts,
+   and an operator can ask the network whether it arrived. Downgrading `0043` is refused once an unknown attempt has been
    resolved. Downgrading commerce `0002` deletes the links of failed payments.
 2. `PROVIDER_NOT_FOUND_GRACE_SECONDS` below 60 now stops the service at start.
 3. A repeated `merchant_refund_reference` answers `MERCHANT_REFUND_REFERENCE_CONFLICT` with the refund's id, not

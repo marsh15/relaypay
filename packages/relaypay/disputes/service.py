@@ -587,18 +587,20 @@ def submit_approved_package(
         case = session.get_one(DisputeCase, package.dispute_case_id)
         _lock_case(session, case)
         session.refresh(package, with_for_update=True)
-        if package.status not in {"APPROVED", "SUBMITTED"}:
-            raise RelayPayError(
-                code="PACKAGE_NOT_APPROVED",
-                message="Exact package approval required",
-                http_status=409,
-            )
         attempt = session.scalar(
             select(DisputeSubmissionAttempt)
             .where(DisputeSubmissionAttempt.package_version_id == package.id)
             .order_by(DisputeSubmissionAttempt.attempt_number.desc())
             .limit(1)
         )
+        # Sending needs the approval. Asking about a package that was sent does not: the network
+        # has it or not, whatever became of its approval since.
+        if attempt is None and package.status != "APPROVED":
+            raise RelayPayError(
+                code="PACKAGE_NOT_APPROVED",
+                message="Exact package approval required",
+                http_status=409,
+            )
         is_new_attempt = attempt is None
         if attempt is None:
             _require_unanswered_case(session, case)
@@ -654,7 +656,6 @@ def submit_approved_package(
         # HTTP clients raise httpx errors and ValueError for an unreadable body;
         # the submission may still have landed, so the outcome is ambiguous.
         observation = NetworkObservation("UNKNOWN", "NETWORK_AMBIGUOUS", b"")
-    invalidated = False
     with factory() as session, session.begin():
         case = session.get_one(DisputeCase, case_id, with_for_update=True)
         persisted = session.get_one(DisputeSubmissionAttempt, attempt_id, with_for_update=True)
@@ -664,15 +665,7 @@ def submit_approved_package(
         package = session.get_one(DisputePackageVersion, persisted.package_version_id)
         persisted.response_code = observation.code
         persisted.response_sha256 = hashlib.sha256(observation.response_bytes).digest()
-        if package.status not in {"APPROVED", "SUBMITTED"}:
-            # The approval was invalidated while the network call was in
-            # flight. The observation is committed as immutable evidence
-            # before the error is raised; the package and case must not be
-            # marked SUBMITTED.
-            persisted.status = "FAILED"
-            persisted.completed_at = timestamp
-            invalidated = True
-        elif observation.status == "SUCCEEDED":
+        if observation.status == "SUCCEEDED":
             persisted.status = "SUCCEEDED"
             persisted.completed_at = timestamp
             case.status = "SUBMITTED"
@@ -695,10 +688,4 @@ def submit_approved_package(
             case.status = "REQUIRES_REVIEW"
         else:
             persisted.status = "AMBIGUOUS"
-    if invalidated:
-        raise RelayPayError(
-            code="PACKAGE_INVALIDATED_BEFORE_SUBMISSION",
-            message="Exact package approval was invalidated before submission completed",
-            http_status=409,
-        )
     return persisted

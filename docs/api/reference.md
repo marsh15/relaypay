@@ -279,8 +279,8 @@ The same `networkDisputeId` with any other detail is `409 DISPUTE_REFERENCE_REUS
 | `CREDIT_NOT_PROCESSED` | `refundStatus` |
 | `OTHER` | `customerCommunication` |
 
-`GET {E}/disputes/{id}` shows the payment, the evidence, the drafts, and for each package when it was frozen,
-by whom, how it was decided and how its submission went. `makerIsCurrentUser` says that you froze it, so
+`GET {E}/disputes/{id}` shows the payment, the evidence, the drafts, and for each package its draft (`draftId`), when
+it was frozen, by whom, how it was decided and how its submission went. `makerIsCurrentUser` says that you froze it, so
 somebody else has to decide. The package is a ZIP of `response.html`, the answer with the facts it cites and
 what the provider signed about the payment, and `payment-evidence.json`.
 
