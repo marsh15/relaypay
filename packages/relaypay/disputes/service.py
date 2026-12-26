@@ -345,14 +345,21 @@ def lock_case_for_approval(
     )
 
 
-def _require_editable_case(session: Session, case: DisputeCase) -> None:
-    """Lock the case and refuse new drafts or packages once submission has begun.
+def _require_unanswered_case(session: Session, case: DisputeCase) -> None:
+    """Lock the case and refuse another draft, package, decision or answer once one has been sent.
 
-    The network already holds (or may hold) the submitted package, so the case
-    cannot return to drafting and approval.
+    The network holds that package, or may hold it. The attempt says so and not the status of the
+    case, because v2.0.0 could set that back to DRAFTED after the answer.
     """
     _lock_case(session, case)
-    if case.status in {"SUBMITTING", "SUBMITTED"}:
+    if session.scalar(
+        select(DisputeSubmissionAttempt.id)
+        .where(
+            DisputeSubmissionAttempt.dispute_case_id == case.id,
+            DisputeSubmissionAttempt.status != "FAILED",
+        )
+        .limit(1)
+    ):
         raise RelayPayError(
             code="DISPUTE_ALREADY_SUBMITTED",
             message="The dispute case has already been submitted to the network",
@@ -406,7 +413,7 @@ def create_draft(
             http_status=422,
         )
     # Locked before the version is read, so concurrent edits get consecutive versions.
-    _require_editable_case(session, case)
+    _require_unanswered_case(session, case)
     previous = session.scalar(
         select(DisputeDraftVersion)
         .where(DisputeDraftVersion.dispute_case_id == case.id)
@@ -449,7 +456,7 @@ def freeze_draft(
 ) -> tuple[DisputePackageVersion, ApprovalRequest]:
     if draft.dispute_case_id != case.id or case.workflow_run_id is None:
         raise ValueError("draft and workflow must belong to the dispute case")
-    _require_editable_case(session, case)
+    _require_unanswered_case(session, case)
     run = session.get(WorkflowRun, case.workflow_run_id)
     if run is None:
         raise not_found("Workflow run")
@@ -547,6 +554,7 @@ def mark_package_approved(
     case = session.get(DisputeCase, package.dispute_case_id)
     if case is None:
         raise not_found("Dispute case")
+    _require_unanswered_case(session, case)
     package.status = "APPROVED"
     case.status = "APPROVED"
     return package
@@ -554,7 +562,9 @@ def mark_package_approved(
 
 def mark_package_rejected(session: Session, package: DisputePackageVersion) -> None:
     """Give the case back to whoever drafts. The package stays, as a record of what was refused."""
-    session.get_one(DisputeCase, package.dispute_case_id).status = "DRAFTED"
+    case = session.get_one(DisputeCase, package.dispute_case_id)
+    _require_unanswered_case(session, case)
+    case.status = "DRAFTED"
 
 
 def submit_approved_package(
@@ -591,7 +601,7 @@ def submit_approved_package(
         )
         is_new_attempt = attempt is None
         if attempt is None:
-            _require_editable_case(session, case)  # one dispute gets one answer
+            _require_unanswered_case(session, case)
             # Numbered per case: an earlier package of this case may have failed.
             last_number = session.scalar(
                 select(func.max(DisputeSubmissionAttempt.attempt_number)).where(

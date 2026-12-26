@@ -28,11 +28,15 @@ is synthetic, but the sandbox preserves production-style integrity properties.
 Login and sensitive routes are rate limited with `Retry-After`. Evidence collections are capped at
 100 rows. Provider control endpoints require a dedicated secret and are not routed by Caddy.
 Settling, paying out, replaying a webhook, and changing fees, keys, members, connectors or beneficiaries
-need an administrator's session. An operations analyst's session can run a recovery charge that is due and
-choose the settlement policy that forecasts use. It can also ask the provider about an operation again, work
-on mismatches and record what was done about a contradicted result: none of these three can send a request
-twice or change a financial outcome. Every write also needs the session's CSRF token. The
-evidence recorded with a dispute goes to the card network, so fields and values that look like personal
+need an administrator's session. Every write also needs the session's CSRF token.
+
+An operations analyst's session can take money from a customer. It can create a subscription of any amount
+for an existing customer and report its charge as failed, and RelayPay charges that customer a day later. It
+can also run a recovery charge that is due, and choose the settlement policy that forecasts use. The audit log
+names who did each of these. Asking the provider about an operation again, working on mismatches and recording
+what was done about a contradicted result cannot send a request twice or change a financial outcome.
+
+The evidence recorded with a dispute goes to the card network, so fields and values that look like personal
 data are refused.
 
 ## Residual risks

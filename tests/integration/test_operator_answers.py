@@ -384,7 +384,12 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         case = f"{base}/disputes/{recorded.json()['id']}"
         repeated = maker.post(f"{base}/disputes", json=claim)
         assert (repeated.status_code, repeated.json()) == (200, recorded.json())
-        for change in ({"amount": 1}, {"evidence": {"deliveryStatus": "DELIVERED"}}):
+        later = (datetime.now(UTC) + timedelta(days=9)).isoformat()
+        for change in (
+            {"amount": 1},
+            {"dueAt": later},
+            {"evidence": {"deliveryStatus": "DELIVERED"}},
+        ):
             changed = maker.post(f"{base}/disputes", json={**claim, **change})
             assert changed.json()["error"]["code"] == "DISPUTE_REFERENCE_REUSED"
 
@@ -460,6 +465,72 @@ def test_a_refund_while_the_answer_waits_does_not_let_two_answers_out(
         (2, "SUBMITTED"),
         (1, "INVALIDATED"),
     ]
+
+
+def test_of_two_answers_approved_before_the_upgrade_only_one_goes_out(
+    factory: sessionmaker[Session], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "apps.api.main.HTTPDisputeNetwork", lambda _url: DeterministicDisputeNetwork()
+    )
+    provider, base = FakeProvider(), _base(world)
+    paid = paid_payment(factory, world, provider, amount=50_000)
+    with (
+        admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as maker,
+        admin_client(console_user(factory, world, role="APPROVER")) as checker,
+    ):
+        case, first = _frozen_answer(maker, base, paid.payment_id)
+        _decide(checker, base, first, "APPROVED")
+        refund(factory, world, paid.payment_id, 20_000, provider)
+        with monkeypatch.context() as v2_0_0:  # it kept the earlier package approved
+            v2_0_0.setattr("relaypay.disputes.service._withdraw_package", lambda *_: None)
+            second = maker.post(f"{case}/packages").json()
+        _decide(checker, base, second, "APPROVED")
+
+        assert maker.post(f"{base}/dispute-packages/{first['id']}/submit").status_code == 202
+        refused = maker.post(f"{base}/dispute-packages/{second['id']}/submit")
+
+    assert refused.json()["error"]["code"] == "DISPUTE_ALREADY_SUBMITTED"
+
+
+def test_a_dispute_reopened_before_the_upgrade_keeps_its_one_answer(
+    factory: sessionmaker[Session], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """v2.0.0 let anybody draft again after the answer, and set the case back to DRAFTED."""
+    monkeypatch.setattr(
+        "apps.api.main.HTTPDisputeNetwork", lambda _url: DeterministicDisputeNetwork()
+    )
+    base = _base(world)
+    paid = paid_payment(factory, world, FakeProvider(), amount=50_000)
+    with (
+        admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as maker,
+        admin_client(console_user(factory, world, role="APPROVER")) as checker,
+    ):
+        case, answered = _frozen_answer(maker, base, paid.payment_id)
+        _decide(checker, base, answered, "APPROVED")
+        assert maker.post(f"{base}/dispute-packages/{answered['id']}/submit").status_code == 202
+        draft = maker.get(case).json()["drafts"][0]
+        other = {
+            "classification": draft["classification"],
+            "confidence": draft["confidence"],
+            "missingEvidence": draft["missingEvidence"],
+            "responseText": "Another answer",
+            "citations": draft["selectedEvidence"],
+        }
+        with monkeypatch.context() as v2_0_0:
+            v2_0_0.setattr("relaypay.disputes.service._require_unanswered_case", lambda *_: None)
+            assert maker.post(f"{case}/drafts", json=other).status_code == 201
+            second = maker.post(f"{case}/packages").json()
+
+        decide = f"{base}/approval-requests/{second['approvalRequestId']}/decisions"
+        refused = [
+            maker.post(f"{case}/drafts", json=other),
+            maker.post(f"{case}/packages"),
+            checker.post(decide, json={"decision": "APPROVED", "note": "Read"}),
+            checker.post(decide, json={"decision": "REJECTED", "note": "Read"}),
+        ]
+
+    assert {answer.json()["error"]["code"] for answer in refused} == {"DISPUTE_ALREADY_SUBMITTED"}
 
 
 def test_a_rejected_answer_goes_back_to_whoever_drafts(

@@ -34,7 +34,7 @@ def _factory(name: str):  # type: ignore[no-untyped-def]
 
 
 def test_a_failing_action_does_not_stop_other_tenants_actions(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     engine, factory = _factory("recovery-batch-isolation")
     now = datetime.now(UTC)
@@ -95,6 +95,8 @@ def test_a_failing_action_does_not_stop_other_tenants_actions(
         assert "EXECUTED" in statuses
         assert not {"SCHEDULED", "AMBIGUOUS", "EXECUTING"}.intersection(statuses)
         assert all(calls.get(action, 0) >= 1 for action in poisoned_actions)
+        for action in poisoned_actions:  # the log names what to look at
+            assert f"subscription_recovery_action_failed action={action}" in caplog.text
     finally:
         engine.dispose()
 

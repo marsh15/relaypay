@@ -233,7 +233,7 @@
 
 - The 20 money invariants are evaluated by `packages/relaypay/proof/invariants.py` on every chaos
   seed and by the specification tests. A clean run is evidence for the schedules and seeds it
-  covered. On 2026-11-26, 20 seeds of 1,000 operations each reported zero violations.
+  covered. On 2026-12-26, 20 seeds of 1,000 operations each reported zero violations.
   See [release test evidence](test-evidence.md) and [resilience proofs](operations/resilience-proofs.md).
 - The 2026-11-03 source audit ([report](security/audits/2026-11-03/REPORT.md)) reviewed commit
   `41f3774` plus a pre-existing working-tree edit. It retained 0 confirmed vulnerabilities, 24

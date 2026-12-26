@@ -56,7 +56,7 @@ client address, per API process. The address is `request.client.host`; Uvicorn t
 
 - **An administrator or an operations analyst** asks the provider again about an operation in review
   (`retry_lookup`), works on reconciliation mismatches, retries a failed reconciliation run, and resolves a
-  contradicted result. `workflows:write` also covers settlement policies, and recovery, dispute and risk cases.
+  contradicted result. `workflows:write` also covers subscriptions and their recovery charges, settlement policies, and dispute and risk cases.
 - **Only an administrator** changes API keys, members, connectors, merchant accounts, fees and beneficiaries,
   imports statements, settles, pays out, replays webhooks and runs the demo scenario.
 

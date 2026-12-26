@@ -10,6 +10,7 @@ from relaypay.agent_runtime.models import WorkflowRun
 from relaypay.agent_runtime.workflows import resolve_admin_scope
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id, new_uuid
@@ -52,6 +53,12 @@ def create_subscription(
 ) -> Subscription:
     consent_bytes = canonical_json_bytes(consent)
     consent_digest = hashlib.sha256(consent_bytes).digest()
+    # Equal requests at the same moment take turns, so that the later ones find the first one's row.
+    session.execute(
+        select(Environment.id)
+        .where(Environment.id == environment_id)
+        .with_for_update(key_share=True)
+    )
     existing = session.scalar(
         select(Subscription).where(
             Subscription.organisation_id == organisation_id,
@@ -105,6 +112,11 @@ def create_invoice(
     external_id: str,
     due_at: datetime,
 ) -> SubscriptionInvoice:
+    session.execute(  # taking turns, as above
+        select(Subscription.id)
+        .where(Subscription.id == subscription.id)
+        .with_for_update(key_share=True)
+    )
     existing = session.scalar(
         select(SubscriptionInvoice).where(
             SubscriptionInvoice.subscription_id == subscription.id,

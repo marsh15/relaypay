@@ -19,6 +19,7 @@ from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
 )
+from relaypay.subscriptions.service import create_invoice, create_subscription
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,6 +27,7 @@ from tests.integration.test_operator_dispute_workflow import Dispute, dispute
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.operator_http import admin_client, console_user
+from tests.support.overlap import overlapping
 from tests.support.world import World, authorize, build_world, create_payment, paid_payment
 
 pytestmark = pytest.mark.integration
@@ -190,6 +192,42 @@ def test_what_leads_to_a_recovery_charge_names_who_started_it(
         {"subscriptionId": subscription, "amount": 10_000},
         {"customerId": world.customer_public_id, "amount": 10_000},
     ]
+
+
+def test_equal_requests_at_the_same_moment_make_one_subscription_and_one_invoice(
+    factory: sessionmaker[Session], admin: Operator, world: World
+) -> None:
+    consent = {"channels": ["EMAIL"], "displayName": "Synthetic"}
+    terms = {"externalId": uuid.uuid4().hex, "planReference": "plan", "amount": 10_000}
+    due_at = datetime.now(UTC)
+    stored: dict[str, Any] = {}
+
+    def subscribe(session: Session) -> None:
+        stored["subscription"] = create_subscription(
+            session,
+            organisation_id=world.organisation_id,
+            environment_id=world.environment_id,
+            customer_public_id=world.customer_public_id,
+            external_id=str(terms["externalId"]),
+            plan_reference="plan",
+            amount=10_000,
+            consent=consent,
+        )
+
+    def invoice(session: Session) -> None:
+        stored["invoice"] = create_invoice(
+            session, subscription=stored["subscription"], external_id="march", due_at=due_at
+        )
+
+    body = {"customerId": world.customer_public_id, "consent": consent, **terms}
+    second = overlapping(
+        factory, "relaypay-api", subscribe, lambda: admin("POST", "/subscriptions", body)
+    )
+    assert second["id"] == stored["subscription"].public_id
+    path = f"/subscriptions/{second['id']}/invoices"
+    march = {"externalId": "march", "dueAt": due_at.isoformat()}
+    second = overlapping(factory, "relaypay-api", invoice, lambda: admin("POST", path, march))
+    assert second["id"] == stored["invoice"].public_id
 
 
 def test_a_question_that_starts_the_standard_policy_names_who_asked(

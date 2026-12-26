@@ -270,7 +270,7 @@ export default async function DisputeCasePage({
             <div className="resource-heading">
               <div>
                 <h2 id="earlier-title">Earlier packages</h2>
-                <p className="resource-note">Withdrawn by a newer draft. None of them can be approved or sent any more</p>
+                <p className="resource-note">Replaced by a newer draft or package. None of them can be approved or sent any more</p>
               </div>
             </div>
             <div className="table-scroll" tabIndex={0} aria-label="Scrollable earlier packages">

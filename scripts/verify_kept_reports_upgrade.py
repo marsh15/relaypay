@@ -3,7 +3,8 @@
 In isolated schemas at the releases before them:
 
 1. The upgrades change no attempt and no link. Of the operations in review, only those that wait for
-   the provider's answer get a next lookup, because the release before them had stopped asking.
+   the provider's answer get a next lookup, because the release before them had stopped asking. A
+   dispute that was answered is submitted again, and a rejected one is back with whoever drafts.
 2. An unknown attempt then takes one verified outcome, a stored command answer cannot be changed,
    and a failed payment link can be kept.
 3. The RelayPay downgrade is clean while nothing uses the new room, and refused, changing nothing,
@@ -21,6 +22,8 @@ from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config
+from relaypay.agent_runtime.models import ApprovalRequest
+from relaypay.disputes.models import DisputeCase, DisputePackageVersion, DisputeSubmissionAttempt
 from relaypay.identity.models import AdminCommandAnswer
 from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder, CommercePaymentLink
 from relaypay.provider_operations.models import ProviderOperation
@@ -111,13 +114,74 @@ def _in_review(reason: str) -> ProviderOperation:
     )
 
 
-def _add(engine: Engine, row: object) -> None:
+def _add(engine: Engine, *rows: object) -> None:
     with Session(engine) as session, session.begin():
-        session.add(row)
+        session.add_all(rows)
+
+
+def _dispute(name: str, case_status: str, request_status: str, *, answered: bool) -> list[object]:
+    """A dispute with one package, as the previous release left it."""
+    scope = {"organisation_id": uuid.uuid4(), "environment_id": uuid.uuid4()}
+    case_id, package_id, artifact_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    digest = name.encode().ljust(32)
+    rows: list[object] = [
+        DisputeCase(
+            id=case_id,
+            public_id=name,
+            payment_intent_id=uuid.uuid4(),
+            network_dispute_id=name,
+            reason_code="OTHER",
+            amount=1,
+            currency="INR",
+            due_at=datetime.now(UTC),
+            source_snapshot={},
+            source_sha256=digest,
+            status=case_status,
+            **scope,
+        ),
+        DisputePackageVersion(
+            id=package_id,
+            public_id=name,
+            dispute_case_id=case_id,
+            draft_version_id=uuid.uuid4(),
+            workflow_artifact_id=artifact_id,
+            version=1,
+            manifest={},
+            package_bytes=b"",
+            package_sha256=digest,
+            byte_length=0,
+            status="SUBMITTED" if answered else "FROZEN",
+            **scope,
+        ),
+        ApprovalRequest(
+            public_id=name,
+            workflow_run_id=uuid.uuid4(),
+            artifact_id=artifact_id,
+            artifact_sha256=digest,
+            maker_user_id=uuid.uuid4(),
+            status=request_status,
+            **scope,
+        ),
+    ]
+    if answered:
+        rows.append(
+            DisputeSubmissionAttempt(
+                public_id=name,
+                dispute_case_id=case_id,
+                package_version_id=package_id,
+                attempt_number=1,
+                stable_key=name,
+                request_sha256=digest,
+                status="SUCCEEDED",
+                sent_at=datetime.now(UTC),
+                **scope,
+            )
+        )
+    return rows
 
 
 def _verify_relaypay() -> None:
-    before, after = "0041_one_active_connector", "0044_ask_again_in_review"
+    before, after = "0041_one_active_connector", "0044_left_over_states"
     attempts, answers = "recurring_payment_attempts", "admin_command_answers"
     with _isolated(RELAYPAY_CONFIG_PATH, "RELAYPAY_MIGRATION_DATABASE_URL") as (config, engine):
         command.upgrade(config, before)
@@ -131,6 +195,12 @@ def _verify_relaypay() -> None:
         _run(engine, "ALTER TABLE provider_operations DISABLE TRIGGER USER")
         for reason in ("PROVIDER_INDETERMINATE", "PENDING_DEADLINE_EXCEEDED", "INVALID_EVIDENCE"):
             _add(engine, _in_review(reason))
+        for table in ("dispute_cases", "dispute_package_versions", "dispute_submission_attempts"):
+            _without_foreign_keys(engine, table)
+        _without_foreign_keys(engine, "approval_requests")
+        _add(engine, *_dispute("reopened", "DRAFTED", "APPROVED", answered=True))
+        _add(engine, *_dispute("rejected", "WAITING_FOR_APPROVAL", "REJECTED", answered=False))
+        _add(engine, *_dispute("waiting", "WAITING_FOR_APPROVAL", "PENDING", answered=False))
 
         command.upgrade(config, after)
         assert _rows(engine, attempts) == original, "the upgrade changed an attempt"
@@ -138,6 +208,12 @@ def _verify_relaypay() -> None:
             asked_again = connection.scalars(
                 text("SELECT review_reason FROM provider_operations WHERE next_lookup_at <= now()")
             ).all()
+            disputes = connection.execute(text("SELECT public_id, status FROM dispute_cases"))
+            assert dict(disputes.tuples().all()) == {
+                "reopened": "SUBMITTED",
+                "rejected": "DRAFTED",
+                "waiting": "WAITING_FOR_APPROVAL",
+            }
         assert set(asked_again) == {"PROVIDER_INDETERMINATE", "PENDING_DEADLINE_EXCEEDED"}
         command.downgrade(config, before)
         assert _rows(engine, attempts) == original, "the downgrade changed an attempt"

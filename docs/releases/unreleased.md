@@ -38,7 +38,8 @@ in v2 and the operator API.
 - **Review queue:** operations without a verified result, payouts that wait for the bank, and contradicted results,
   which a person closes with a note about what was done.
 - **Disputes** can be recorded, with what the merchant knows, in the console or through the API. The package for the
-  network now carries what the provider signed about the payment ([ADR-006](../adr/006-immutable-dispute-packages.md)).
+  network now carries what the provider signed about the payment, and the network gets one answer to a dispute, never
+  two ([ADR-006](../adr/006-immutable-dispute-packages.md)).
 - **In the console:** retry a failed payout, revoke an API key, and see the amounts, people and payments that the
   lists used to leave out: what was captured, both sides of a mismatch, who did what, why a webhook failed.
 - **Balances:** what each merchant account holds, its settlement, its fee versions and its balance entries.
@@ -59,8 +60,9 @@ in v2 and the operator API.
 ## Upgrading
 
 1. Back up PostgreSQL and apply the migrations: RelayPay `0042` to `0044`, commerce `0002`. `0044` makes the poller
-   ask again about operations that an earlier outage left in review. Downgrading `0043` is
-   refused once an unknown attempt has been resolved. Downgrading commerce `0002` deletes the links of failed payments.
+   ask again about operations that an earlier outage left in review, and corrects the status of disputes that were
+   rejected, or drafted again after their answer. Downgrading `0043` is refused once an unknown attempt has been
+   resolved. Downgrading commerce `0002` deletes the links of failed payments.
 2. `PROVIDER_NOT_FOUND_GRACE_SECONDS` below 60 now stops the service at start.
 3. A repeated `merchant_refund_reference` answers `MERCHANT_REFUND_REFERENCE_CONFLICT` with the refund's id, not
    `COMMAND_CONFLICT`. Other new codes are in the [error catalog](../api/error-catalog.md).
@@ -68,8 +70,8 @@ in v2 and the operator API.
    the wrong secret. Repeating one starts a new run, which settles only what is still pending.
 5. Analytics are version 2, so figures from before and after differ: an action that a payment made unnecessary is not
    invalid, a run that needed a person counts once, and only submitted dispute packages count as completed.
-6. Alert on `relaypay_contradictions_total`, `relaypay_worker_failures_total` and the age of the poller's last
-   round, as [observability](../operations/observability.md#what-to-watch) describes.
+6. Alert on `relaypay_contradictions_total`, on `relaypay_worker_failures_total`, and on a poller that has stopped
+   or hangs, as [observability](../operations/observability.md#what-to-watch) describes.
 7. `LOG_LEVEL` takes effect now. The default, `INFO`, writes a line for each API request.
 8. SDK code that catches `httpx` errors has to catch `RelayPayConnectionError` instead.
 9. `OPERATIONS_ANALYST` members can do more than before (see above). Check who has the role.
