@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config
-from relaypay.agent_runtime.models import ApprovalRequest
+from relaypay.agent_runtime.models import ApprovalRequest, WorkflowRun
 from relaypay.disputes.models import DisputeCase, DisputePackageVersion, DisputeSubmissionAttempt
 from relaypay.identity.models import AdminCommandAnswer
 from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder, CommercePaymentLink
@@ -156,6 +156,13 @@ _DISPUTES: dict[str, tuple[tuple[str, list[_Package]], tuple[str, list[_Package]
         ),
         ("SUBMITTING", [("APPROVED", "APPROVED", "SENT"), ("INVALIDATED", "REJECTED", None)]),
     ),
+    "two answers sent, one accepted": (
+        (
+            "SUBMITTING",
+            [("SUBMITTED", "INVALIDATED", "SUCCEEDED"), ("APPROVED", "APPROVED", "SENT")],
+        ),
+        ("SUBMITTED", [("SUBMITTED", "APPROVED", "SUCCEEDED"), ("APPROVED", "APPROVED", "SENT")]),
+    ),
     "drafted again after a refusal": (
         ("DRAFTED", [("INVALIDATED", "INVALIDATED", "FAILED")]),
         ("DRAFTED", [("INVALIDATED", "INVALIDATED", "FAILED")]),
@@ -173,9 +180,23 @@ _DISPUTES: dict[str, tuple[tuple[str, list[_Package]], tuple[str, list[_Package]
 
 def _dispute(name: str, case_status: str, packages: list[_Package]) -> list[object]:
     scope = {"organisation_id": uuid.uuid4(), "environment_id": uuid.uuid4()}
-    case_id = uuid.uuid4()
+    case_id, run_id = uuid.uuid4(), uuid.uuid4()
     digest = hashlib.sha256(name.encode()).digest()
+    answered = any(attempt == "SUCCEEDED" for *_, attempt in packages)
     rows: list[object] = [
+        WorkflowRun(
+            id=run_id,
+            public_id=name,
+            workflow_definition_id=uuid.uuid4(),
+            route="EVENT:dispute.created.v1",
+            idempotency_digest=digest,
+            status="RUNNING",
+            token_budget=0,
+            cost_budget_usd_micros=0,
+            tokens_used=0,
+            cost_used_usd_micros=0,
+            **scope,
+        ),
         DisputeCase(
             id=case_id,
             public_id=name,
@@ -188,8 +209,10 @@ def _dispute(name: str, case_status: str, packages: list[_Package]) -> list[obje
             source_snapshot={},
             source_sha256=digest,
             status=case_status,
+            workflow_run_id=run_id,
+            submitted_at=datetime.now(UTC) if answered else None,
             **scope,
-        )
+        ),
     ]
     for version, (package_status, request_status, attempt_status) in enumerate(packages, start=1):
         package_id, artifact_id, key = uuid.uuid4(), uuid.uuid4(), f"{name} {version}"
@@ -225,7 +248,7 @@ def _dispute(name: str, case_status: str, packages: list[_Package]) -> list[obje
                     public_id=key,
                     dispute_case_id=case_id,
                     package_version_id=package_id,
-                    attempt_number=1,
+                    attempt_number=version,
                     stable_key=key,
                     request_sha256=digest,
                     status=attempt_status,
@@ -269,7 +292,8 @@ def _verify_relaypay() -> None:
             _add(engine, _in_review(reason))
         for table in ("dispute_cases", "dispute_package_versions", "dispute_submission_attempts"):
             _without_foreign_keys(engine, table)
-        _without_foreign_keys(engine, "approval_requests")
+        for table in ("approval_requests", "workflow_runs"):
+            _without_foreign_keys(engine, table)
         for name, (left_over, _) in _DISPUTES.items():
             _add(engine, *_dispute(name, *left_over))
 
@@ -280,9 +304,17 @@ def _verify_relaypay() -> None:
                 text("SELECT review_reason FROM provider_operations WHERE next_lookup_at <= now()")
             ).all()
         assert set(asked_again) == {"PROVIDER_INDETERMINATE", "PENDING_DEADLINE_EXCEEDED"}
-        assert _stored_disputes(engine) == {
-            name: after_it for name, (_, after_it) in _DISPUTES.items()
-        }
+        repaired = {name: after_it for name, (_, after_it) in _DISPUTES.items()}
+        assert _stored_disputes(engine) == repaired
+        with engine.connect() as connection:
+            closed = connection.execute(
+                text(
+                    "SELECT c.public_id, r.completed_at = c.submitted_at FROM dispute_cases c "
+                    "JOIN workflow_runs r ON r.id = c.workflow_run_id WHERE r.status <> 'RUNNING'"
+                )
+            )
+            submitted = [name for name, (case, _) in repaired.items() if case == "SUBMITTED"]
+            assert dict(closed.tuples().all()) == dict.fromkeys(submitted, True)
         command.downgrade(config, before)
         assert _rows(engine, attempts) == original, "the downgrade changed an attempt"
 

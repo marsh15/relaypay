@@ -11,7 +11,8 @@ lookup. The other review reasons need a person and are left alone.
 Disputes: a case could be drafted again after its package had been sent, which withdrew that package,
 even while nobody knew whether the network had it. The sent package counts again, what was prepared
 after it is withdrawn, and the case is submitted, or waits for the network's answer. A rejected package
-left its case waiting for an approval; whoever drafts gets it back.
+left its case waiting for an approval; whoever drafts gets it back. The workflow run of a submitted case
+was never closed; it ended with the submission.
 
 Downgrade changes nothing: the previous version ignores the next lookup of an operation in review, and
 these statuses mean the same to it.
@@ -67,6 +68,11 @@ def upgrade() -> None:
         "SELECT 1 FROM dispute_package_versions p "
         "JOIN approval_requests r ON r.artifact_id = p.workflow_artifact_id "
         "WHERE p.dispute_case_id = c.id AND r.status = 'PENDING')"
+    )
+    op.execute(
+        "UPDATE workflow_runs r SET status = 'SUCCEEDED', completed_at = c.submitted_at, "
+        "updated_at = now() FROM dispute_cases c "
+        "WHERE c.workflow_run_id = r.id AND c.status = 'SUBMITTED' AND r.completed_at IS NULL"
     )
     # Check the changed rows now. A deferred check would stop a later migration in this transaction
     # from altering the tables.

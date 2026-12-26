@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { disputeReasons, disputeStage, reasonLabel, type DisputeStage } from "@/components/casework/disputes";
+import { currentReply, disputeReasons, disputeStage, reasonLabel, type DisputeStage } from "@/components/casework/disputes";
 import { NextStep } from "@/components/casework/next-step";
 import { AnswerBy, Coded, joined, Line } from "@/components/casework/words";
 import { ConsoleShell } from "@/components/console-shell";
@@ -165,9 +165,7 @@ export default async function DisputeCasePage({
   const environmentPath = `/api/admin/v1/environments/${environmentId}`;
   const item = await readRecord<DisputeCase>(record(environmentId), consoleLoginPath(path, environmentId));
   const permissions = permissionsFor(session.organisationRole);
-  // A new draft invalidates the packages before it, but not one that was sent: that one holds the reply.
-  const frozen = item.packages.find((entry) => entry.status !== "INVALIDATED") ?? null;
-  const draft = item.drafts.find((entry) => entry.id === frozen?.draftId) ?? item.drafts[0] ?? null;
+  const { frozen, draft } = currentReply(item.packages, item.drafts);
   const earlier = item.packages.filter((entry) => entry !== frozen);
   const stage = disputeStage(item.status, draft !== null, frozen);
   const editing = permissions.operate && ["drafted", "rejected", "refused"].includes(stage);

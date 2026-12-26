@@ -367,6 +367,24 @@ def _require_unanswered_case(session: Session, case: DisputeCase) -> None:
         )
 
 
+def _status_without(
+    session: Session, refused: DisputeSubmissionAttempt
+) -> Literal["SUBMITTED", "SUBMITTING", "REQUIRES_REVIEW"]:
+    """What a case waits for after a failed attempt. Earlier versions could send two packages."""
+    others = set(
+        session.scalars(
+            select(DisputeSubmissionAttempt.status).where(
+                DisputeSubmissionAttempt.dispute_case_id == refused.dispute_case_id,
+                DisputeSubmissionAttempt.id != refused.id,
+                DisputeSubmissionAttempt.status != "FAILED",
+            )
+        )
+    )
+    if "SUCCEEDED" in others:
+        return "SUBMITTED"
+    return "SUBMITTING" if others else "REQUIRES_REVIEW"
+
+
 def _withdraw_package(session: Session, case: DisputeCase) -> None:
     """Withdraw the package that could still be approved or sent, so a case never has two."""
     artifact_ids = select(DisputePackageVersion.workflow_artifact_id).where(
@@ -685,7 +703,7 @@ def submit_approved_package(
         ):
             persisted.status = "FAILED"
             persisted.completed_at = timestamp
-            case.status = "REQUIRES_REVIEW"
+            case.status = _status_without(session, persisted)
         else:
             persisted.status = "AMBIGUOUS"
     return persisted

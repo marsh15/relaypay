@@ -57,7 +57,27 @@ export function dueWarning({ dueAt, status }: { dueAt: string; status: string })
 export type DisputeStage =
   | "undrafted" | "drafted" | "undecided" | "rejected" | "approved" | "unconfirmed" | "refused" | "answered";
 
-/** What a case waits for. A package that was not invalidated always holds the newest draft. */
+type Sendable = { status: string; draftId: string | null; submission: { status: string } | null };
+
+/**
+ * The package that the page is about, and the draft to show with it. A new draft withdraws the packages
+ * before it, but never one that was sent: then the network's copy counts, and not the newest draft.
+ */
+export function currentReply<P extends Sendable, D extends { id: string }>(
+  packages: P[],
+  drafts: D[],
+): { frozen: P | null; draft: D | null } {
+  const valid = packages.filter((item) => item.status !== "INVALIDATED");
+  const sent =
+    valid.find((item) => item.submission?.status === "SUCCEEDED") ??
+    valid.find((item) => item.submission && item.submission.status !== "FAILED");
+  return {
+    frozen: sent ?? valid[0] ?? null,
+    draft: drafts.find((item) => item.id === sent?.draftId) ?? drafts[0] ?? null,
+  };
+}
+
+/** What a case waits for. */
 export function disputeStage(
   caseStatus: string,
   hasDraft: boolean,

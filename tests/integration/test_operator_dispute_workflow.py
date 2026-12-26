@@ -312,6 +312,40 @@ def test_a_package_withdrawn_while_it_is_sent_keeps_the_network_s_answer(
     assert refused.value.code == "DISPUTE_ALREADY_SUBMITTED"
 
 
+@pytest.mark.parametrize(
+    ("first_response_lost", "status"), [(False, "SUBMITTED"), (True, "SUBMITTING")]
+)
+def test_a_second_package_that_never_arrived_does_not_hide_the_first(
+    factory: sessionmaker[Session],
+    dispute: Dispute,
+    monkeypatch: pytest.MonkeyPatch,
+    first_response_lost: bool,
+    status: str,
+) -> None:
+    """Earlier versions could send two packages for one case."""
+    first = _approved_package(factory, dispute)
+    network = DeterministicDisputeNetwork(lose_first_response=first_response_lost)
+    submit_approved_package(factory, package_public_id=first, network=network)
+    sent_at = datetime.now(UTC)
+    with monkeypatch.context() as earlier_version:
+        earlier_version.setattr(
+            "relaypay.disputes.service._require_unanswered_case", lambda *_: None
+        )
+        _redraft(factory, dispute)
+        second = _approved_package(factory, dispute)
+        with pytest.raises(RuntimeError, match="process killed"):
+            submit_approved_package(
+                factory, package_public_id=second, network=_CrashBeforeSend(), now=sent_at
+            )
+
+    lost = submit_approved_package(
+        factory, package_public_id=second, network=network, now=sent_at + SUBMISSION_NOT_FOUND_GRACE
+    )
+    assert (lost.status, _case_status(factory, dispute)) == ("FAILED", status)
+    submit_approved_package(factory, package_public_id=first, network=network)
+    assert _case_status(factory, dispute) == "SUBMITTED"
+
+
 def test_a_late_unknown_lookup_cannot_undo_a_successful_submission(
     factory: sessionmaker[Session], dispute: Dispute
 ) -> None:
