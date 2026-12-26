@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from pydantic import BaseModel, ConfigDict
 from relaypay.agent_runtime.contracts import ModelRequest, ModelResult, RetryableProviderError
@@ -45,6 +47,12 @@ def test_an_id_whose_digits_look_like_a_phone_number_is_not_personal_data() -> N
 def test_personal_data_in_the_shape_of_an_id_is_found(value: str) -> None:
     found = value.format("bca2fc272fa84addb9773256113c9223")
     assert tokenize_pii(f"Paid from {found}").values == (found,)
+
+
+def test_a_long_word_does_not_hold_the_process() -> None:
+    started = time.process_time()  # not the clock: other programs must not decide this
+    assert tokenize_pii("a" * 65_536).values == ()
+    assert time.process_time() - started < 2
 
 
 def test_untrusted_delimiter_cannot_be_closed_by_evidence() -> None:
