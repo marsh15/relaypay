@@ -24,11 +24,11 @@ The default runtime uses local counterparties and deterministic workflow adapter
 The Scenario Lab shows the provider lookup, single capture, balanced journal, and acknowledged
 merchant webhook from one run.
 
-![Scenario Lab showing the seven verified checks for a recovered capture](docs/evidence/assets/console-scenario-lab-2026-12-25.png)
+![Scenario Lab showing the seven verified checks for a recovered capture](docs/evidence/assets/console-scenario-lab-2026-12-26.png)
 
 The payment record ties the lifecycle to the two capture keys and their matching response digests.
 
-![Payment evidence showing the recovered capture and matching response digests](docs/evidence/assets/console-payment-evidence-2026-12-25.png)
+![Payment evidence showing the recovered capture and matching response digests](docs/evidence/assets/console-payment-evidence-2026-12-26.png)
 
 ## Quick start
 

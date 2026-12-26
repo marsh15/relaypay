@@ -35,6 +35,48 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 26, 2026 audit, recovery and operator console pass
+
+Commit `92d7cae` plus the changes of this pass ([unreleased notes](releases/unreleased.md)), before they were
+committed, on macOS arm64. These are local results, not a GitHub CI run. The CI steps ran one after another
+against a temporary PostgreSQL 17.11 on another port, not the pinned 17.6 image. The services ran as host
+processes without a broker, and no image was built.
+
+| Check | Result |
+| --- | --- |
+| Lint, format, `mypy`, API contract, SDK drift, SDK example, console build, lint and types | Passed |
+| 20 upgrade proofs, then `alembic check` on five databases | Passed |
+| Unit suite | 770 passed, 1 skipped (it needs Linux) |
+| Integration suite on one database (`not core_spec and not proof and not chaos and not live_psp`) | 631 passed |
+| The workflow files again on that used database | 61 passed, no recovery action left ambiguous |
+| `make evaluations`, `portfolio-demo`, `merchant-balance-demo`, `reconciliation-demo`, `connector-demo` | Passed |
+| `make demo` beside a running poller | Passed; 24 of 24 on an earlier build of this pass |
+| Core specifications | 147 passed, 1 failed on a limit of the machine (see below) |
+| Property, stateful, contention and memory proofs | 11 passed |
+| Payout race with 200 simultaneous requests, all four strategies | 4 passed; each reserved exactly 100 with no errors |
+| Chaos sweep, 20 seeds of 1,000 operations, all 20 invariants | 0 violations; 786 crashes, 1,467 injected faults |
+| Playwright and axe journeys against the running services | 15 files, 48 passed |
+| 50 console pages and states, seen by two administrators of different organisations and a viewer, at 1440 and at 390 pixels | No axe violation, no sideways scroll, no error in the browser console |
+| Edge Worker checks, load-test guards and Compose graphs, which did not change afterwards | Passed earlier the same day |
+| `uv audit`, `npm audit` for the console and edge | No known vulnerabilities |
+
+The payout race with 500 requests passed for three of the four strategies. For `constraint_guard` the database ran
+out of open files: 500 connections need about 25,000, and macOS allowed 30,720 for the whole machine. That strategy's
+code did not change in this pass, and it passed with 500 requests in the December 23 run. The test that publishes to a
+real Redpanda passed on a build from the same morning; the publisher has not changed since.
+
+Each behaviour fix in the backend has a test that failed before it. For the money rules, the invariant checker,
+the administrator's permissions and the safeguards that reviewers found unguarded, the code was also broken on
+purpose, one place at a time, to see that a test notices.
+
+Two of the new tests describe outages that used to need a person. After a provider outage of some minutes, the payments
+made during it settle by themselves (`test_provider_outage.py`). A sender that sleeps past the grace period no
+longer charges a customer for an operation that was already recorded as failed (`test_late_send.py`).
+
+Not verified: images built from this version, a production-mode start, any real payment provider, the full
+process-restart sweep (`make chaos-full`) with the four new invariants, and the alert expressions in
+[observability](operations/observability.md#what-to-watch) on a real Prometheus.
+
 ## December 24, 2026 image build and production start
 
 Commit `5061f82`, the merge of the December 23 pass, on macOS arm64. GitHub Actions run 51487481649
