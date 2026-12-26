@@ -40,7 +40,9 @@ test("a partly captured payment is found by its reference and never shown as ful
   await expect(page).toHaveURL(new RegExp(`/payments/${payment}`));
 
   // Any id a person may hold leads to the payment it belongs to.
+  await page.goto(`/lab?environment=${operator.environment}`);
   await find(page, String(capture.operationId));
+  await expect(page.getByRole("heading", { name: "Payment evidence" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/payments/${payment}`));
   await find(page, `cap_${"0".repeat(32)}`);
   await expect(page.getByRole("heading", { name: "Nothing found" })).toBeVisible();
