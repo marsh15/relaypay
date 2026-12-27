@@ -32,6 +32,11 @@ runs the evaluation suite, and measures performance evidence.
   PostgreSQL; `tests/integration` needs PostgreSQL, and the agent runtime tests also need Redpanda. The markers are listed in
   `pyproject.toml`; `make test` leaves out `core_spec` (`make core-spec`) and `live_psp`. Add a test for every
   behavior change and for every race or recovery path you touch.
+- **Test databases.** On your machine every pytest run gets its own migrated, seeded copies of the
+  Compose databases and drops them at the end, so the shared ones stay small and keep your demo data.
+  The first run after a migration, seed or package change rebuilds the template. For a faster run use
+  `uv run pytest -n 4 --dist loadgroup`. `RELAYPAY_TEST_FRESH_DB=0` uses the shared databases, as CI
+  does. See `tests/support/fresh_databases.py`.
 - **Console and edge.** `npm run lint`, `typecheck`, and `build` in `apps/console`;
   `make edge-check` for the Worker.
 - **Commits.** No message format is enforced. History uses short imperative subjects.
