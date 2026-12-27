@@ -1,10 +1,10 @@
-"""Interface for payout reservation strategies (agent-owned; see docs/plans M15/M19).
+"""Interface for payout reservation strategies.
 
 A *reserver* decides whether a payout of ``amount`` paise may be reserved against a
-merchant's payout-eligible balance and, if so, records the reservation. Three strategies
-are hand-written by the maintainer (pessimistic, optimistic, constraint guard); the
+merchant's payout-eligible balance and, if so, records the reservation. Besides the three
+strategies (pessimistic, optimistic, constraint guard; see PROVENANCE.md),
 ``LegacyPessimisticReserver`` in ``legacy.py`` is the control that wraps today's production
-path. All of them must satisfy the same contract so the 500-way race test and the M19
+path. All of them must satisfy the same contract so the 500-way race test and the payout
 benchmark can run them interchangeably.
 """
 

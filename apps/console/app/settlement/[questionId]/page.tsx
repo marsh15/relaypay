@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ConsoleShell } from "@/components/console-shell";
 import { SafeJson } from "@/components/evidence/safe-json";
-import { Timestamp } from "@/components/evidence/shared";
-import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
-import { readRecord, requireEnvironmentId, requireSession } from "@/lib/server-reads";
+import { Digest, Money, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
+import { fieldLabel } from "@/lib/field-label";
+import { accountName, readMerchantAccounts } from "@/lib/merchant-accounts";
+import { locateEnvironment, readRecord, requireSession } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Settlement answer" };
 
@@ -22,10 +25,18 @@ type Answer = {
   citationsTruncated?: boolean;
   trace: string[];
   narrative: string;
+  /** Answers recorded before this was added have none. */
+  payments?: Array<{
+    paymentIntentId: string;
+    merchantReference: string;
+    amount: number;
+    expectedArrival: string | null;
+  }>;
   clarification?: { message: string; supportedIntents: string[] };
 };
 type QuestionRecord = {
   id: string;
+  merchantAccountId: string | null;
   question: string;
   intent: string;
   classification: Record<string, unknown>;
@@ -40,6 +51,30 @@ type Question = QuestionRecord &
     | { status: "PROCESSING" | "ANSWERED" | "CLARIFICATION"; answer: Answer | null }
   );
 
+// What answers the question, before what explains it. The database returns the fields in no useful order.
+const first = [
+  "unsettledTotal", "unsettledCount", "actualSettlement", "forecastExpectedSettlement", "settlementDelta",
+  "refundTotal", "refundCount", "expectedSettlement", "expectedCaptureTotal", "expectedRefundTotal",
+];
+const policy = new Set(["cutoffHour", "cutoffMinute", "settlementDelayDays", "forecastAvailable"]);
+
+function orderedNumbers(numbers: Record<string, number>): Array<[field: string, value: number]> {
+  const rank = (field: string) => (first.includes(field) ? first.indexOf(field) : first.length);
+  return Object.entries(numbers)
+    .filter(([field]) => !policy.has(field))
+    .sort(([a], [b]) => rank(a) - rank(b));
+}
+
+/** "17:00, one business day later" from the numbers of the policy that was applied. */
+function policyText({ cutoffHour, cutoffMinute, settlementDelayDays }: Record<string, number>): string | null {
+  if (cutoffHour === undefined) return null;
+  const cutoff = `${String(cutoffHour).padStart(2, "0")}:${String(cutoffMinute ?? 0).padStart(2, "0")}`;
+  return `Settlement policy: cutoff ${cutoff}, paid ${settlementDelayDays} ${settlementDelayDays === 1 ? "business day" : "business days"} later.`;
+}
+
+// The answer mixes paise with counts, hours and days, and only the names tell them apart.
+const isAmount = (field: string) => /(Total|Settlement|Delta|Receivable|Payable)$/.test(field);
+
 export default async function SettlementQuestionPage({
   params,
   searchParams,
@@ -50,11 +85,14 @@ export default async function SettlementQuestionPage({
   const [{ questionId }, query] = await Promise.all([params, searchParams]);
   const path = `/settlement/${encodeURIComponent(questionId)}`;
   const session = await requireSession(path, query.environment);
-  const environmentId = requireEnvironmentId(query.environment);
-  const item = await readRecord<Question>(
-    `/api/admin/v1/environments/${environmentId}/settlement-questions/${encodeURIComponent(questionId)}`,
-    consoleLoginPath(path, environmentId),
-  );
+  const record = (id: string) =>
+    `/api/admin/v1/environments/${id}/settlement-questions/${encodeURIComponent(questionId)}`;
+  const environmentId = await locateEnvironment(query.environment, path, record);
+  const login = consoleLoginPath(path, environmentId);
+  const [item, accounts] = await Promise.all([
+    readRecord<Question>(record(environmentId), login),
+    readMerchantAccounts(environmentId, login),
+  ]);
   const answer = item.status === "FAILED" ? null : item.answer;
 
   return (
@@ -62,12 +100,13 @@ export default async function SettlementQuestionPage({
       <main id="main-content" className="page page-operations">
         <header className="operations-header">
           <div>
+            <Link className="back-link" href={withEnvironment("/settlement", environmentId)}>← Questions</Link>
             <h1>{item.question}</h1>
             <p>
-              {item.intent.replaceAll("_", " ")} · {item.status.replaceAll("_", " ").toLowerCase()}{" "}
-              · asked <Timestamp value={item.askedAt} />
+              Asked about {accountName(accounts, item.merchantAccountId)} on <Timestamp value={item.askedAt} />
             </p>
           </div>
+          <StateBadge state={item.status} />
         </header>
         {item.status === "FAILED" ? (
           <section className="resource-panel" aria-labelledby="answer-failed-title">
@@ -92,6 +131,44 @@ export default async function SettlementQuestionPage({
               </div>
               <p>{answer.narrative}</p>
             </section>
+            {answer.payments?.length ? (
+              <section className="resource-panel" aria-labelledby="answer-payments-title">
+                <div className="resource-heading">
+                  <div>
+                    <h2 id="answer-payments-title">Payments</h2>
+                    <p className="resource-note">What each one still owes the merchant, oldest first</p>
+                  </div>
+                  <span className="record-count">
+                    {answer.citationsTruncated ? "first " : ""}{answer.payments.length}{" "}
+                    {answer.payments.length === 1 ? "payment" : "payments"}
+                  </span>
+                </div>
+                <div className="table-scroll table-narrow" tabIndex={0} aria-label="Unsettled payments">
+                  <table className="operations-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Payment</th>
+                        <th scope="col" className="numeric">To settle</th>
+                        <th scope="col">Expected</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {answer.payments.map((payment) => (
+                        <tr key={payment.paymentIntentId}>
+                          <th scope="row">
+                            <Link href={withEnvironment(`/payments/${payment.paymentIntentId}`, environmentId)}>
+                              {payment.merchantReference}
+                            </Link>
+                          </th>
+                          <td className="numeric"><Money paise={payment.amount} /></td>
+                          <td>{payment.expectedArrival ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ) : null}
             {answer.clarification ? (
               <section className="resource-panel" aria-labelledby="answer-clarify-title">
                 <div className="resource-heading">
@@ -112,22 +189,24 @@ export default async function SettlementQuestionPage({
                 <div className="resource-heading">
                   <div>
                     <h2 id="answer-numbers-title">Numbers</h2>
-                    <p className="resource-note">Amounts in paise; counts as recorded</p>
+                    {policyText(answer.numbers) ? <p className="resource-note">{policyText(answer.numbers)}</p> : null}
                   </div>
                 </div>
-                <div className="table-scroll" tabIndex={0} aria-label="Answer numbers">
+                <div className="table-scroll table-narrow" tabIndex={0} aria-label="Answer numbers">
                   <table className="operations-table">
                     <thead>
                       <tr>
                         <th scope="col">Field</th>
-                        <th scope="col">Value</th>
+                        <th scope="col" className="numeric">Value</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {Object.entries(answer.numbers).map(([field, value]) => (
+                      {orderedNumbers(answer.numbers).map(([field, value]) => (
                         <tr key={field}>
-                          <td>{field}</td>
-                          <td>{value.toLocaleString("en-IN")}</td>
+                          <td>{fieldLabel(field)}</td>
+                          <td className="numeric">
+                            {isAmount(field) ? <Money paise={value} /> : value.toLocaleString("en-IN")}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -170,10 +249,10 @@ export default async function SettlementQuestionPage({
                     <tbody>
                       {answer.citations.map((citation) => (
                         <tr key={`${citation.recordType}-${citation.recordId}`}>
-                          <td>{citation.recordId}</td>
+                          <td><code>{citation.recordId}</code></td>
                           <td>{citation.recordType.replaceAll("_", " ")}</td>
                           <td>{citation.fieldPaths.join(", ")}</td>
-                          <td>{citation.snapshotSha256.slice(0, 16)}…</td>
+                          <td><Digest value={citation.snapshotSha256} /></td>
                         </tr>
                       ))}
                     </tbody>
@@ -196,6 +275,7 @@ export default async function SettlementQuestionPage({
           <div className="resource-heading">
             <div>
               <h2 id="answer-evidence-title">Classification</h2>
+              <p className="resource-note">Intent: {item.intent.replaceAll("_", " ").toLowerCase()}</p>
             </div>
           </div>
           <SafeJson value={item.classification} />

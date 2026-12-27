@@ -1,12 +1,13 @@
 """M17: inbox PSP events become WEBHOOK evidence and finalize through the one finalizer.
 
-These tests inject fixed deciders: they test the applier's plumbing, not the ordering rule
+Most tests inject fixed deciders: they test the applier's plumbing, not the ordering rule
 (``decide`` has its own specification tests).
 """
 
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 import pytest
 from relaypay.provider_operations.models import (
     OperationHistory,
@@ -22,14 +23,23 @@ from relaypay.psp.applier import (
 )
 from relaypay.psp.inbox import accept_psp_event
 from relaypay.psp.models import PspEvent
+from relaypay.psp.ordering import decide
 from relaypay.psp.types import Apply, Decision, Ignore, NormalizedPspEvent, OperationView
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.support.db import relaypay_factory, require_postgres
+from tests.support.db import database_error, relaypay_factory, require_postgres
 from tests.support.fake_provider import ACCOUNT_ID, FakeProvider, Outcome
 from tests.support.psp import WEBHOOK_SECRET, signed_event
-from tests.support.world import World, authorize, build_world, create_payment, dispatch, recover
+from tests.support.world import (
+    World,
+    authorize,
+    build_world,
+    create_payment,
+    dispatch,
+    recover,
+    reported_contradictions,
+)
 
 pytestmark = [pytest.mark.integration]
 
@@ -253,6 +263,49 @@ def test_webhook_classification_when_lookup_wins_the_finalizer_race(
     processed = _event(factory, event)
     assert (processed.status, processed.outcome_code) == expected
     assert _operation(factory, operation.public_id).status == "SUCCEEDED"
+    assert reported_contradictions(factory, world) == (
+        [("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation.public_id)] if declined else []
+    )
+
+
+def test_a_webhook_that_contradicts_a_finished_operation_is_reported(
+    factory: sessionmaker[Session],
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-apply-contradiction")
+    recover(factory, world, operation.public_id, provider)
+    declined = _effect(provider, operation, outcome="DECLINED", declineCode="DECLINED")
+    event = _deliver(factory, declined)
+
+    assert _run(factory, world, decide) == 1
+
+    processed = _event(factory, event)
+    assert (processed.status, processed.outcome_code) == ("REVIEW", "CONTRADICTS_TERMINAL_STATE")
+    assert _operation(factory, operation.public_id).status == "SUCCEEDED"
+    assert reported_contradictions(factory, world) == [
+        ("PROVIDER_EVIDENCE_CONTRADICTS_RESULT", operation.public_id)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fault", "counted"),
+    [(psycopg.errors.DeadlockDetected("deadlock"), 0), (psycopg.errors.CheckViolation("no"), 1)],
+)
+def test_a_database_fault_does_not_count_against_the_operation(
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    fault: psycopg.Error,
+    counted: int,
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-apply-fault")
+    _deliver(factory, _effect(provider, operation))
+
+    def finalize(*args: object, **kwargs: object) -> None:
+        raise database_error(fault)
+
+    monkeypatch.setattr(applier, "finalize_verified_attempt", finalize)
+    _run(factory, world, _apply)
+
+    assert _operation(factory, operation.public_id).apply_failure_count == counted
 
 
 def test_a_repeatedly_failing_event_is_dead_lettered(factory: sessionmaker[Session]) -> None:
@@ -270,7 +323,9 @@ def test_a_repeatedly_failing_event_is_dead_lettered(factory: sessionmaker[Sessi
     assert _operation(factory, operation.public_id).status == "PROCESSING"
 
 
-def test_one_failing_event_does_not_stall_the_batch(factory: sessionmaker[Session]) -> None:
+def test_one_failing_event_does_not_stall_the_batch(
+    factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
     world, first, first_provider = _lost_authorization(factory, "psp-apply-poison")
     poison = _deliver(factory, _effect(first_provider, first))
     second_payment = create_payment(factory, world)
@@ -290,5 +345,86 @@ def test_one_failing_event_does_not_stall_the_batch(factory: sessionmaker[Sessio
 
     assert _event(factory, poison).status == "PROCESSING"  # retried after the lease lapses
     assert _event(factory, poison).attempt_count == 1
+    assert f"psp_event_apply_failed event={_event(factory, poison).public_id}" in caplog.text
     assert _event(factory, healthy).status == "APPLIED"
     assert _operation(factory, second_id).status == "SUCCEEDED"
+
+
+def test_a_crash_before_the_operation_is_marked_for_review_loses_nothing(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The event used to be finished first, so the operation was never marked."""
+    world, operation, provider = _lost_authorization(factory, "psp-review-crash")
+    effect = _effect(provider, operation)
+    event = _deliver(factory, effect | {"amount": effect["amount"] + 1})
+
+    def crash(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated crash before the review")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(applier, "mark_operation_for_review", crash)
+        assert _run(factory, world, _apply) == 1
+    assert _event(factory, event).status == "PROCESSING"
+
+    for _ in range(2):  # once more, as after a crash between the review and finishing the event
+        with factory() as session, session.begin():
+            session.execute(
+                update(PspEvent)
+                .where(PspEvent.id == event.id)
+                .values(status="PROCESSING", lease_expires_at=datetime.now(UTC))
+            )
+        assert _run(factory, world, _apply) == 1
+
+    assert _event(factory, event).status == "REVIEW"
+    assert _operation(factory, operation.public_id).status == "REQUIRES_REVIEW"
+    with factory() as session, session.begin():
+        reviews = session.scalar(
+            select(func.count()).where(
+                OperationHistory.provider_operation_id == operation.id,
+                OperationHistory.to_status == "REQUIRES_REVIEW",
+            )
+        )
+    assert reviews == 1
+
+
+def test_an_event_about_an_unsent_request_does_not_stop_it_from_being_sent(
+    factory: sessionmaker[Session],
+) -> None:
+    """The operation went to review, where it could be neither sent nor looked up."""
+    world = build_world(factory, label="psp-unsent")
+    operation_id = authorize(factory, world, create_payment(factory, world))
+    operation = _operation(factory, operation_id)
+    effect = {
+        "accountId": ACCOUNT_ID,
+        "amount": 1,
+        "currency": "INR",
+        "declineCode": None,
+        "effectId": "effect-invented",
+        "operationKind": "AUTHORIZE",
+        "outcome": "SUCCEEDED",
+        "reference": "auth_invented",
+        "stableKey": operation.stable_provider_key,
+    }
+    event = _deliver(factory, effect)
+
+    assert _run(factory, world, _apply) == 1
+
+    row = _event(factory, event)
+    assert (row.status, row.outcome_code) == ("REVIEW", "OPERATION_NOT_SENT")
+    dispatch(factory, world, operation_id, FakeProvider())
+    assert _operation(factory, operation_id).status == "SUCCEEDED"
+
+
+def test_a_decline_code_too_long_to_store_still_finishes_the_operation(
+    factory: sessionmaker[Session],
+) -> None:
+    world, operation, provider = _lost_authorization(factory, "psp-long-code")
+    code = "ISSUER_DECLINED_" * 10
+    event = _deliver(
+        factory, _effect(provider, operation, outcome="DECLINED", declineCode=code + "\n")
+    )
+
+    assert _run(factory, world, _apply) == 1
+
+    assert _event(factory, event).status == "APPLIED"
+    assert _operation(factory, operation.public_id).status == "FAILED"

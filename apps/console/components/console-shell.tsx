@@ -23,9 +23,13 @@ export function ConsoleShell({ session, children }: { session: Session; children
           <div className="binding-foot">
             <p className="sandbox-note">Synthetic sandbox · INR test values</p>
             <p className="organisation-badge" title={session.organisationId}>
-              {session.organisationId}
+              <strong>{session.organisationName ?? session.organisationId}</strong>
+              <span>{session.displayName}</span>
             </p>
-            <LogoutButton csrfToken={session.csrfToken} />
+            <div className="binding-account">
+              <span>{session.organisationRole?.replaceAll("_", " ").toLowerCase() ?? "no role"}</span>
+              <LogoutButton csrfToken={session.csrfToken} />
+            </div>
           </div>
         </PrimaryNav>
       </header>

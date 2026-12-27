@@ -208,7 +208,7 @@
       },
       "targets": [
         {
-          "expr": "relaypay_portfolio_handling_reduction",
+          "expr": "relaypay_portfolio_handling_time_reduction",
           "refId": "A"
         }
       ]
@@ -290,6 +290,58 @@
       "targets": [
         {
           "expr": "relaypay_portfolio_invalid_action_rate",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "title": "Contradicted results and failed poller tasks (each needs a person)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "relaypay-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "expr": "sum by (source) (relaypay_contradictions_total)",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (task) (increase(relaypay_worker_failures_total[5m]))",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "title": "Time since the poller finished a round",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "relaypay-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "time() - relaypay_poller_last_round_timestamp_seconds{job=\"relaypay-worker\"}",
           "refId": "A"
         }
       ]

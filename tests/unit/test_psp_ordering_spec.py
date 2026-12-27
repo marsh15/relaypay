@@ -1,7 +1,7 @@
-"""Red specification tests for the hand-written PSP ordering decision (see PROVENANCE.md).
+"""Specification tests for the PSP ordering decision (see PROVENANCE.md).
 
-Written from the docstring of ``relaypay.psp.ordering.decide`` only; they fail with
-NotImplementedError until the maintainer implements it. Run with ``make core-spec``.
+Written before the implementation, from the docstring of ``relaypay.psp.ordering.decide`` only.
+Run with ``make core-spec``.
 """
 
 from typing import get_args

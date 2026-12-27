@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from relaypay.provider_operations.service_types import ProviderObservation
+from relaypay.provider_operations.service_types import ProviderObservation, storable_code
 from relaypay.signatures import constant_time_equal
 
 ProviderAction = Literal[
@@ -221,12 +221,12 @@ def classify_provider_observation(
             signature_valid=True,
             effect_id=result.effectId,
         )
-    if result.outcome == "DECLINED":
+    if result.declineCode is not None:  # set exactly when the outcome is DECLINED
         return ClassifiedProviderResult(
             action="FINALIZE_FAILURE",
             classification="VERIFIED_BUSINESS_DECLINE",
             signature_valid=True,
-            decline_code=result.declineCode,
+            decline_code=storable_code(result.declineCode),
             effect_id=result.effectId,
         )
     return ClassifiedProviderResult(

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
-from relaypay.event_delivery.admin import replay_delivery
+from relaypay.event_delivery.admin import read_delivery, replay_delivery
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import (
     MAX_ATTEMPTS,
@@ -25,7 +25,7 @@ from relaypay.identity.security import Principal
 from relaypay.ids import new_public_id
 from relaypay.receiver.models import ReceivedEvent
 from relaypay.receiver.service import ReceiverValidationError, receive_event
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -35,11 +35,12 @@ from tests.integration.test_week3_provider_recovery import (
     _dispatch,
     _new_payment,
 )
+from tests.support.db import receiver_database_url, relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
-RECEIVER_URL = "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
+RECEIVER_URL = receiver_database_url()
 ENCRYPTION_KEY = "week-4-test-encryption-key"
 WEBHOOK_SECRET = "week-4-test-webhook-secret"
 
@@ -327,3 +328,17 @@ def test_a_disabled_endpoint_receives_no_queued_delivery_or_replay(
     with pytest.raises(RelayPayError) as refused:
         replay_delivery(relaypay, principal=principal, delivery_public_id=delivery_public_id)
     assert refused.value.code == "WEBHOOK_ENDPOINT_DISABLED"
+
+    with relaypay() as session, session.begin():
+        session.execute(
+            update(WebhookEndpoint)
+            .where(WebhookEndpoint.organisation_id == organisation_id)
+            .values(status="ACTIVE")
+        )
+    replayed = replay_delivery(relaypay, principal=principal, delivery_public_id=delivery_public_id)
+    view = read_delivery(
+        relaypay,
+        organisation_id=organisation_id,  # type: ignore[arg-type]
+        delivery_public_id=replayed,
+    )
+    assert view["replayOfDeliveryId"] == delivery_public_id  # an id that can be opened

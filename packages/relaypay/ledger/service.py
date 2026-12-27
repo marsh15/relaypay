@@ -24,6 +24,24 @@ class JournalResult:
     credit_total: int
 
 
+def _find_account(
+    session: Session,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    code: str,
+    merchant_account_id: uuid.UUID | None,
+) -> LedgerAccount | None:
+    return session.scalar(
+        select(LedgerAccount).where(
+            LedgerAccount.organisation_id == organisation_id,
+            LedgerAccount.environment_id == environment_id,
+            LedgerAccount.code == code,
+            LedgerAccount.currency == "INR",
+            LedgerAccount.merchant_account_id == merchant_account_id,  # None renders IS NULL
+        )
+    )
+
+
 def account(
     session: Session,
     organisation_id: uuid.UUID,
@@ -32,17 +50,7 @@ def account(
     *,
     merchant_account_id: uuid.UUID | None = None,
 ) -> LedgerAccount:
-    statement = select(LedgerAccount).where(
-        LedgerAccount.organisation_id == organisation_id,
-        LedgerAccount.environment_id == environment_id,
-        LedgerAccount.code == code,
-        LedgerAccount.currency == "INR",
-    )
-    if merchant_account_id is None:
-        statement = statement.where(LedgerAccount.merchant_account_id.is_(None))
-    else:
-        statement = statement.where(LedgerAccount.merchant_account_id == merchant_account_id)
-    item = session.scalar(statement)
+    item = _find_account(session, organisation_id, environment_id, code, merchant_account_id)
     if item is None:
         raise RelayPayError(
             code="LEDGER_ACCOUNT_MISSING",
@@ -121,9 +129,11 @@ def balance_drift(session: Session) -> list[BalanceDrift]:
     ]
 
 
+PROVIDER_CLEARING = "PROVIDER_CLEARING_ASSET"
 PLATFORM_FEE_REVENUE = "PLATFORM_FEE_REVENUE"
 GST_PAYABLE = "GST_PAYABLE_LIABILITY"
 _PLATFORM_ACCOUNTS = {
+    PROVIDER_CLEARING: ("ASSET", "Provider clearing"),
     PLATFORM_FEE_REVENUE: ("INCOME", "Platform fee revenue"),
     GST_PAYABLE: ("LIABILITY", "GST payable on platform fees"),
 }
@@ -132,7 +142,14 @@ _PLATFORM_ACCOUNTS = {
 def platform_account(
     session: Session, organisation_id: uuid.UUID, environment_id: uuid.UUID, code: str
 ) -> LedgerAccount:
-    """Return a global fee account, creating it on first use (race-safe via the unique index)."""
+    """Return an environment-wide account, creating it on first use.
+
+    No setup step creates these accounts, so a new organisation can take its first payment. The
+    unique index makes two first uses safe.
+    """
+    existing = _find_account(session, organisation_id, environment_id, code, None)
+    if existing is not None:
+        return existing
     account_type, name = _PLATFORM_ACCOUNTS[code]
     session.execute(
         pg_insert(LedgerAccount)
@@ -262,7 +279,7 @@ def post_capture_journal(
         raise RuntimeError("capture payment merchant account is missing")
     entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]] = [
         (
-            account(session, organisation_id, resolved_environment_id, "PROVIDER_CLEARING_ASSET"),
+            platform_account(session, organisation_id, resolved_environment_id, PROVIDER_CLEARING),
             "DEBIT",
             amount,
         )
@@ -434,12 +451,7 @@ def post_refund_journal(
         )
     entries.append(
         (
-            account(
-                session,
-                organisation_id,
-                resolved_environment_id,
-                "PROVIDER_CLEARING_ASSET",
-            ),
+            platform_account(session, organisation_id, resolved_environment_id, PROVIDER_CLEARING),
             "CREDIT",
             amount,
         )

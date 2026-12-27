@@ -37,10 +37,21 @@ class RelayPaySession(Session):
         super().flush()
 
 
-def build_engine(database_url: str, *, application_name: str) -> Engine:
+# A process suspended inside a transaction would hold its row locks until someone noticed. No
+# transaction here waits for the network, so a healthy one is never idle for this long.
+IDLE_TRANSACTION_SECONDS = 60
+
+
+def build_engine(
+    database_url: str, *, application_name: str, lock_timeout_seconds: int | None = None
+) -> Engine:
+    """``lock_timeout_seconds`` is for a worker that has other work than the row it waits for."""
+    options = f"-c idle_in_transaction_session_timeout={IDLE_TRANSACTION_SECONDS}s"
+    if lock_timeout_seconds is not None:
+        options += f" -c lock_timeout={lock_timeout_seconds}s"
     engine = create_engine(
         database_url,
-        connect_args={"application_name": application_name},
+        connect_args={"application_name": application_name, "options": options},
         pool_pre_ping=True,
     )
     from relaypay.observability.telemetry import instrument_sqlalchemy_engine

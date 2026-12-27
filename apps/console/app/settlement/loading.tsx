@@ -1,7 +1,10 @@
 export default function SettlementLoading() {
   return (
-    <div className="page page-operations" role="status" aria-live="polite">
-      <p className="supporting-copy">Loading settlement intelligence…</p>
-    </div>
+    <main id="main-content" className="page page-operations" aria-busy="true">
+      <h1>Loading settlement intelligence…</h1>
+      <div className="operations-loading" role="status" aria-label="Loading settlement records">
+        <div /><div /><div />
+      </div>
+    </main>
   );
 }

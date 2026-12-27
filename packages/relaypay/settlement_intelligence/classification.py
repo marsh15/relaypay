@@ -16,12 +16,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from relaypay.agent_runtime.security import delimit_untrusted, tokenize_pii
 
-QUESTION_INTENTS = (
-    "SETTLEMENT_LOWER",
-    "UNSETTLED_PAYMENTS",
-    "REFUND_IMPACT",
-    "ARRIVAL_TOMORROW",
-)
 MAX_CLASSIFIED_DATE_SKEW_DAYS = 365
 
 _UNTRUSTED_BLOCK = re.compile(

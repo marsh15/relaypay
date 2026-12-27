@@ -282,6 +282,7 @@ def _sweep(
         sent_grace_seconds=0,
         sent_lease_seconds=0,
         not_found_grace_seconds=grace,
+        max_lookup_interval_seconds=0,
     )
 
 

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
@@ -13,11 +14,11 @@ from relaypay.database import build_engine, build_session_factory
 from relaypay.demo_scenarios import service as scenarios
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse
+from relaypay.event_delivery.materializer import materialize_deliveries, materialize_delivery_batch
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
 from relaypay.identity.models import Organisation, OrganisationMembership, User
 from relaypay.identity.security import hash_password
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
 from relaypay.mock_provider.service import (
     EffectCommand,
@@ -35,12 +36,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
+from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
-RELAYPAY_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
-PROVIDER_URL = "postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider"
-RECEIVER_URL = "postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay"
+RELAYPAY_URL = relaypay_database_url()
+PROVIDER_URL = provider_database_url()
+RECEIVER_URL = receiver_database_url()
 SIGNING_SECRET = "scenario-provider-signing-secret"
 CONTROL_SECRET = "scenario-provider-control-secret"
 WEBHOOK_SECRET = "scenario-webhook-secret"
@@ -196,24 +198,6 @@ def scenario_client(
                 status="ACTIVE",
             )
         )
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
-        )
         endpoint = WebhookEndpoint(
             public_id=new_public_id("wh"),
             organisation_id=organisation.id,
@@ -328,6 +312,35 @@ def test_admin_runs_lost_response_scenario_and_reads_durable_proof(
     )
     assert capture_delivery["status"] == "DELIVERED"
     assert capture_delivery["attemptCount"] == 1
+    # The bundle says when each step happened, so it can be read as a story.
+    capture = next(
+        item for item in evidence_body["providerOperations"] if item["kind"] == "CAPTURE"
+    )
+    attempts = {
+        item["kind"]: item
+        for item in evidence_body["providerAttempts"]
+        if item["operationId"] == capture["id"]
+    }
+    acknowledged = next(
+        item
+        for item in evidence_body["deliveryAttempts"]
+        if item["deliveryId"] == capture_delivery["id"]
+    )
+    told = [
+        datetime.fromisoformat(value)
+        for value in (
+            attempts["MUTATION"]["startedAt"],
+            attempts["MUTATION"]["completedAt"],
+            attempts["LOOKUP"]["completedAt"],
+            capture["finalizedAt"],
+            acknowledged["startedAt"],
+            acknowledged["completedAt"],
+        )
+    ]
+    assert told == sorted(told)
+    assert all(item["postedAt"] for item in evidence_body["ledger"]["journals"])
+    assert all(item["finalizedAt"] for item in evidence_body["resources"])
+    assert all(item["at"] for item in evidence_body["operationHistory"])
     delivery_id = capture_delivery["id"]
     delivery = client.get(f"/api/v1/webhook_deliveries/{delivery_id}")
     assert delivery.status_code == 200
@@ -371,3 +384,35 @@ def test_lost_response_scenario_requires_both_terminal_replays_to_match(
     assert response.status_code == 201, response.text
     assert len(set(terminal_keys)) == 2
     assert response.json()["status"] == "NEEDS_INSPECTION"
+
+
+@pytest.mark.parametrize("scenario_client", [(False, False)], indirect=True)
+def test_the_scenario_waits_for_a_delivery_the_poller_is_creating(
+    scenario_client: tuple[TestClient, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The poller creates deliveries too. While its transaction is open the scenario's own attempt
+    skips the locked event and sees no delivery, which must not read as a failed proof."""
+    client, email, password = scenario_client
+    login = client.post("/api/session/login", json={"email": email, "password": password})
+    commits: list[threading.Timer] = []
+
+    def poller_gets_there_first(factory: sessionmaker[Session], **kwargs: Any) -> int:
+        if not commits:
+            poller = factory()
+            transaction = poller.begin()
+            assert materialize_delivery_batch(poller, **kwargs) == 1
+            commits.append(threading.Timer(1.0, transaction.commit))
+            commits[0].start()
+        return materialize_deliveries(factory, **kwargs)
+
+    monkeypatch.setattr(scenarios, "materialize_deliveries", poller_gets_there_first)
+    response = client.post(
+        "/api/demo/scenarios",
+        headers={"X-CSRF-Token": login.json()["csrfToken"]},
+        json={"scenarioType": "LOST_CAPTURE_RESPONSE"},
+    )
+    commits[0].join()
+
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "SUCCEEDED"
+    assert response.json()["assertions"]["deliveries"] == 1

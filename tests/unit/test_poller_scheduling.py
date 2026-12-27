@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from relaypay.config import Settings
+from relaypay.observability.metrics import operations_metrics
 from relaypay.proof.crashpoints import SimulatedCrash
 from sqlalchemy.orm import sessionmaker
 
@@ -31,12 +32,18 @@ def batches(monkeypatch: pytest.MonkeyPatch) -> tuple[list[float], list[tuple[st
     return clock, calls
 
 
+def _failures(task: str) -> float:
+    registry = operations_metrics().registry
+    return registry.get_sample_value("relaypay_worker_failures_total", {"task": task}) or 0.0
+
+
 def test_long_interval_tasks_run_again_without_postponement(
     batches: tuple[list[float], list[tuple[str, float]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock, calls = batches
     settings = MagicMock(spec=list(Settings.model_fields))
     factory = sessionmaker()
+    settings.LOG_LEVEL = "INFO"
     monkeypatch.setattr(poller, "get_settings", lambda: settings)
     monkeypatch.setattr(poller, "configure_tracing", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(poller, "start_worker_metrics_server", lambda _: None)
@@ -96,6 +103,7 @@ def test_outbox_outage_preserves_task_deadlines(
         raise RuntimeError("synthetic broker outage")
 
     monkeypatch.setattr(poller, "RedpandaPublisher", unavailable)
+    failed = _failures("publish_business_events")
     due: dict[str, float] = {}
     factory = sessionmaker()
     for instant in (0.0, 1.0, 2.0, 3.0):
@@ -108,6 +116,7 @@ def test_outbox_outage_preserves_task_deadlines(
                 due=due,
             )
     assert [instant for name, instant in calls if name == "long"] == [0.0, 3.0]
+    assert _failures("publish_business_events") - failed == 4
 
 
 def test_injected_crash_is_never_swallowed(

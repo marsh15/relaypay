@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.response_post_analyst_dispute_draft_api_admin_v1_environments_environment_id_disputes_case_id_drafts_post import ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost
 from ...models.structured_dispute_draft import StructuredDisputeDraft
 from ...types import UNSET, Unset
@@ -58,7 +58,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost | None:
     if response.status_code == 201:
         response_201 = ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost.from_dict(response.json())
 
@@ -67,7 +67,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_201
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -79,7 +79,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -98,7 +98,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]:
+) -> Response[ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]:
     """ Post Analyst Dispute Draft
 
     Args:
@@ -114,7 +114,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]
+        Response[ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]
      """
 
 
@@ -144,7 +144,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost | None:
+) -> ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost | None:
     """ Post Analyst Dispute Draft
 
     Args:
@@ -160,7 +160,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost
+        ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost
      """
 
 
@@ -185,7 +185,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]:
+) -> Response[ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]:
     """ Post Analyst Dispute Draft
 
     Args:
@@ -201,7 +201,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]
+        Response[ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost]
      """
 
 
@@ -231,7 +231,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost | None:
+) -> ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost | None:
     """ Post Analyst Dispute Draft
 
     Args:
@@ -247,7 +247,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost
+        ErrorResponse | ResponsePostAnalystDisputeDraftApiAdminV1EnvironmentsEnvironmentIdDisputesCaseIdDraftsPost
      """
 
 

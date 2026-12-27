@@ -1,0 +1,259 @@
+from http import HTTPStatus
+from typing import Any, cast
+from urllib.parse import quote
+
+import httpx
+
+from ...client import AuthenticatedClient, Client
+from ...types import Response, UNSET
+from ... import errors
+
+from ...models.contradiction_resolution import ContradictionResolution
+from ...models.error_response import ErrorResponse
+from ...types import UNSET, Unset
+from typing import cast
+
+
+
+def _get_kwargs(
+    environment_id: str,
+    contradiction_id: str,
+    *,
+    body: ContradictionResolution,
+    x_csrf_token: None | str | Unset = UNSET,
+    authorization: None | str | Unset = UNSET,
+    relaypay_session: None | str | Unset = UNSET,
+
+) -> dict[str, Any]:
+    headers: dict[str, Any] = {}
+    if not isinstance(x_csrf_token, Unset):
+        headers["X-CSRF-Token"] = x_csrf_token
+
+    if not isinstance(authorization, Unset):
+        headers["Authorization"] = authorization
+
+
+
+    cookies = {}
+    if relaypay_session is not UNSET:
+        cookies["relaypay_session"] = relaypay_session
+
+
+
+    
+
+    _kwargs: dict[str, Any] = {
+        "method": "post",
+        "url": "/api/admin/v1/environments/{environment_id}/contradictions/{contradiction_id}/resolve".format(environment_id=quote(str(environment_id), safe=""),contradiction_id=quote(str(contradiction_id), safe=""),),
+        "cookies": cookies,
+    }
+
+    _kwargs["json"] = body.to_dict()
+
+    headers["Content-Type"] = "application/json"
+
+    _kwargs["headers"] = headers
+    return _kwargs
+
+
+
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | ErrorResponse | None:
+    if response.status_code == 204:
+        response_204 = cast(Any, None)
+        return response_204
+
+    if response.status_code == 422:
+        response_422 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_422
+
+    if client.raise_on_unexpected_status:
+        raise errors.UnexpectedStatus(response.status_code, response.content)
+    else:
+        return None
+
+
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | ErrorResponse]:
+    return Response(
+        status_code=HTTPStatus(response.status_code),
+        content=response.content,
+        headers=response.headers,
+        parsed=_parse_response(client=client, response=response),
+    )
+
+
+def sync_detailed(
+    environment_id: str,
+    contradiction_id: str,
+    *,
+    client: AuthenticatedClient | Client,
+    body: ContradictionResolution,
+    x_csrf_token: None | str | Unset = UNSET,
+    authorization: None | str | Unset = UNSET,
+    relaypay_session: None | str | Unset = UNSET,
+
+) -> Response[Any | ErrorResponse]:
+    """ Post Contradiction Resolution
+
+    Args:
+        environment_id (str):
+        contradiction_id (str):
+        x_csrf_token (None | str | Unset):
+        authorization (None | str | Unset):
+        relaypay_session (None | str | Unset):
+        body (ContradictionResolution):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Response[Any | ErrorResponse]
+     """
+
+
+    kwargs = _get_kwargs(
+        environment_id=environment_id,
+contradiction_id=contradiction_id,
+body=body,
+x_csrf_token=x_csrf_token,
+authorization=authorization,
+relaypay_session=relaypay_session,
+
+    )
+
+    response = client.get_httpx_client().request(
+        **kwargs,
+    )
+
+    return _build_response(client=client, response=response)
+
+def sync(
+    environment_id: str,
+    contradiction_id: str,
+    *,
+    client: AuthenticatedClient | Client,
+    body: ContradictionResolution,
+    x_csrf_token: None | str | Unset = UNSET,
+    authorization: None | str | Unset = UNSET,
+    relaypay_session: None | str | Unset = UNSET,
+
+) -> Any | ErrorResponse | None:
+    """ Post Contradiction Resolution
+
+    Args:
+        environment_id (str):
+        contradiction_id (str):
+        x_csrf_token (None | str | Unset):
+        authorization (None | str | Unset):
+        relaypay_session (None | str | Unset):
+        body (ContradictionResolution):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Any | ErrorResponse
+     """
+
+
+    return sync_detailed(
+        environment_id=environment_id,
+contradiction_id=contradiction_id,
+client=client,
+body=body,
+x_csrf_token=x_csrf_token,
+authorization=authorization,
+relaypay_session=relaypay_session,
+
+    ).parsed
+
+async def asyncio_detailed(
+    environment_id: str,
+    contradiction_id: str,
+    *,
+    client: AuthenticatedClient | Client,
+    body: ContradictionResolution,
+    x_csrf_token: None | str | Unset = UNSET,
+    authorization: None | str | Unset = UNSET,
+    relaypay_session: None | str | Unset = UNSET,
+
+) -> Response[Any | ErrorResponse]:
+    """ Post Contradiction Resolution
+
+    Args:
+        environment_id (str):
+        contradiction_id (str):
+        x_csrf_token (None | str | Unset):
+        authorization (None | str | Unset):
+        relaypay_session (None | str | Unset):
+        body (ContradictionResolution):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Response[Any | ErrorResponse]
+     """
+
+
+    kwargs = _get_kwargs(
+        environment_id=environment_id,
+contradiction_id=contradiction_id,
+body=body,
+x_csrf_token=x_csrf_token,
+authorization=authorization,
+relaypay_session=relaypay_session,
+
+    )
+
+    response = await client.get_async_httpx_client().request(
+        **kwargs
+    )
+
+    return _build_response(client=client, response=response)
+
+async def asyncio(
+    environment_id: str,
+    contradiction_id: str,
+    *,
+    client: AuthenticatedClient | Client,
+    body: ContradictionResolution,
+    x_csrf_token: None | str | Unset = UNSET,
+    authorization: None | str | Unset = UNSET,
+    relaypay_session: None | str | Unset = UNSET,
+
+) -> Any | ErrorResponse | None:
+    """ Post Contradiction Resolution
+
+    Args:
+        environment_id (str):
+        contradiction_id (str):
+        x_csrf_token (None | str | Unset):
+        authorization (None | str | Unset):
+        relaypay_session (None | str | Unset):
+        body (ContradictionResolution):
+
+    Raises:
+        errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
+        httpx.TimeoutException: If the request takes longer than Client.timeout.
+
+    Returns:
+        Any | ErrorResponse
+     """
+
+
+    return (await asyncio_detailed(
+        environment_id=environment_id,
+contradiction_id=contradiction_id,
+client=client,
+body=body,
+x_csrf_token=x_csrf_token,
+authorization=authorization,
+relaypay_session=relaypay_session,
+
+    )).parsed

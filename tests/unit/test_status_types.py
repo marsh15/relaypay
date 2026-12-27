@@ -30,7 +30,9 @@ def _typed_columns() -> list[tuple[Table, str, set[str]]]:
             if inner and get_origin(inner[0]) is Literal:
                 assert isinstance(mapper.local_table, Table)
                 found.append((mapper.local_table, name, set(get_args(inner[0]))))
-    return found
+    # The registry is a set, so without a fixed order two pytest-xdist workers collect the cases
+    # in different orders and refuse to run.
+    return sorted(found, key=lambda item: (item[0].name, item[1]))
 
 
 @pytest.mark.parametrize(

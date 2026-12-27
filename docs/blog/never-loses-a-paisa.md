@@ -28,9 +28,10 @@ independently while the merchant can still retrieve the settled outcome.
 ## Make failures measurable
 
 The chaos harness inspects the resulting state across the API database and synthetic counterparties.
-Its 16 invariants cover journal balance, capture and refund limits, payout coverage, provider
-effects, idempotency bytes, and agreement between stored balances and postings. On the November 28
-tested revision, the full sweep scheduled two million operations across 200 seeds and verified
+Its 20 invariants cover journal balance and amounts, capture and refund limits, payout coverage and
+reservations, idempotency bytes, agreement between stored balances and postings, and agreement
+between RelayPay's results and what the provider and the bank did. On the November 28 tested
+revision, which had 16 of them, the full sweep scheduled two million operations across 200 seeds and verified
 5,660 API, poller, and PostgreSQL process failures. Every seed quiesced and the checker reported
 zero violations. Those results describe the schedules exercised by that run.
 [Release verification](../test-evidence.md#november-28-2026-release-verification)

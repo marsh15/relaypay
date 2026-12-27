@@ -17,16 +17,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from relaypay.database import Base
 from relaypay.model_mixins import UpdatedAtMixin, UUIDPrimaryKeyMixin
 
-PSP_EVENT_STATUSES = (
-    "PENDING",  # verified, matched, waiting to be applied
-    "PROCESSING",  # leased by the poller
-    "APPLIED",  # recorded as WEBHOOK evidence and finalized the operation
-    "IGNORED",  # duplicate or stale for the operation's state
-    "REVIEW",  # contradicts the operation's terminal state
-    "UNMATCHED",  # names no operation RelayPay knows; kept for reconciliation
-    "DEAD_LETTER",  # processing kept failing
-)
-
 
 class PspEvent(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
     """Raw inbox of signature-verified PSP webhook events (one row per provider event id).

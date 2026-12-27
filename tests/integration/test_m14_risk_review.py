@@ -27,9 +27,11 @@ from relaypay.risk_review.snapshot import DeterministicSiteSnapshotSource
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 SITES = (
     "COMPLETE_CLEAN",

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -302,7 +302,12 @@ def list_admin_merchant_accounts(
                 MerchantAccount.organisation_id == principal.organisation_id,
                 MerchantAccount.environment_id == environment.id,
             )
-            .order_by(MerchantAccount.is_default.desc(), MerchantAccount.created_at)
+            # The default account, then newest first, so the cap drops the oldest others.
+            .order_by(
+                MerchantAccount.is_default.desc(),
+                MerchantAccount.created_at.desc(),
+                MerchantAccount.id.desc(),
+            )
             .limit(limit)
         )
     )
@@ -403,35 +408,46 @@ def _run_settlement_transaction(
     )
     session.add(run)
     session.flush()
-    captures = list(
-        session.scalars(
-            select(Capture)
-            .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
-            .outerjoin(SettlementItem, SettlementItem.capture_id == Capture.id)
-            .where(
-                Capture.organisation_id == principal.organisation_id,
-                Capture.environment_id == environment.id,
-                Capture.status == "SUCCEEDED",
-                PaymentIntent.merchant_account_id == merchant.id,
-                SettlementItem.id.is_(None),
-            )
-            .order_by(Capture.captured_at, Capture.id)
-            .with_for_update(skip_locked=True, of=Capture)
+    # What refunds already took from each capture's pending amount. The merchant lock taken above
+    # is also taken by every refund that posts, so this cannot change during the run.
+    refunded = (
+        select(func.coalesce(func.sum(-BalanceTransaction.pending_delta), 0))
+        .select_from(Refund)
+        .join(
+            Journal,
+            and_(
+                Journal.organisation_id == Refund.organisation_id,
+                Journal.environment_id == Refund.environment_id,
+                Journal.journal_type == "REFUND",
+                Journal.reference_id == Refund.id,
+            ),
         )
+        .join(BalanceTransaction, BalanceTransaction.journal_id == Journal.id)
+        .where(
+            Refund.organisation_id == Capture.organisation_id,
+            Refund.payment_intent_id == Capture.payment_intent_id,
+        )
+        .correlate(Capture)
+        .scalar_subquery()
     )
-    refunded_by_capture = {
-        capture_id: int(value or 0)
-        for capture_id, value in session.execute(
-            select(Refund.capture_id, func.coalesce(func.sum(-BalanceTransaction.pending_delta), 0))
-            .join(Journal, Journal.id == BalanceTransaction.journal_id)
-            .join(Refund, Refund.id == Journal.reference_id)
-            .where(
-                BalanceTransaction.transaction_type == "REFUND",
-                Refund.capture_id.in_([capture.id for capture in captures]),
-            )
-            .group_by(Refund.capture_id)
-        ).all()
-    }
+    unsettled = Capture.amount - Capture.fee_amount - Capture.gst_amount - refunded
+    # Not filtered on the amount: PostgreSQL would then sum the refunds of every capture ever
+    # settled. FOR NO KEY UPDATE: a refund being created holds a foreign-key lock on its capture,
+    # which must neither block this run nor drop the capture from it.
+    captures = session.execute(
+        select(Capture, unsettled)
+        .join(PaymentIntent, PaymentIntent.id == Capture.payment_intent_id)
+        .outerjoin(SettlementItem, SettlementItem.capture_id == Capture.id)
+        .where(
+            Capture.organisation_id == principal.organisation_id,
+            Capture.environment_id == environment.id,
+            Capture.status == "SUCCEEDED",
+            PaymentIntent.merchant_account_id == merchant.id,
+            SettlementItem.id.is_(None),
+        )
+        .order_by(Capture.captured_at, Capture.id)
+        .with_for_update(key_share=True, of=Capture)
+    ).all()
     pending_account = account(
         session,
         principal.organisation_id,
@@ -458,11 +474,10 @@ def _run_settlement_transaction(
     # subtraction of each item's receivable_offset (clamped at zero).
     receivable_balance = max(derive_balances(session, merchant).receivable, 0)
     item_bodies: list[dict[str, object]] = []
-    for capture in captures:
-        # Pending was credited with the merchant's net (gross minus platform fee and GST).
-        amount = capture.net_amount - refunded_by_capture.get(capture.id, 0)
+    for capture, unsettled_amount in captures:
+        amount = int(unsettled_amount)
         if amount <= 0:
-            continue
+            continue  # refunded in full
         receivable_offset = min(receivable_balance, amount)
         available_credit = amount - receivable_offset
         entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]] = [

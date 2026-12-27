@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,7 +16,7 @@ from relaypay.idempotency import Fingerprint, canonical_json_bytes, digest_secre
 from relaypay.identity.environments import resolve_environment_id
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.merchant_balances.service import default_merchant_account_id
-from relaypay.pagination import CursorPosition, decode_cursor, encode_cursor
+from relaypay.pagination import newest_page
 from relaypay.payments.models import (
     Authorization,
     Capture,
@@ -26,7 +26,11 @@ from relaypay.payments.models import (
     Void,
 )
 from relaypay.payments.transitions import record_creation
-from relaypay.provider_operations.models import IdempotencyRecord, ProviderOperation
+from relaypay.provider_operations.models import (
+    IdempotencyRecord,
+    ProviderAttempt,
+    ProviderOperation,
+)
 
 # INR 1,000 crore. The stored ledger totals are 64-bit, so a merchant near the type's limit could
 # no longer post a capture the provider has already made.
@@ -117,10 +121,21 @@ def create_customer(
             customer.public_id, customer.merchant_customer_reference, customer.display_name
         )
     except IntegrityError as error:
+        with factory() as session, session.begin():
+            existing = session.scalar(
+                select(Customer.public_id).where(
+                    Customer.organisation_id == organisation_id,
+                    Customer.environment_id == resolved_environment_id,
+                    Customer.merchant_customer_reference == payload.merchant_customer_reference,
+                )
+            )
         raise RelayPayError(
             code="MERCHANT_CUSTOMER_REFERENCE_CONFLICT",
             message="The merchant customer reference already exists",
             http_status=409,
+            # This command takes no Idempotency-Key: after a lost response the merchant repeats
+            # it, and this is how it learns the id it never received.
+            details={"customerId": existing},
         ) from error
 
 
@@ -386,9 +401,11 @@ def initiate_authorization(
     idempotency_key: str,
     fingerprint: Fingerprint,
     key_pepper: str,
-    hold_seconds: int = DEFAULT_AUTH_HOLD_SECONDS,
+    hold_seconds: int | None = None,
+    default_hold_seconds: int = DEFAULT_AUTH_HOLD_SECONDS,
 ) -> HTTPResult:
-    if hold_seconds <= 0:
+    """Hold the payment's amount, for ``hold_seconds`` when the merchant asked for a period."""
+    if (hold_seconds or default_hold_seconds) <= 0:
         raise ValueError("authorization hold must be positive")
     key_digest = digest_secret(idempotency_key, key_pepper)
     try:
@@ -418,6 +435,13 @@ def initiate_authorization(
                 )
             )
             if existing_resource is not None:
+                if hold_seconds is not None and existing_resource.hold_seconds != hold_seconds:
+                    raise RelayPayError(
+                        code="AUTHORIZATION_ALREADY_EXISTS",
+                        message="The payment is already authorized with a different hold",
+                        http_status=409,
+                        details={"holdSeconds": existing_resource.hold_seconds},
+                    )
                 operation = _lock_operation_then_resource(
                     session, existing_resource.provider_operation_id, Authorization
                 )
@@ -450,7 +474,7 @@ def initiate_authorization(
                 payment_intent_id=payment.id,
                 provider_operation_id=operation.id,
                 amount=payment.amount,
-                hold_seconds=hold_seconds,
+                hold_seconds=hold_seconds or default_hold_seconds,
                 currency="INR",
                 status="PROCESSING",
             )
@@ -831,14 +855,37 @@ def initiate_refund(
                     message="Refund requires a verified succeeded capture",
                     http_status=409,
                 )
+            # The provider may sign that a refund was paid after it failed here (ADR-011).
+            paid_after_all = exists().where(
+                ProviderAttempt.provider_operation_id == Refund.provider_operation_id,
+                ProviderAttempt.classification == "VERIFIED_SUCCESS",
+            )
             reserved = session.scalar(
                 select(func.coalesce(func.sum(Refund.amount), 0)).where(
                     Refund.organisation_id == organisation_id,
                     Refund.environment_id == resolved_environment_id,
                     Refund.payment_intent_id == payment.id,
-                    Refund.status.in_(("PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED")),
+                    or_(
+                        Refund.status.in_(("PROCESSING", "REQUIRES_REVIEW", "SUCCEEDED")),
+                        paid_after_all,
+                    ),
                 )
             )
+            if payload.merchant_refund_reference is not None:
+                used_by = session.scalar(
+                    select(Refund.public_id).where(
+                        Refund.organisation_id == organisation_id,
+                        Refund.environment_id == resolved_environment_id,
+                        Refund.merchant_refund_reference == payload.merchant_refund_reference,
+                    )
+                )
+                if used_by is not None:
+                    raise RelayPayError(
+                        code="MERCHANT_REFUND_REFERENCE_CONFLICT",
+                        message="The merchant refund reference already exists",
+                        http_status=409,
+                        details={"refundId": used_by},
+                    )
             available = capture.amount - int(reserved or 0)
             if payload.amount > available:
                 raise RelayPayError(
@@ -1130,10 +1177,6 @@ def list_payments(
     merchant_reference: str | None,
     cursor_secret: str,
 ) -> PaymentPage:
-    filters: dict[str, object] = {"merchantReference": merchant_reference}
-    position = (
-        decode_cursor(after, filters=filters, secret=cursor_secret) if after is not None else None
-    )
     with factory() as session, session.begin():
         resolved_environment_id = resolve_environment_id(
             session, organisation_id=organisation_id, environment_id=environment_id
@@ -1144,30 +1187,15 @@ def list_payments(
         )
         if merchant_reference is not None:
             statement = statement.where(PaymentIntent.merchant_reference == merchant_reference)
-        if position is not None:
-            try:
-                position_id = uuid.UUID(position.identifier)
-            except ValueError as error:
-                from relaypay.pagination import invalid_cursor
-
-                raise invalid_cursor() from error
-            statement = statement.where(
-                or_(
-                    PaymentIntent.created_at < position.created_at,
-                    and_(
-                        PaymentIntent.created_at == position.created_at,
-                        PaymentIntent.id < position_id,
-                    ),
-                )
-            )
-        payments = list(
-            session.scalars(
-                statement.order_by(PaymentIntent.created_at.desc(), PaymentIntent.id.desc()).limit(
-                    limit + 1
-                )
-            )
+        page_items, next_cursor = newest_page(
+            session,
+            statement,
+            PaymentIntent,
+            limit=limit,
+            after=after,
+            filters={"merchantReference": merchant_reference},
+            secret=cursor_secret,
         )
-        page_items = payments[:limit]
         authorizations_by_intent: dict[uuid.UUID, Authorization] = {}
         captures_by_intent: dict[uuid.UUID, Capture] = {}
         if page_items:
@@ -1206,14 +1234,6 @@ def list_payments(
                     "captureStatus": capture.status if capture else None,
                     "createdAt": payment.created_at.isoformat(),
                 }
-            )
-        next_cursor = None
-        if len(payments) > limit and page_items:
-            last = page_items[-1]
-            next_cursor = encode_cursor(
-                CursorPosition(last.created_at, str(last.id)),
-                filters=filters,
-                secret=cursor_secret,
             )
         return PaymentPage(data=data, next_cursor=next_cursor)
 

@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -28,8 +29,17 @@ def plan_evidence(case: DisputeCase) -> EvidencePlan:
     return EvidencePlan(selected=selected, missing=missing)
 
 
+def field_words(field: str) -> str:
+    """``deliveryStatus`` as a person reads it."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", field).lower()
+
+
 def draft_from_allowlisted_evidence(case: DisputeCase) -> StructuredDisputeDraft:
-    """Create a deterministic fake-model draft from the immutable, allowlisted snapshot."""
+    """Create a deterministic fake-model draft from the immutable, allowlisted snapshot.
+
+    It is the merchant's reply to the network. What is missing is for the operator, who decides
+    whether to send it anyway, so it is recorded beside the text and not in it.
+    """
     plan = plan_evidence(case)
     confidence: Literal["LOW", "MEDIUM", "HIGH"] = (
         "HIGH" if not plan.missing else "MEDIUM" if len(plan.missing) == 1 else "LOW"
@@ -41,14 +51,14 @@ def draft_from_allowlisted_evidence(case: DisputeCase) -> StructuredDisputeDraft
         fieldPaths=list(fields),
         snapshotSha256=case.source_sha256.hex(),
     )
-    missing_text = ", ".join(plan.missing) if plan.missing else "none"
+    shown = " and ".join(f"the {field_words(field)}" for field in plan.selected[1:])
     return StructuredDisputeDraft(
         classification=case.reason_code,
         confidence=confidence,
         missingEvidence=list(plan.missing),
         responseText=(
-            f"The immutable RelayPay record supports classification {case.reason_code}. "
-            f"Missing evidence: {missing_text}."
+            "We contest this dispute. The payment provider confirmed the payment, as the signed "
+            f"record below shows{f', and we can show {shown}' if shown else ''}."
         ),
         citations=[citation],
     )

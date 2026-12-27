@@ -208,3 +208,24 @@ class AuditRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     target_type: Mapped[str] = mapped_column(String(64), nullable=False)
     target_id: Mapped[str] = mapped_column(String(128), nullable=False)
     details: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+class AdminCommandAnswer(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """What an administrator's command answered, returned again to every repeat of its key."""
+
+    __tablename__ = "admin_command_answers"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organisation_id", "environment_id"],
+            ["environments.organisation_id", "environments.id"],
+        ),
+        UniqueConstraint("organisation_id", "environment_id", "key_digest"),
+        CheckConstraint("octet_length(key_digest) = 32"),
+        CheckConstraint("octet_length(fingerprint_sha256) = 32"),
+    )
+
+    organisation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    environment_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    key_digest: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    fingerprint_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    response_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)

@@ -1,7 +1,7 @@
 import type { Evidence } from "@/lib/evidence-types";
 import { needsRole } from "@/lib/permissions";
 import { ReplayDeliveryButton } from "./replay-delivery-button";
-import { EvidenceSection, StateBadge } from "./shared";
+import { AttemptTime, EvidenceSection, StateBadge, Timestamp } from "./shared";
 
 export function DeliverySection({
   evidence,
@@ -36,6 +36,10 @@ export function DeliverySection({
                   <dd>{event.sha256}</dd>
                 </div>
                 <div>
+                  <dt>Occurred</dt>
+                  <dd><Timestamp value={event.occurredAt} /></dd>
+                </div>
+                <div>
                   <dt>Captured endpoint version</dt>
                   <dd>{recipient?.endpointVersionId ?? "Pending recipient snapshot"}</dd>
                 </div>
@@ -56,17 +60,25 @@ export function DeliverySection({
             <article key={delivery.id}>
               <header>
                 <div>
-                  <h3>{delivery.id}</h3>
-                  <p>{delivery.attemptCount} delivery attempt(s)</p>
+                  <h3>{delivery.eventType ?? "Unknown event"}</h3>
+                  <p><code>{delivery.id}</code></p>
+                  <p>
+                    {delivery.attemptCount} {delivery.attemptCount === 1 ? "delivery attempt" : "delivery attempts"}
+                    {delivery.deliveredAt ? <>, acknowledged <Timestamp value={delivery.deliveredAt} /></> : null}
+                  </p>
                 </div>
                 <StateBadge state={delivery.status} />
               </header>
               {attempts.length ? (
-                <ol className="attempt-list" aria-label={`Delivery attempts for ${delivery.id}`}>
+                <ol className="attempt-list" aria-label={`Attempts to deliver ${delivery.eventType} (${delivery.id})`}>
                   {attempts.map((attempt) => (
                     <li key={`${delivery.id}-${attempt.sequence}`}>
                       <span>Attempt {attempt.sequence}</span>
-                      <strong>{attempt.result}</strong>
+                      <AttemptTime from={attempt.startedAt} to={attempt.completedAt} />
+                      <strong>
+                        {attempt.safeErrorCode ?? attempt.result}
+                        {attempt.httpStatus ? `, HTTP ${attempt.httpStatus}` : null}
+                      </strong>
                       <code>{attempt.eventSha256}</code>
                     </li>
                   ))}
@@ -77,6 +89,7 @@ export function DeliverySection({
               {canAdminister ? (
                 <ReplayDeliveryButton
                   deliveryId={delivery.id}
+                  eventType={delivery.eventType}
                   status={delivery.status}
                   csrfToken={csrfToken}
                 />

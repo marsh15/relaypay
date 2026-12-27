@@ -19,11 +19,11 @@ from relaypay.config import Settings, get_settings
 from relaypay.contracts import EmptyCommand, PaymentIntentCreate
 from relaypay.database import build_engine, build_session_factory
 from relaypay.disputes.evidence import draft_from_allowlisted_evidence
-from relaypay.disputes.service import create_draft, open_case
+from relaypay.disputes.intake import record_dispute
+from relaypay.disputes.service import create_draft
 from relaypay.idempotency import Fingerprint, build_fingerprint
 from relaypay.identity.models import Environment, Organisation
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.merchant_balances.service import ensure_default_merchant_account
 from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import Customer
@@ -94,24 +94,6 @@ def _run(factory: sessionmaker[Session], settings: Settings) -> dict[str, object
             merchant_customer_reference=f"demo-customer-{uuid.uuid4().hex}",
         )
         session.add(customer)
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
-        )
         session.flush([customer])
         environment = session.scalar(
             select(Environment).where(
@@ -281,54 +263,17 @@ def _run(factory: sessionmaker[Session], settings: Settings) -> dict[str, object
 
     # --- Dispute response draft from the captured payment's allowlisted evidence.
     with factory() as session, session.begin():
-        from relaypay.agent_runtime.models import WorkflowDefinition, WorkflowRun
-
-        dispute_definition = WorkflowDefinition(
-            id=uuid.uuid4(),
-            public_id=new_public_id("wdf"),
-            organisation_id=org_id,
-            environment_id=env_id,
-            name="dispute-response-demo",
-            version=1,
-            definition_sha256=hashlib.sha256(b"dispute-demo").digest(),
-            definition={"steps": [{"key": "draft", "kind": "AGENT"}]},
-            status="ACTIVE",
-        )
-        session.add(dispute_definition)
-        session.flush([dispute_definition])
-        dispute_run = WorkflowRun(
-            id=uuid.uuid4(),
-            public_id=new_public_id("wfr"),
-            organisation_id=org_id,
-            environment_id=env_id,
-            workflow_definition_id=dispute_definition.id,
-            route="EVENT:dispute.created.v1",
-            idempotency_digest=hashlib.sha256(uuid.uuid4().bytes).digest(),
-            status="RUNNING",
-            token_budget=10_000,
-            cost_budget_usd_micros=100_000,
-            tokens_used=0,
-            cost_used_usd_micros=0,
-        )
-        session.add(dispute_run)
-        session.flush([dispute_run])
-        dispute = open_case(
+        dispute, _ = record_dispute(
             session,
             organisation_id=org_id,
             environment_id=env_id,
             payment_public_id=payment_public_id,
-            workflow_run_id=dispute_run.id,
             network_dispute_id=f"demo-dp-{uuid.uuid4().hex}",
             reason_code="PRODUCT_NOT_RECEIVED",
             amount=250_000,
             due_at=now + timedelta(days=7),
-            source_snapshot={
-                "paymentId": payment_public_id,
-                "deliveryStatus": "DELIVERED",
-                "deliveryProof": "demo-pod-001",
-            },
+            evidence={"deliveryStatus": "DELIVERED", "deliveryProof": "demo-pod-001"},
         )
-        session.flush([dispute])
         draft = create_draft(
             session,
             case=dispute,

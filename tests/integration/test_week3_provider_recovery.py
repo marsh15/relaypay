@@ -13,7 +13,7 @@ from relaypay.event_delivery.models import MerchantEvent
 from relaypay.idempotency import build_fingerprint, canonical_json_bytes
 from relaypay.identity.models import Organisation
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import Journal, LedgerAccount, Posting
+from relaypay.ledger.models import Journal, Posting
 from relaypay.payments.models import Authorization, Customer, Refund
 from relaypay.payments.service import (
     create_payment_intent,
@@ -43,9 +43,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
+
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 ACCOUNT_ID = "acct_relaypay_demo"
 SIGNING_SECRET = "provider-signing-secret-for-week3-tests"
 PEPPER = "week3-idempotency-pepper"
@@ -138,24 +140,6 @@ def _new_payment(factory: sessionmaker[Session], *, amount: int = 100_000) -> tu
             merchant_customer_reference=f"customer-{uuid.uuid4().hex}",
         )
         session.add(customer)
-        session.add_all(
-            [
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="PROVIDER_CLEARING_ASSET",
-                    name="Provider clearing",
-                    account_type="ASSET",
-                    currency="INR",
-                ),
-                LedgerAccount(
-                    organisation_id=organisation.id,
-                    code="MERCHANT_PAYABLE_LIABILITY",
-                    name="Merchant payable",
-                    account_type="LIABILITY",
-                    currency="INR",
-                ),
-            ]
-        )
         session.flush()
     payload = PaymentIntentCreate(
         customer_id=customer.public_id,
@@ -638,6 +622,26 @@ def test_repeated_local_apply_failures_move_operation_to_review(
             3,
         )
         assert authorization.status == "REQUIRES_REVIEW"
+
+
+def test_repeating_a_request_quickly_does_not_spend_the_review_budget(
+    factory: sessionmaker[Session],
+) -> None:
+    """Each repeat used to look the operation up at once: five sent a healthy one to review."""
+    organisation_id, payment_id = _new_payment(factory)
+    operation_id = _authorize(factory, organisation_id, payment_id)
+    transport = IndeterminateLookupTransport(lose_mutation_response=True)
+
+    for _ in range(8):
+        _dispatch(factory, organisation_id, operation_id, transport)
+
+    with factory() as session, session.begin():
+        operation = session.scalar(
+            select(ProviderOperation).where(ProviderOperation.public_id == operation_id)
+        )
+        assert operation is not None
+        assert operation.status == "PROCESSING"
+        assert operation.attempt_count == 2  # the send and the one lookup that was due
 
 
 def test_lookup_remaining_indeterminate_moves_to_review_after_bounded_attempts(

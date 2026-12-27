@@ -365,16 +365,22 @@ code {
 }
 
 .organisation-badge {
-  overflow: hidden;
+  display: grid;
   color: var(--binding-ink);
-  font-family: var(--font-figures);
-  font-size: 0.6875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.binding-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.5rem;
 }
 
 .binding-foot .button-tertiary {
-  justify-self: start;
   min-height: 1.75rem;
   padding: 0;
   color: var(--binding-ink);
@@ -474,6 +480,8 @@ code {
 
 .back-link {
   justify-self: start;
+  min-height: 1.5rem;
+  padding-block: 0.125rem;
   color: var(--pencil);
   font-size: var(--step--1);
   text-decoration: none;
@@ -625,6 +633,15 @@ select {
   background-size: 0.75rem;
 }
 
+input[aria-invalid="true"] {
+  border-color: var(--madder);
+}
+
+.field-error {
+  color: var(--madder);
+  font-size: var(--step--1);
+}
+
 textarea {
   width: 100%;
   min-height: 4.5rem;
@@ -664,6 +681,27 @@ label {
 
 .environment-picker label {
   color: var(--ink-2);
+}
+
+/* A label stays beside its field when the filters wrap. */
+.filter-field {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.filter-field input,
+.filter-field select {
+  width: 13rem;
+}
+
+/* A long account name must not make the filter wider than a phone. */
+.environment-picker,
+.environment-picker select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ---------- sections and ledger tables ---------- */
@@ -736,11 +774,21 @@ label {
 }
 
 .table-scroll {
+  position: relative; /* else a visually hidden label inside escapes it and widens the page */
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--leaf);
+}
+
+/* two columns: keep each value near its label */
+.table-narrow {
+  max-width: 40rem;
+}
+
+.table-scroll.table-narrow > table {
+  min-width: 0;
 }
 
 .table-scroll:focus-visible {
@@ -806,12 +854,43 @@ td a {
   font-weight: 600;
 }
 
-td > div {
+td > div,
+tbody th > div {
   margin-top: 0.125rem;
 }
 
-td code {
+tbody th > div {
+  font-weight: 400;
+}
+
+.cell-list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cell-details {
+  gap: 0;
+  min-width: 12rem;
+  color: var(--ink-2);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+/* identifiers stay on one line; a digest may break anywhere */
+td code,
+tbody th code {
   font-size: 0.75rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+td .digest {
+  display: block;
+  min-width: 15rem;
+  white-space: normal;
 }
 
 .numeric {
@@ -821,6 +900,16 @@ td code {
 }
 
 td.numeric {
+  font-family: var(--font-figures);
+  font-size: 0.8125rem;
+}
+
+.count {
+  text-align: right;
+  white-space: nowrap;
+}
+
+td.count {
   font-family: var(--font-figures);
   font-size: 0.8125rem;
 }
@@ -901,6 +990,16 @@ td.severity {
   border-radius: var(--radius);
   font-size: var(--step--1);
   font-weight: 500;
+}
+
+/* pencilled: waiting for a person or for an answer */
+.callout-waiting {
+  border: 1px dashed var(--pencil);
+  background: var(--leaf);
+}
+
+.page > .callout-waiting {
+  margin-bottom: 2rem;
 }
 
 [role="status"]:not(:empty):not(.resource-empty):not(.state-badge):not(.invariant-banner):not(.operations-loading):not(.scenario-skeleton):not(.sr-only) {
@@ -1138,6 +1237,38 @@ td.severity {
   margin-top: 0.5rem;
 }
 
+.field-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  max-width: 46rem;
+}
+
+.field-grid > div {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+}
+
+.field-grid input:not([type="file"]) {
+  width: 100%;
+}
+
+.fee-editor {
+  margin-top: 1rem;
+}
+
+.fee-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.fee-form > .button {
+  justify-self: start;
+}
+
 .settlement-examples {
   display: flex;
   flex-wrap: wrap;
@@ -1177,6 +1308,10 @@ td.severity {
   margin-top: 0.875rem;
 }
 
+.admin-action .button {
+  white-space: nowrap;
+}
+
 dialog {
   width: min(28rem, calc(100vw - 2rem));
   padding: 0;
@@ -1211,6 +1346,7 @@ dialog::backdrop {
 }
 
 details > summary {
+  padding-block: 0.25rem;
   cursor: pointer;
   font-weight: 600;
 }
@@ -1237,7 +1373,7 @@ td .safe-json > summary {
   white-space: nowrap;
 }
 
-.resource-panel > .safe-json:first-of-type {
+.resource-heading + .safe-json {
   margin-top: 0;
 }
 
@@ -1446,6 +1582,10 @@ td .safe-json > summary {
   margin-top: 0;
 }
 
+.evidence-section > p + .table-scroll {
+  margin-top: 0.75rem;
+}
+
 .evidence-section-heading {
   display: grid;
   gap: 0.25rem;
@@ -1546,7 +1686,8 @@ td .safe-json > summary {
   font-size: var(--step-0);
 }
 
-.equation-result .money {
+.equation-result .money,
+.table-total .money {
   padding-bottom: 0.125rem;
   border-bottom: 3px double var(--ink);
   font-weight: 600;
@@ -1645,7 +1786,7 @@ td .safe-json > summary {
 
 .attempt-list li {
   display: grid;
-  grid-template-columns: minmax(6rem, auto) minmax(7rem, auto) minmax(0, 1fr);
+  grid-template-columns: minmax(6rem, auto) minmax(16rem, auto) minmax(7rem, auto) minmax(0, 1fr);
   gap: 0.25rem 1rem;
   padding: 0.4375rem 0;
   border-bottom: 1px solid var(--rule);
@@ -1684,6 +1825,81 @@ td .safe-json > summary {
 @media (max-width: 40rem) {
   .attempt-list li {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- review queue ---------- */
+
+.resource-panel > .review-list {
+  gap: 0;
+  max-width: none;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--leaf);
+}
+
+.review-list > li {
+  display: grid;
+  gap: 0.75rem 2rem;
+  padding: 1rem 1.125rem;
+}
+
+.review-list > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.review-list > li > div:first-child {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.review-list p {
+  max-width: 72ch;
+  text-wrap: pretty;
+}
+
+.review-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+}
+
+.review-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  min-width: 0;
+}
+
+.review-facts dt {
+  color: var(--pencil);
+}
+
+.review-facts dd {
+  margin: 0;
+  font-family: var(--font-figures);
+  overflow-wrap: anywhere;
+}
+
+.review-list .admin-action {
+  align-content: start;
+  margin-top: 0;
+}
+
+@media (min-width: 60rem) {
+  .review-list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .review-list .admin-action {
+    max-width: 18rem;
+    justify-items: end;
+    text-align: right;
   }
 }
 
@@ -2080,4 +2296,222 @@ td .safe-json > summary {
 
 .mismatch-section > * + * {
   margin-top: 1rem;
+}
+
+/* ---------- casework: disputes, recovery, risk and agent runs ---------- */
+
+/* What the case is about, beside the work on it. One leaf after the other on a narrow screen. */
+.case-leaves {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.5rem 3rem;
+}
+
+.case-leaves > .resource-panel {
+  margin-top: 0;
+}
+
+/* two sections on one leaf */
+.case-leaves > div > .resource-panel + .resource-panel {
+  margin-top: 2.5rem;
+}
+
+@media (min-width: 76rem) {
+  .case-leaves {
+    grid-template-columns: 21rem minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* "Stop recovery of this invoice" is longer than the narrowest phone. */
+.case-leaves .admin-action .button {
+  white-space: normal;
+}
+
+.case-leaves td > .admin-action {
+  margin-top: 0;
+}
+
+.case-facts dd {
+  font-family: var(--font-ui);
+  font-size: var(--step-0);
+}
+
+.case-facts dd code,
+.case-lines dd code {
+  font-size: 0.75rem;
+}
+
+.case-code {
+  color: var(--pencil);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.case-subheading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin: 1.5rem 0 0.625rem;
+}
+
+.case-facts + .supporting-copy {
+  margin-top: 1rem;
+  font-size: var(--step--1);
+}
+
+/* pencilled: something that nobody has given */
+.case-missing {
+  color: var(--pencil);
+  font-weight: 600;
+  text-decoration: underline dashed;
+  text-underline-offset: 0.25em;
+}
+
+.case-soon,
+.case-late,
+.case-warning {
+  font-weight: 600;
+}
+
+.case-late {
+  color: var(--madder);
+}
+
+.case-next {
+  max-width: 68ch;
+  margin-bottom: 1rem;
+  text-wrap: pretty;
+}
+
+.case-step {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  max-width: 52rem;
+}
+
+.case-lines + .case-step {
+  margin-top: 1.5rem;
+}
+
+.case-warning {
+  max-width: 68ch;
+}
+
+.case-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.case-reply {
+  max-width: 52rem;
+  margin: 0;
+  padding: 0.875rem 1.125rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--leaf);
+  overflow-wrap: anywhere;
+}
+
+:is(.admin-action, .case-step) + .case-reply {
+  margin-top: 1.25rem;
+}
+
+.case-lines {
+  max-width: 52rem;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.case-lines > div {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.125rem 1rem;
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.case-lines dt {
+  color: var(--pencil);
+  font-size: var(--step--1);
+}
+
+.case-lines dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .case-lines > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.case-more {
+  margin-top: 1.25rem;
+}
+
+.case-more > .supporting-copy {
+  margin-block: 0.5rem 0.75rem;
+}
+
+.case-form .case-wide {
+  grid-column: 1 / -1;
+}
+
+.case-form select {
+  width: 100%;
+}
+
+.case-form :is(select, textarea)[aria-invalid="true"] {
+  border-color: var(--madder);
+}
+
+.case-evidence {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.case-evidence > legend {
+  margin-bottom: 0.375rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.case-notes + .case-step,
+.supporting-copy + .case-step {
+  margin-top: 1.25rem;
+}
+
+.table-scroll + .case-digests {
+  margin-top: 1rem;
+}
+
+.resource-panel > .case-notes {
+  gap: 0;
+  max-width: 52rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.case-notes > li {
+  display: grid;
+  gap: 0.125rem;
+  padding-block: 0.625rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.case-notes p:first-child {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }

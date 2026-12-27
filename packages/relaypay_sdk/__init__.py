@@ -7,7 +7,7 @@ from relaypay_sdk.client import (
     PaymentIntentPage,
     RelayPayClient,
 )
-from relaypay_sdk.errors import RelayPayAPIError
+from relaypay_sdk.errors import RelayPayAPIError, RelayPayConnectionError, RelayPayError
 from relaypay_sdk.retry import RetryGuidance, retry_guidance
 from relaypay_sdk.webhooks import verify_webhook
 
@@ -18,6 +18,8 @@ __all__ = [
     "PaymentIntentPage",
     "RelayPayAPIError",
     "RelayPayClient",
+    "RelayPayConnectionError",
+    "RelayPayError",
     "RetryGuidance",
     "retry_guidance",
     "verify_webhook",

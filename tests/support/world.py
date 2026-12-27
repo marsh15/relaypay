@@ -22,6 +22,7 @@ from relaypay.idempotency import Fingerprint, build_fingerprint
 from relaypay.identity.models import (
     APIKey,
     APIKeyVersion,
+    AuditRecord,
     Environment,
     Organisation,
     OrganisationMembership,
@@ -29,7 +30,6 @@ from relaypay.identity.models import (
 )
 from relaypay.identity.security import Principal, hash_password, issue_api_key
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import (
     MerchantBalances,
@@ -37,6 +37,7 @@ from relaypay.merchant_balances.service import (
     ensure_default_merchant_account,
     run_settlement,
 )
+from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import PaymentIntent
 from relaypay.payments.service import (
     create_customer,
@@ -46,7 +47,12 @@ from relaypay.payments.service import (
     initiate_refund,
     initiate_void,
 )
-from relaypay.payouts.service import CommandResult, create_beneficiary, create_payout
+from relaypay.payouts.service import (
+    CommandResult,
+    create_beneficiary,
+    create_payout,
+    create_retry,
+)
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.provider_operations.recovery import claim_specific_operation, recover_claim
 from relaypay.provider_operations.service import ProviderTransport, dispatch_operation
@@ -141,16 +147,6 @@ def build_world(factory: sessionmaker[Session], *, label: str = "world") -> Worl
         )
         if environment is None:
             raise RuntimeError("organisation was created without a TEST environment")
-        session.add(
-            LedgerAccount(
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                code="PROVIDER_CLEARING_ASSET",
-                name="Provider clearing",
-                account_type="ASSET",
-                currency="INR",
-            )
-        )
         merchant = ensure_default_merchant_account(
             session, organisation_id=organisation.id, environment_id=environment.id
         )
@@ -427,6 +423,26 @@ def operation_status(factory: sessionmaker[Session], world: World, operation_id:
     return str(status)
 
 
+def reported_contradictions(factory: sessionmaker[Session], world: World) -> list[tuple[str, str]]:
+    """Audit entries, as (action, target), about evidence that disagrees with a finished result."""
+    with factory() as session, session.begin():
+        rows = session.execute(
+            select(AuditRecord.action, AuditRecord.target_id)
+            .where(
+                AuditRecord.organisation_id == world.organisation_id,
+                AuditRecord.action.endswith("_CONTRADICTS_RESULT"),
+            )
+            .order_by(AuditRecord.created_at)
+        )
+        return [(action, target) for action, target in rows]
+
+
+def contradiction_count(source: str) -> float:
+    """What the metric an operator alerts on says in this process."""
+    registry = operations_metrics().registry
+    return registry.get_sample_value("relaypay_contradictions_total", {"source": source}) or 0
+
+
 def paid_payment(
     factory: sessionmaker[Session],
     world: World,
@@ -539,6 +555,25 @@ def request_payout(
             route_template="/environments/{environment_id}/payouts",
             path_params={"environment_id": world.environment_public_id},
             body=body,
+        ),
+        key_pepper=world.key_pepper,
+    )
+
+
+def retry_payout(factory: sessionmaker[Session], world: World, payout_id: str) -> CommandResult:
+    """Repeat a failed payout via the real ``create_retry``."""
+    return create_retry(
+        factory,
+        principal=world.admin_principal,
+        environment_public_id=world.environment_public_id,
+        payout_public_id=payout_id,
+        idempotency_key=f"retry-{uuid.uuid4().hex}",
+        fingerprint=build_fingerprint(
+            api_version="admin-v1",
+            method="POST",
+            route_template="/environments/{environment_id}/payouts/{payout_id}/attempts",
+            path_params={"environment_id": world.environment_public_id, "payout_id": payout_id},
+            body=EmptyCommand(),
         ),
         key_pepper=world.key_pepper,
     )

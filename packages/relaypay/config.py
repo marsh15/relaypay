@@ -13,10 +13,11 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=True,
+        hide_input_in_errors=True,  # a rejected secret must not end up in the start-up log
     )
 
     APP_ENV: Literal["development", "test", "production"] = "development"
-    LOG_LEVEL: str = "INFO"
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     PUBLIC_BASE_URL: str = "http://localhost:8000"
     RELAYPAY_DATABASE_URL: SecretStr
     RELAYPAY_MIGRATION_DATABASE_URL: SecretStr | None = None
@@ -76,7 +77,7 @@ class Settings(BaseSettings):
     INBOUND_WEBHOOK_REPLAY_SECONDS: int = 300
     # F4 (ADR-011): a signed provider/bank "not found" this long after the recorded send is proof
     # the effect never happened, so the operation fails instead of waiting for review.
-    PROVIDER_NOT_FOUND_GRACE_SECONDS: int = Field(default=600, ge=0)
+    PROVIDER_NOT_FOUND_GRACE_SECONDS: int = Field(default=600, ge=60)
     # How long a pending authorization that waits for the customer (UPI collect) may stay pending
     # before it goes to review as PENDING_DEADLINE_EXCEEDED.
     PROVIDER_PENDING_DEADLINE_SECONDS: int = Field(default=900, ge=1)

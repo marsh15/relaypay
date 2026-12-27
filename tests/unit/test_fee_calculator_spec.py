@@ -1,7 +1,7 @@
-"""Red specification tests for the hand-written fee calculator (see PROVENANCE.md).
+"""Specification tests for the fee calculator (see PROVENANCE.md).
 
-Written from the docstring of ``relaypay.fees.calculator.compute_capture_fee`` only; they fail
-with NotImplementedError until the maintainer implements it. Run with ``make core-spec``.
+Written before the implementation, from the docstring of
+``relaypay.fees.calculator.compute_capture_fee`` only. Run with ``make core-spec``.
 """
 
 import pytest

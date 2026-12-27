@@ -1,112 +1,114 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useRef, type ReactNode } from "react";
+import { useCommand } from "@/components/casework/use-command";
+import { ConfirmedAction } from "@/components/confirmed-action";
 import { sendCommand } from "@/lib/console-command";
-import { needsRole } from "@/lib/permissions";
+import { formatRupees } from "@/lib/format-money";
 
-type Action = {
-  id: string;
-  type: "PAYMENT_RETRY" | "MESSAGE";
-  status: string;
-  scheduledFor: string;
-  due: boolean;
-};
-
-/** An accepted command is not a settled one: say what the action's own status says. */
-function outcomeMessage(status: string | undefined): string {
-  if (status === undefined) return "Saved. Recovery evidence and remaining actions were updated atomically.";
-  if (status === "EXECUTED") return "Executed. The provider result is recorded under Scheduled actions.";
-  if (status === "CANCELLED") return "Not executed. The action was cancelled.";
-  return "The provider outcome is not known yet. Recover it by lookup; the action will not be sent again.";
+/** An accepted command is not a settled one, so this says what became of the action itself. */
+function startedMessage(status: string): string {
+  if (status === "EXECUTED") return "Done.";
+  if (status === "CANCELLED") return "Not sent. It was cancelled.";
+  return "Sent, without a final answer yet. RelayPay keeps asking and never sends it twice.";
 }
 
-const terminalStates = new Set(["RECOVERED", "TERMINATED"]);
-
-export function RecoveryActions({
-  environmentId,
-  caseId,
+/** Charges the customer now, after asking. RelayPay would make the same charge by itself. */
+export function StartCharge({
+  path,
   csrfToken,
-  permitted,
-  status,
-  actions,
+  customer,
+  amount,
 }: {
-  environmentId: string;
-  caseId: string;
+  path: string;
   csrfToken: string;
-  permitted: boolean;
-  status: string;
-  actions: Action[];
+  customer: string;
+  amount: number;
 }) {
   const router = useRouter();
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  async function command(path: string, body?: unknown) {
-    setBusy(true);
-    setMessage("");
-    const result = await sendCommand<{ status?: string }>(
-      `/api/admin/v1/environments/${environmentId}${path}`,
-      csrfToken,
-      body,
-    );
-    setBusy(false);
-    setMessage(result.ok ? outcomeMessage(result.value.status) : result.message);
+  async function charge() {
+    const result = await sendCommand<{ status: string }>(path, csrfToken);
     if (result.ok) router.refresh();
+    return { done: result.ok, message: result.ok ? startedMessage(result.value.status) : result.message };
   }
 
-  const dueAction = actions.find(
-    (item) =>
-      ["SCHEDULED", "AMBIGUOUS"].includes(item.status) && item.due,
-  );
-  const terminal = terminalStates.has(status);
   return (
-    <section className="resource-panel" aria-labelledby="recovery-actions-title">
-      <div className="resource-heading">
-        <div>
-          <h2 id="recovery-actions-title">Next action</h2>
-          <p className="resource-note">Policy and consent controlled</p>
-        </div>
-      </div>
-      <div className="dispute-actions">
-        {dueAction ? (
-          <button
-            className="button button-primary"
-            disabled={busy || !permitted}
-            onClick={() => command(`/recovery-actions/${dueAction.id}/execute`)}
-          >
-            {dueAction.status === "AMBIGUOUS"
-              ? "Recover by provider lookup"
-              : `Execute ${dueAction.type.replaceAll("_", " ").toLowerCase()}`}
-          </button>
-        ) : (
-          <p className="supporting-copy">
-            {terminal ? "The case is terminal. Every remaining action is suppressed." : "No action is due yet."}
-          </p>
-        )}
-        {!terminal ? (
-          <button
-            className="button button-secondary"
-            disabled={busy || !permitted}
-            onClick={() =>
-              command(`/recovery-cases/${caseId}/opt-outs`, {
-                sourceEventId: `bev_${crypto.randomUUID().replaceAll("-", "")}`,
-                channel: "ALL",
-              })
-            }
-          >
-            Record workflow-wide opt-out
-          </button>
-        ) : null}
-        {!permitted && (dueAction || !terminal) ? (
-          <p className="supporting-copy">Acting on this case {needsRole.operate}</p>
-        ) : null}
-      </div>
-      {message ? (
-        <p role="status" aria-live="polite">
-          {message}
-        </p>
-      ) : null}
-    </section>
+    <ConfirmedAction
+      label={`Charge ${formatRupees(amount)} now`}
+      title={`Charge ${customer} ${formatRupees(amount)}?`}
+      confirmLabel="Charge now"
+      busyLabel="Charging…"
+      offered
+      send={charge}
+    >
+      <p>
+        This charges the payment method of the subscription once, for this invoice. It is the charge that is due now,
+        not an extra one.
+      </p>
+    </ConfirmedAction>
+  );
+}
+
+/** Sends a due message now, or asks how something that was already sent ended. */
+export function StartAction({ path, csrfToken, label }: { path: string; csrfToken: string; label: string }) {
+  const { busy, send, answer } = useCommand(csrfToken);
+  return (
+    <div className="case-step">
+      <button
+        className="button button-secondary"
+        type="button"
+        disabled={busy}
+        onClick={() => void send<{ status: string }>(path, {}, ({ status }) => startedMessage(status))}
+      >
+        {label}
+      </button>
+      {answer}
+    </div>
+  );
+}
+
+/** Records that the customer opted out, which ends this case only. `children` says what that cancels. */
+export function StopRecovery({
+  path,
+  csrfToken,
+  customer,
+  offered,
+  children,
+}: {
+  path: string;
+  csrfToken: string;
+  customer: string;
+  offered: boolean;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  // Kept for the next try: with the same id, an opt-out whose answer was lost is not recorded twice.
+  const eventId = useRef("");
+
+  async function stop() {
+    eventId.current ||= `bev_${crypto.randomUUID().replaceAll("-", "")}`;
+    const result = await sendCommand(
+      path,
+      csrfToken,
+      { sourceEventId: eventId.current, channel: "ALL" },
+      { repeatable: true },
+    );
+    if (result.ok) router.refresh();
+    return { done: result.ok, message: result.ok ? "Stopped." : result.message };
+  }
+
+  return (
+    <ConfirmedAction
+      label="Stop recovery of this invoice"
+      title={`Stop contacting and charging ${customer} for this invoice?`}
+      confirmLabel="Stop recovery"
+      busyLabel="Stopping…"
+      offered={offered}
+      send={stop}
+    >
+      {children}
+    </ConfirmedAction>
   );
 }

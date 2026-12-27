@@ -48,7 +48,7 @@ class FixedWindowRateLimiter:
             while events and events[0] <= cutoff:
                 events.popleft()
             if len(events) >= self._limit:
-                retry_after = max(1, int(self._window - (now - events[0])))
+                retry_after = max(1, math.ceil(self._window - (now - events[0])))
                 raise RelayPayError(
                     code="RATE_LIMITED",
                     message="Too many requests; retry later",

@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -88,7 +89,13 @@ class RecurringPaymentAttempt(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ForeignKeyConstraint(["invoice_id"], ["subscription_invoices.id"]),
         UniqueConstraint("public_id"),
         UniqueConstraint("invoice_id", "attempt_number"),
-        UniqueConstraint("provider_attempt_id"),
+        # One unknown report, and the verified outcome that resolves it.
+        Index(
+            "uq_recurring_payment_attempts_provider_attempt",
+            "provider_attempt_id",
+            text("(outcome = 'TRANSPORT_UNKNOWN')"),
+            unique=True,
+        ),
         CheckConstraint("attempt_number > 0"),
         CheckConstraint(
             "outcome IN ('VERIFIED_FAILED', 'VERIFIED_SUCCEEDED', 'TRANSPORT_UNKNOWN')"

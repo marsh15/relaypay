@@ -9,7 +9,7 @@ from ...types import Response, UNSET
 from ... import errors
 
 from ...models.approval_decision_create import ApprovalDecisionCreate
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.response_post_approval_decision_api_admin_v1_environments_environment_id_approval_requests_request_id_decisions_post import ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost
 from ...types import UNSET, Unset
 from typing import cast
@@ -58,7 +58,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost | None:
     if response.status_code == 201:
         response_201 = ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost.from_dict(response.json())
 
@@ -67,7 +67,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_201
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -79,7 +79,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -98,7 +98,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]:
+) -> Response[ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]:
     """ Post Approval Decision
 
     Args:
@@ -114,7 +114,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]
+        Response[ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]
      """
 
 
@@ -144,7 +144,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost | None:
+) -> ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost | None:
     """ Post Approval Decision
 
     Args:
@@ -160,7 +160,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost
+        ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost
      """
 
 
@@ -185,7 +185,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]:
+) -> Response[ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]:
     """ Post Approval Decision
 
     Args:
@@ -201,7 +201,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]
+        Response[ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost]
      """
 
 
@@ -231,7 +231,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost | None:
+) -> ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost | None:
     """ Post Approval Decision
 
     Args:
@@ -247,7 +247,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost
+        ErrorResponse | ResponsePostApprovalDecisionApiAdminV1EnvironmentsEnvironmentIdApprovalRequestsRequestIdDecisionsPost
      """
 
 

@@ -4,6 +4,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,11 +18,16 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 
 from apps.api.main import create_app
-from tests.support.db import require_postgres
+from tests.support.db import (
+    provider_database_url,
+    receiver_database_url,
+    relaypay_database_url,
+    require_postgres,
+)
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 
 @pytest.fixture
@@ -36,27 +42,48 @@ def _key() -> str:
     return f"test:{uuid.uuid4().hex}"
 
 
+def _set_schedule(engine: Engine, key: str, *, ahead_seconds: float) -> None:
+    """Date a key's next scheduled request, instead of sleeping or racing the refill."""
+    with engine.connect() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO api_rate_limit_state (key, tat) "
+                "VALUES (:key, clock_timestamp() + make_interval(secs => :ahead)) "
+                "ON CONFLICT (key) DO UPDATE SET tat = EXCLUDED.tat"
+            ),
+            {"key": key, "ahead": ahead_seconds},
+        )
+
+
+def _schedule(engine: Engine, key: str) -> datetime:
+    with engine.connect() as connection:
+        return connection.execute(
+            text("SELECT tat FROM api_rate_limit_state WHERE key = :key"), {"key": key}
+        ).scalar_one()
+
+
 def test_a_rested_key_may_burst_then_is_held_to_its_rate(engine: Engine) -> None:
     limiter = GcraLimiter(engine)
     key = _key()
 
-    admitted = [limiter.admit(key, rps=10, burst=5).allowed for _ in range(5)]
-    refused = limiter.admit(key, rps=10, burst=5)
+    admitted = [limiter.admit(key, rps=1, burst=5).allowed for _ in range(5)]
+    refused = limiter.admit(key, rps=1, burst=5)
 
     assert admitted == [True] * 5
     assert not refused.allowed and refused.retry_after_seconds >= 1
-    time.sleep(0.35)  # three emission intervals at 10 rps
-    assert limiter.admit(key, rps=10, burst=5).allowed
+    _set_schedule(engine, key, ahead_seconds=4)  # the burst has earned one request back
+    assert limiter.admit(key, rps=1, burst=5).allowed
 
 
 def test_a_refused_request_does_not_spend_budget(engine: Engine) -> None:
     limiter = GcraLimiter(engine)
     key = _key()
-    assert limiter.admit(key, rps=2, burst=1).allowed
-    for _ in range(20):
-        assert not limiter.admit(key, rps=2, burst=1).allowed
-    time.sleep(0.55)  # one interval at 2 rps; 20 refusals must not have pushed it out
-    assert limiter.admit(key, rps=2, burst=1).allowed
+    _set_schedule(engine, key, ahead_seconds=60)
+    before = _schedule(engine, key)
+
+    assert not any(limiter.admit(key, rps=2, burst=1).allowed for _ in range(20))
+
+    assert _schedule(engine, key) == before
 
 
 def test_keys_are_independent(engine: Engine) -> None:
@@ -122,8 +149,8 @@ def _settings(**overrides: object) -> Settings:
     return Settings(
         APP_ENV="test",
         RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL="postgresql+psycopg://provider_app:provider_app_dev@localhost:55432/provider",
-        RECEIVER_DATABASE_URL="postgresql+psycopg://receiver_app:receiver_app_dev@localhost:55432/relaypay",
+        PROVIDER_DATABASE_URL=provider_database_url(),
+        RECEIVER_DATABASE_URL=receiver_database_url(),
         SESSION_SECRET="rate-limit-session-secret-at-least-32-bytes",
         CSRF_SECRET="rate-limit-csrf-secret-at-least-32-bytes",
         API_KEY_PEPPER="rate-limit-key-pepper-at-least-32-bytes",
@@ -190,20 +217,24 @@ def _list(client: TestClient, key: str) -> int:
     ).status_code
 
 
+def _spend_a_minute(engine: Engine, api_key: str) -> None:
+    """Put an API key a minute ahead of its schedule.
+
+    Exhausting it with requests instead would pass or fail by speed: a slow machine can take
+    longer than one refill interval between two requests.
+    """
+    with engine.connect() as connection:
+        api_key_id = connection.execute(
+            text("SELECT api_key_id FROM api_key_versions WHERE public_prefix = :prefix"),
+            {"prefix": api_key.split(".", 1)[0]},
+        ).scalar_one()
+    _set_schedule(engine, f"api_key:{api_key_id}", ahead_seconds=60)
+
+
 def test_http_requests_for_an_exhausted_key_get_429_with_retry_after(engine: Engine) -> None:
     settings = _settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=3)
     noisy, quiet = _merchant_key(settings), _merchant_key(settings)
-    # The burst algorithm is covered above. Seed an exhausted key so this HTTP contract test
-    # gives the same result even if a slow environment takes longer than one refill interval.
-    with engine.connect() as connection:
-        connection.execute(
-            text(
-                "INSERT INTO api_rate_limit_state (key, tat) "
-                "SELECT 'api_key:' || api_key_id::text, clock_timestamp() + interval '1 minute' "
-                "FROM api_key_versions WHERE public_prefix = :prefix"
-            ),
-            {"prefix": noisy.split(".", 1)[0]},
-        )
+    _spend_a_minute(engine, noisy)
     with TestClient(create_app(settings)) as client:
         limited = client.get(
             "/api/v1/payment_intents", headers={"Authorization": f"Bearer {noisy}"}
@@ -216,11 +247,15 @@ def test_http_requests_for_an_exhausted_key_get_429_with_retry_after(engine: Eng
     assert quiet_status == 200
 
 
-def test_a_key_override_beats_the_deployment_default() -> None:
-    settings = _settings(API_RATE_LIMIT_RPS=100, API_RATE_LIMIT_BURST=100)
+def test_a_key_override_beats_the_deployment_default(engine: Engine) -> None:
+    # The default lets a key run 99 seconds ahead of its schedule; the override, no time at all.
+    settings = _settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=100)
+    default = _merchant_key(settings)
     strict = _merchant_key(settings, rate_limit_rps=1, rate_limit_burst=1)
+    for key in (default, strict):
+        _spend_a_minute(engine, key)
     with TestClient(create_app(settings)) as client:
-        assert [_list(client, strict) for _ in range(2)] == [200, 429]
+        assert [_list(client, default), _list(client, strict)] == [200, 429]
 
 
 def test_a_bad_credential_is_refused_before_it_can_spend_anyone_s_budget() -> None:

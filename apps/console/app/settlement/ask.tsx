@@ -11,14 +11,19 @@ const EXAMPLES = [
   "When is the expected arrival tomorrow?",
 ];
 
+export type AskAccount = { id: string; label: string; policy: string };
+
 export function SettlementAsk({
   environmentId,
   csrfToken,
+  accounts,
 }: {
   environmentId: string;
   csrfToken: string;
+  accounts: AskAccount[];
 }) {
   const router = useRouter();
+  const [accountId, setAccountId] = useState(accounts[0]?.id);
   const [question, setQuestion] = useState(EXAMPLES[0]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -29,7 +34,8 @@ export function SettlementAsk({
     const result = await sendCommand<{ id: string }>(
       `/api/admin/v1/environments/${environmentId}/settlement-questions`,
       csrfToken,
-      { question: text },
+      { question: text, merchantAccountId: accountId },
+      { repeatable: true },
     );
     setBusy(false);
     if (!result.ok) {
@@ -48,6 +54,30 @@ export function SettlementAsk({
         </div>
       </div>
       <div className="settlement-ask">
+        {accounts.length > 0 ? (
+          <>
+            <label htmlFor="settlement-account">Merchant account</label>
+            <select
+              id="settlement-account"
+              aria-describedby="settlement-policy"
+              value={accountId}
+              onChange={(event) => setAccountId(event.target.value)}
+            >
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.label}
+                </option>
+              ))}
+            </select>
+            <p id="settlement-policy" className="resource-note">
+              {accounts.find((account) => account.id === accountId)?.policy}
+            </p>
+          </>
+        ) : (
+          <p className="resource-note">
+            The merchant accounts could not be read, so this asks about the default one.
+          </p>
+        )}
         <label htmlFor="settlement-question">Question</label>
         <textarea
           id="settlement-question"

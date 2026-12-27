@@ -19,6 +19,7 @@ from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
 )
+from relaypay.subscriptions.service import create_invoice, create_subscription
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,6 +27,7 @@ from tests.integration.test_operator_dispute_workflow import Dispute, dispute
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.operator_http import admin_client, console_user
+from tests.support.overlap import overlapping
 from tests.support.world import World, authorize, build_world, create_payment, paid_payment
 
 pytestmark = pytest.mark.integration
@@ -49,7 +51,7 @@ def local_networks(monkeypatch: pytest.MonkeyPatch) -> None:
     ):
         monkeypatch.setattr(f"apps.api.main.{name}", lambda _url, network=network: network)
     monkeypatch.setattr(
-        "apps.api.routes.admin.HTTPSiteSnapshotSource",
+        "apps.api.routes.admin.risk.HTTPSiteSnapshotSource",
         lambda _url: DeterministicSiteSnapshotSource(),
     )
 
@@ -61,9 +63,9 @@ class Operator:
         self.client = client
         self.base = f"/api/admin/v1/environments/{world.environment_public_id}"
 
-    def __call__(self, method: str, path: str, body: Any = None) -> Any:
+    def __call__(self, method: str, path: str, body: Any = None, key: str | None = None) -> Any:
         url = path if path.startswith("/api/") else self.base + path
-        headers = {"Idempotency-Key": uuid.uuid4().hex}  # the console sends one every time
+        headers = {"Idempotency-Key": key or uuid.uuid4().hex}  # the console sends one every time
         response: httpx.Response = self.client.request(method, url, json=body, headers=headers)
         assert response.is_success, f"{method} {path}: {response.status_code} {response.text}"
         return response.json() if response.content else None
@@ -109,8 +111,13 @@ def test_subscription_recovery_from_invoice_to_opt_out(admin: Operator, world: W
             "evidence": {"source": "test"},
         },
     )
-    case_id = admin("GET", "/recovery-cases")[0]["id"]
+    listed = admin("GET", "/recovery-cases")[0]
+    case_id = listed["id"]
     case = admin("GET", f"/recovery-cases/{case_id}")
+    # Whose payment failed, for how much and why.
+    assert (listed["customer"], listed["amount"]) == (case["customer"], 10_000)
+    assert case["customer"]["id"] == world.customer_public_id
+    assert case["failedAttempt"]["code"] == "INSUFFICIENT_FUNDS"
     message = next(item for item in case["actions"] if item["due"])
     assert admin("POST", f"/recovery-actions/{message['id']}/execute")["status"] == "EXECUTED"
     admin(
@@ -119,6 +126,133 @@ def test_subscription_recovery_from_invoice_to_opt_out(admin: Operator, world: W
         {"sourceEventId": f"bev_{uuid.uuid4().hex}", "channel": "ALL"},
     )
     assert admin("GET", f"/recovery-cases/{case_id}")["terminationReason"] == "CUSTOMER_OPT_OUT"
+    assert _audited(admin, case_id) == ["RECOVERY_OPT_OUT_RECORDED", "RECOVERY_ACTION_REQUESTED"]
+    assert admin("GET", "/workflow-runs")
+    run = admin("GET", f"/workflow-runs/{admin('GET', '/workflow-runs')[0]['id']}")
+    assert run["source"] == {"type": "RECOVERY_CASE", "id": case_id}
+
+
+def _audited(admin: Operator, target_id: str) -> list[str]:
+    entries = admin("GET", "/operations/audit-logs?limit=100")["data"]
+    return [item["action"] for item in entries if item["targetId"] == target_id]
+
+
+def test_what_leads_to_a_recovery_charge_names_who_started_it(
+    factory: sessionmaker[Session], world: World
+) -> None:
+    """A day after these three requests the worker charges the customer by itself."""
+
+    def twice(path: str, body: dict[str, Any]) -> Any:
+        key = uuid.uuid4().hex
+        first = analyst("POST", path, body, key)
+        assert analyst("POST", path, body, key) == first
+        return first
+
+    with admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as client:
+        analyst = Operator(client, world)
+        subscription = twice(
+            "/subscriptions",
+            {
+                "customerId": world.customer_public_id,
+                "externalId": uuid.uuid4().hex,
+                "planReference": "plan",
+                "amount": 10_000,
+                "consent": {"channels": ["EMAIL"], "displayName": "Synthetic"},
+            },
+        )["id"]
+        invoice = twice(
+            f"/subscriptions/{subscription}/invoices",
+            {"externalId": uuid.uuid4().hex, "dueAt": datetime.now(UTC).isoformat()},
+        )["id"]
+        report = twice(
+            f"/subscription-invoices/{invoice}/failures",
+            {
+                "subscriptionId": subscription,
+                "providerAttemptId": uuid.uuid4().hex,
+                "providerCode": "INSUFFICIENT_FUNDS",
+                "outcome": "VERIFIED_FAILED",
+                "evidence": {"source": "test"},
+            },
+        )
+        entries = analyst("GET", "/operations/audit-logs?limit=100")["data"]
+
+    recorded = [entry for entry in entries if entry["targetId"] in (subscription, invoice)]
+    assert {entry["actorName"] for entry in recorded} == {"OPERATIONS_ANALYST"}
+    assert [(entry["action"], entry["targetId"]) for entry in recorded] == [
+        ("RECURRING_PAYMENT_REPORTED", invoice),
+        ("SUBSCRIPTION_INVOICE_CREATED", invoice),
+        ("SUBSCRIPTION_CREATED", subscription),
+    ]
+    assert [entry["details"] for entry in recorded] == [
+        {
+            "attemptId": report["attemptId"],
+            "outcome": "VERIFIED_FAILED",
+            "recoveryCaseId": report["caseId"],
+        },
+        {"subscriptionId": subscription, "amount": 10_000},
+        {"customerId": world.customer_public_id, "amount": 10_000},
+    ]
+
+
+def test_equal_requests_at_the_same_moment_make_one_subscription_and_one_invoice(
+    factory: sessionmaker[Session], admin: Operator, world: World
+) -> None:
+    consent = {"channels": ["EMAIL"], "displayName": "Synthetic"}
+    terms = {"externalId": uuid.uuid4().hex, "planReference": "plan", "amount": 10_000}
+    due_at = datetime.now(UTC)
+    stored: dict[str, Any] = {}
+
+    def subscribe(session: Session) -> None:
+        stored["subscription"] = create_subscription(
+            session,
+            organisation_id=world.organisation_id,
+            environment_id=world.environment_id,
+            customer_public_id=world.customer_public_id,
+            external_id=str(terms["externalId"]),
+            plan_reference="plan",
+            amount=10_000,
+            consent=consent,
+        )
+
+    def invoice(session: Session) -> None:
+        stored["invoice"] = create_invoice(
+            session, subscription=stored["subscription"], external_id="march", due_at=due_at
+        )
+
+    body = {"customerId": world.customer_public_id, "consent": consent, **terms}
+    second = overlapping(
+        factory, "relaypay-api", subscribe, lambda: admin("POST", "/subscriptions", body)
+    )
+    assert second["id"] == stored["subscription"].public_id
+    path = f"/subscriptions/{second['id']}/invoices"
+    march = {"externalId": "march", "dueAt": due_at.isoformat()}
+    second = overlapping(factory, "relaypay-api", invoice, lambda: admin("POST", path, march))
+    assert second["id"] == stored["invoice"].public_id
+
+
+def test_a_question_that_starts_the_standard_policy_names_who_asked(
+    factory: sessionmaker[Session], world: World
+) -> None:
+    with admin_client(console_user(factory, world, role="VIEWER")) as client:
+        viewer = Operator(client, world)
+        for question in ("What is the weather like?", "And tomorrow?"):
+            viewer("POST", "/settlement-questions", {"question": question})
+        [policy] = viewer("GET", "/settlement-policies")
+        entries = viewer("GET", "/operations/audit-logs?limit=100")["data"]
+    [started] = [entry for entry in entries if entry["targetId"] == policy["id"]]
+    assert (started["action"], started["actorName"], started["details"]) == (
+        "SETTLEMENT_POLICY_ACTIVATED",
+        "VIEWER",
+        {"merchantAccountId": world.merchant_public_id, "version": 1},
+    )
+
+
+def test_a_step_that_the_finished_run_did_not_need_is_skipped(admin: Operator) -> None:
+    question = admin("POST", "/settlement-questions", {"question": "What is the weather like?"})
+    assert question["status"] == "CLARIFICATION"
+    run = admin("GET", f"/workflow-runs/{admin('GET', '/workflow-runs')[0]['id']}")
+    assert run["source"] == {"type": "SETTLEMENT_QUESTION", "id": question["id"]}
+    assert [step["status"] for step in run["steps"]] == ["SUCCEEDED", "SKIPPED"]
 
 
 def test_merchant_money_from_account_to_payout(
@@ -221,7 +355,15 @@ def test_risk_review_escalation_is_dispositioned(admin: Operator) -> None:
         f"{path}/escalation/disposition",
         {"disposition": "REJECT_ONBOARDING", "note": "Prohibited"},
     )
-    assert admin("GET", path)["escalation"]["disposition"] == "REJECT_ONBOARDING"
+    stored = admin("GET", path)
+    assert stored["escalation"]["disposition"] == "REJECT_ONBOARDING"
+    assert stored["escalation"]["dispositionedBy"] == "ORGANISATION_ADMIN"
+    [annotation] = stored["annotations"]
+    assert (annotation["note"], annotation["author"]) == ("Looked at it", "ORGANISATION_ADMIN")
+    assert _audited(admin, review["id"]) == [
+        "RISK_ESCALATION_DISPOSITIONED",
+        "RISK_REVIEW_ANNOTATED",
+    ]
 
 
 def test_tenancy_keys_and_connectors(

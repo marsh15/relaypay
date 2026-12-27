@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { sendCommand } from "@/lib/console-command";
+import { useCommand } from "@/components/casework/use-command";
 import { needsRole } from "@/lib/permissions";
 
 /** A mismatch is acknowledged, then resolved. Each step needs a note and is recorded once. */
@@ -22,21 +21,12 @@ export function MismatchActions({
   status: string;
   permitted: boolean;
 }) {
-  const router = useRouter();
+  const { busy, send, answer } = useCommand(csrfToken);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const step = status === "OPEN" || status === "ACKNOWLEDGED" ? nextStep[status] : null;
 
-  async function send(command: string, body: unknown, done: string) {
-    setBusy(true);
-    setMessage("");
-    const result = await sendCommand(`${path}/${command}`, csrfToken, body);
-    setBusy(false);
-    setMessage(result.ok ? done : result.message);
-    if (!result.ok) return;
-    setNote("");
-    router.refresh();
+  async function record(command: string, body: unknown, done: string) {
+    if (await send(`${path}/${command}`, body, () => done)) setNote("");
   }
 
   return (
@@ -49,7 +39,7 @@ export function MismatchActions({
             type="button"
             className="button button-primary"
             disabled={busy || !permitted || note.trim().length === 0}
-            onClick={() => void send(step.command, { note }, "Recorded. Payments and the ledger are unchanged.")}
+            onClick={() => void record(step.command, { note }, "Recorded. Payments and the ledger are unchanged.")}
           >
             {step.label}
           </button>
@@ -59,12 +49,12 @@ export function MismatchActions({
         type="button"
         className="button button-secondary"
         disabled={busy || !permitted}
-        onClick={() => void send("evidence-versions", {}, "A new evidence version was recorded.")}
+        onClick={() => void record("evidence-versions", {}, "A new evidence version was recorded.")}
       >
         Record current evidence
       </button>
-      {permitted ? null : <p className="supporting-copy">Working on this mismatch {needsRole.administer}</p>}
-      {message ? <p role="status" aria-live="polite">{message}</p> : null}
+      {permitted ? null : <p className="supporting-copy">Working on this mismatch {needsRole.operate}</p>}
+      {answer}
     </div>
   );
 }

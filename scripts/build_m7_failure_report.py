@@ -1,4 +1,4 @@
-"""Convert measured JUnit durations for the six required failure proofs to JSON."""
+"""Convert measured JUnit durations for the required failure proofs to JSON."""
 
 from __future__ import annotations
 
@@ -8,17 +8,19 @@ import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
 
+# Each of these tests makes something fail and checks what RelayPay does.
 SCENARIOS = {
-    "workerShutdown": "test_single_broker_less_scheduler_owns_every_background_batch",
+    "workerCrash": (
+        "test_expired_recovery_lease_is_reclaimed_and_network_holds_no_database_transaction"
+    ),
     "commitThenCrash": (
         "test_crash_after_lookup_response_persistence_recovers_without_mutation_retry"
     ),
-    "redisUnavailable": "test_redis_loss_keeps_postgresql_poller_available",
+    "suspendedSender": "test_a_capture_resumed_after_the_grace_period_never_charges_the_customer",
+    "providerOutage": "test_payments_made_during_an_outage_settle_themselves_when_it_ends",
     "slowProvider": "test_slow_provider_fault_is_bounded_and_commits_effect_before_response",
     "retryExhaustion": "test_retry_budget_ends_in_dead_letter",
-    "queueNotificationLoss": (
-        "test_queue_notification_loss_is_repaired_by_periodic_authoritative_scans"
-    ),
+    "brokerOutage": "test_outbox_outage_preserves_task_deadlines",
 }
 
 
@@ -40,7 +42,7 @@ def main() -> None:
             "measuredSeconds": float(case.attrib.get("time", "0")),
         }
     payload = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "recordedAt": datetime.now(UTC).isoformat(),
         "scenarios": results,
         "claim": "Measured bounded proof behavior only; no production availability claim.",

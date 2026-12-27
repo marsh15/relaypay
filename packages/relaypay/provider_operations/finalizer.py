@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,7 +10,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from relaypay.event_delivery.service import append_merchant_event
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.identity.service import append_system_audit
 from relaypay.ledger.service import post_capture_journal, post_refund_journal
+from relaypay.observability.metrics import operations_metrics
 from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund, Void
 from relaypay.payments.transitions import PaymentStatus, transition
 from relaypay.proof.crashpoints import maybe_crash
@@ -20,6 +23,8 @@ from relaypay.provider_operations.models import (
     ProviderOperation,
 )
 
+logger = logging.getLogger(__name__)
+
 ActorType = Literal["REQUEST", "RECOVERY_WORKER", "ADMIN_LOOKUP", "FINALIZER", "WEBHOOK"]
 
 
@@ -29,6 +34,7 @@ class FinalizedResult:
     body: bytes
     headers: dict[str, str]
     already_finalized: bool
+    contradicted: bool = False  # the evidence disagrees with how the operation had finished
 
 
 def _resource(
@@ -115,7 +121,9 @@ def _refund_target_status(session: Session, payment: PaymentIntent) -> PaymentSt
     return PaymentStatus.PARTIALLY_REFUNDED
 
 
-def _terminal_result(operation: ProviderOperation, *, already: bool) -> FinalizedResult:
+def _terminal_result(
+    operation: ProviderOperation, *, already: bool, contradicted: bool = False
+) -> FinalizedResult:
     if operation.terminal_http_status is None or operation.terminal_response_bytes is None:
         raise RuntimeError("terminal operation is missing canonical response evidence")
     return FinalizedResult(
@@ -123,6 +131,7 @@ def _terminal_result(operation: ProviderOperation, *, already: bool) -> Finalize
         operation.terminal_response_bytes,
         dict(operation.terminal_response_headers or {}),
         already,
+        contradicted,
     )
 
 
@@ -136,9 +145,6 @@ def finalize_verified_attempt(
 ) -> FinalizedResult:
     with factory() as session, session.begin():
         payment, operation, resource, records = _locked_graph(session, operation_id)
-        if operation.status in {"SUCCEEDED", "FAILED"}:
-            return _terminal_result(operation, already=True)
-
         attempt = session.get(ProviderAttempt, evidence_attempt_id)
         if attempt is None or attempt.provider_operation_id != operation.id:
             raise RuntimeError("finalization evidence does not belong to the operation")
@@ -151,10 +157,16 @@ def finalize_verified_attempt(
         }:
             raise RuntimeError("provider evidence is not a verified terminal outcome")
 
-        now = datetime.now(UTC)
-        prior_status = operation.status
         succeeded = attempt.classification == "VERIFIED_SUCCESS"
         terminal_status: Literal["SUCCEEDED", "FAILED"] = "SUCCEEDED" if succeeded else "FAILED"
+        if operation.status in {"SUCCEEDED", "FAILED"}:
+            contradicted = operation.status != terminal_status
+            if contradicted:
+                _report_contradiction(session, operation, payment, resource.amount)
+            return _terminal_result(operation, already=True, contradicted=contradicted)
+
+        now = datetime.now(UTC)
+        prior_status = operation.status
         failure_code = None if succeeded else attempt.safe_error_code
         if not succeeded and not failure_code:
             raise RuntimeError("verified business decline is missing its decline code")
@@ -306,6 +318,37 @@ def finalize_verified_attempt(
     return _terminal_result(operation, already=False)
 
 
+def _report_contradiction(
+    session: Session, operation: ProviderOperation, payment: PaymentIntent, amount: int
+) -> None:
+    """Tell the operator that signed evidence disagrees with a finished operation.
+
+    Every answer reaches the finalizer, so this is the one place that can notice. A finished
+    operation never changes: the evidence is kept as an attempt, and a person who finds this in the
+    audit log settles the difference with the provider.
+    """
+    append_system_audit(
+        session,
+        organisation_id=operation.organisation_id,
+        environment_id=operation.environment_id,
+        action="PROVIDER_EVIDENCE_CONTRADICTS_RESULT",
+        target_type="PROVIDER_OPERATION",
+        target_id=operation.public_id,
+        details={
+            "kind": operation.kind,
+            "recordedStatus": operation.status,
+            "paymentIntentId": payment.public_id,
+            "amount": amount,
+        },
+    )
+    logger.error(
+        "signed provider evidence contradicts %s operation %s",
+        operation.status,
+        operation.public_id,
+    )
+    operations_metrics().contradictions.labels("provider").inc()
+
+
 def mark_requires_action(
     factory: sessionmaker[Session],
     *,
@@ -333,6 +376,13 @@ def mark_requires_action(
         return True
 
 
+# The provider has given no final answer yet: it is down, or it still waits for the customer. A
+# person is told, and the lookups go on, so an outage does not leave a queue to clear by hand.
+PROVIDER_INDETERMINATE = "PROVIDER_INDETERMINATE"
+PENDING_DEADLINE_EXCEEDED = "PENDING_DEADLINE_EXCEEDED"
+STILL_LOOKED_UP = frozenset({PROVIDER_INDETERMINATE, PENDING_DEADLINE_EXCEEDED})
+
+
 def mark_operation_for_review(
     factory: sessionmaker[Session],
     *,
@@ -346,10 +396,13 @@ def mark_operation_for_review(
         _, operation, resource, _ = _locked_graph(session, operation_id)
         if operation.status in {"SUCCEEDED", "FAILED"}:
             return
+        if reason not in STILL_LOOKED_UP:
+            operation.next_lookup_at = None  # only a person can take this further
         prior_status = operation.status
+        if (prior_status, operation.review_reason) == ("REQUIRES_REVIEW", reason):
+            return  # nothing new for a person; the answer itself is kept as an attempt
         operation.status = "REQUIRES_REVIEW"
         operation.review_reason = reason
-        operation.next_lookup_at = None
         operation.lookup_lease_token = None
         operation.lookup_lease_expires_at = None
         resource.status = "REQUIRES_REVIEW"

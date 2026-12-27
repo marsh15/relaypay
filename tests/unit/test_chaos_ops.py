@@ -222,3 +222,15 @@ def test_failed_fault_leaves_the_service_started_for_later_seeds(
     assert not chaos.verified
     assert chaos.failures == ["kill:poller@1: service did not become ready"]
     assert run.call_args_list[-1].args[0] == compose("start", "poller")
+
+
+@pytest.mark.parametrize("without", [[], ["RELAYPAY_CRASH_POINTS="]])
+def test_a_full_sweep_needs_containers_with_crash_points(
+    without: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = ["APP_ENV=development", *without]
+    monkeypatch.setattr(full, "inspect_container", lambda *_: json.dumps(environment))
+    with pytest.raises(RuntimeError, match=r"compose\.chaos\.yaml"):
+        full.require_crash_points()
+    environment.append("RELAYPAY_CRASH_POINTS=poller.between_tasks:0.002")
+    full.require_crash_points()

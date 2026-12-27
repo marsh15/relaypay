@@ -26,6 +26,7 @@ from relaypay.ledger.service import (
     account,
     balance_drift,
     credit_balance,
+    platform_account,
     post_journal,
     recompute_balance,
 )
@@ -72,7 +73,7 @@ def _accounts(session: Session, world: World) -> dict[str, LedgerAccount]:
         )
         for code in MERCHANT_CODES
     }
-    clearing = account(
+    clearing = platform_account(
         session, world.organisation_id, world.environment_id, "PROVIDER_CLEARING_ASSET"
     )
     return {**merchant, "PROVIDER_CLEARING_ASSET": clearing}

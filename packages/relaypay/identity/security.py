@@ -57,6 +57,7 @@ class Principal:
     api_key_id: uuid.UUID | None = None
     rate_limit_rps: int | None = None
     rate_limit_burst: int | None = None
+    organisation_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +194,7 @@ def issue_session(
             scopes=_membership_scopes(membership.role),
             platform_role=user.platform_role,
             membership_role=membership.role,
+            organisation_name=organisation.name,
             user_id=user.id,
             session_id=session_id,
         ),
@@ -244,6 +246,7 @@ def authenticate_session(
         scopes=_membership_scopes(membership.role),
         platform_role=user.platform_role,
         membership_role=membership.role,
+        organisation_name=organisation.name,
         user_id=user.id,
         session_id=record.id,
     )

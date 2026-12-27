@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.response_post_settlement_question_api_admin_v1_environments_environment_id_settlement_questions_post import ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost
 from ...models.settlement_question_create import SettlementQuestionCreate
 from ...types import UNSET, Unset
@@ -60,7 +60,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost | None:
     if response.status_code == 200:
         response_200 = ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost.from_dict(response.json())
 
@@ -69,7 +69,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -81,7 +81,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -100,7 +100,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]:
+) -> Response[ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]:
     """ Post Settlement Question
 
     Args:
@@ -116,7 +116,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]
+        Response[ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]
      """
 
 
@@ -146,7 +146,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost | None:
+) -> ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost | None:
     """ Post Settlement Question
 
     Args:
@@ -162,7 +162,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost
+        ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost
      """
 
 
@@ -187,7 +187,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]:
+) -> Response[ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]:
     """ Post Settlement Question
 
     Args:
@@ -203,7 +203,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]
+        Response[ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost]
      """
 
 
@@ -233,7 +233,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost | None:
+) -> ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost | None:
     """ Post Settlement Question
 
     Args:
@@ -249,7 +249,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost
+        ErrorResponse | ResponsePostSettlementQuestionApiAdminV1EnvironmentsEnvironmentIdSettlementQuestionsPost
      """
 
 

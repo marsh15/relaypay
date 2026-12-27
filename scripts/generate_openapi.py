@@ -9,7 +9,6 @@ from apps.api.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "contracts/openapi/v2.0.0.json"
-BASELINE = ROOT / "contracts/openapi/api-v1-v0.6.0.json"
 
 
 def _settings() -> Settings:
@@ -29,34 +28,20 @@ def _settings() -> Settings:
     )
 
 
-def _document(*, baseline: bool) -> dict[str, Any]:
-    document: dict[str, Any] = create_app(_settings()).openapi()
-    if baseline:
-        document["info"]["version"] = "0.6.0"
-        document["paths"]["/api/v1/payment_intents"].pop("get")
-    return document
-
-
-def _serialized(*, baseline: bool) -> bytes:
-    return (
-        json.dumps(_document(baseline=baseline), indent=2, sort_keys=True, ensure_ascii=False)
-        + "\n"
-    ).encode()
+def serialized(document: dict[str, Any]) -> bytes:
+    return (json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    target = BASELINE if args.baseline else CURRENT
-    generated = _serialized(baseline=args.baseline)
+    generated = serialized(create_app(_settings()).openapi())
     if args.check:
-        if not target.exists() or target.read_bytes() != generated:
-            raise SystemExit(f"OpenAPI drift detected: regenerate {target.relative_to(ROOT)}")
+        if CURRENT.read_bytes() != generated:
+            raise SystemExit(f"OpenAPI drift detected: regenerate {CURRENT.relative_to(ROOT)}")
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(generated)
+    CURRENT.write_bytes(generated)
 
 
 if __name__ == "__main__":

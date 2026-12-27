@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Protocol, cast
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from relaypay.config import Settings
@@ -263,7 +263,7 @@ def _execute_lost_capture(
         provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
         transport=provider_transport,
     )
-    _ensure_operation_succeeded(
+    ensure_operation_succeeded(
         factory,
         organisation_id=organisation_id,
         environment_id=environment_id,
@@ -309,7 +309,7 @@ def _execute_lost_capture(
         provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
         transport=provider_transport,
     )
-    _ensure_operation_succeeded(
+    ensure_operation_succeeded(
         factory,
         organisation_id=organisation_id,
         environment_id=environment_id,
@@ -318,47 +318,13 @@ def _execute_lost_capture(
         provider_signing_secret=settings.PROVIDER_SIGNING_SECRET.get_secret_value(),
         transport=provider_transport,
     )
-    materialize_deliveries(factory, organisation_id=organisation_id)
-    with factory() as session, session.begin():
-        scenario_delivery_id = session.scalar(
-            select(WebhookDelivery.id)
-            .join(EventRecipient, EventRecipient.id == WebhookDelivery.event_recipient_id)
-            .join(MerchantEvent, MerchantEvent.id == EventRecipient.merchant_event_id)
-            .join(ProviderOperation, ProviderOperation.id == MerchantEvent.provider_operation_id)
-            .where(
-                WebhookDelivery.organisation_id == organisation_id,
-                ProviderOperation.public_id == capture_operation_ids[0],
-                WebhookDelivery.replay_of_delivery_id.is_(None),
-            )
-        )
-    if scenario_delivery_id is None:
-        raise RuntimeError("scenario delivery was not materialized")
-    delivery_deadline = time.monotonic() + 35
-    while True:
-        with factory() as session, session.begin():
-            delivery_status = session.scalar(
-                select(WebhookDelivery.status).where(WebhookDelivery.id == scenario_delivery_id)
-            )
-        if delivery_status == "DELIVERED":
-            break
-        if delivery_status == "DEAD_LETTER":
-            raise RuntimeError("scenario delivery was dead-lettered")
-        if time.monotonic() >= delivery_deadline:
-            raise RuntimeError("scenario delivery was not acknowledged within the retry bound")
-        delivery_claim = claim_delivery(
-            factory,
-            organisation_id=organisation_id,
-            delivery_id=scenario_delivery_id,
-        )
-        if delivery_claim is None:
-            time.sleep(0.25)
-            continue
-        deliver_claim(
-            factory,
-            delivery_claim,
-            encryption_key=settings.WEBHOOK_SECRET_ENCRYPTION_KEY.get_secret_value(),
-            transport=webhook_transport,
-        )
+    deliver_operation_event(
+        factory,
+        organisation_id=organisation_id,
+        operation_public_id=capture_operation_ids[0],
+        encryption_key=settings.WEBHOOK_SECRET_ENCRYPTION_KEY.get_secret_value(),
+        transport=webhook_transport,
+    )
     replays = [capture(key) for key in capture_keys]
     with factory() as session, session.begin():
         operation = session.scalar(
@@ -463,7 +429,69 @@ def _execute_lost_capture(
     return {"paymentIntentId": payment_id, "steps": steps, "assertions": assertions}
 
 
-def _ensure_operation_succeeded(
+def deliver_operation_event(
+    factory: sessionmaker[Session],
+    *,
+    organisation_id: uuid.UUID,
+    operation_public_id: str,
+    encryption_key: str,
+    transport: WebhookTransport,
+    timeout_seconds: float = 35,
+) -> None:
+    """Bring a finished operation's event to its receiver, beside a poller that may do the same.
+
+    Whoever creates or claims the delivery first holds its row, and the other one skips it. So
+    finding nothing to do means "look again", until the receiver has acknowledged the event.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        materialize_deliveries(factory, organisation_id=organisation_id)
+        with factory() as session, session.begin():
+            recipient = session.execute(
+                select(WebhookDelivery.id, WebhookDelivery.status)
+                .select_from(EventRecipient)
+                .join(MerchantEvent, MerchantEvent.id == EventRecipient.merchant_event_id)
+                .join(
+                    ProviderOperation, ProviderOperation.id == MerchantEvent.provider_operation_id
+                )
+                .outerjoin(
+                    WebhookDelivery,
+                    and_(
+                        WebhookDelivery.event_recipient_id == EventRecipient.id,
+                        WebhookDelivery.replay_of_delivery_id.is_(None),
+                    ),
+                )
+                .where(
+                    EventRecipient.organisation_id == organisation_id,
+                    ProviderOperation.public_id == operation_public_id,
+                )
+            ).first()
+        if recipient is None:
+            # Recipients are fixed when the event is written, so waiting would not help.
+            raise RelayPayError(
+                code="WEBHOOK_ENDPOINT_REQUIRED",
+                message="No active webhook endpoint receives this event",
+                http_status=409,
+            )
+        delivery_id, status = recipient
+        if status == "DELIVERED":
+            return
+        if status == "DEAD_LETTER":
+            raise RuntimeError("the delivery was dead-lettered")
+        if time.monotonic() >= deadline:
+            raise RuntimeError("the delivery was not acknowledged within the retry bound")
+        claim = (
+            claim_delivery(factory, organisation_id=organisation_id, delivery_id=delivery_id)
+            if delivery_id is not None
+            else None
+        )
+        if claim is None:
+            time.sleep(0.25)
+            continue
+        deliver_claim(factory, claim, encryption_key=encryption_key, transport=transport)
+
+
+def ensure_operation_succeeded(
     factory: sessionmaker[Session],
     *,
     organisation_id: uuid.UUID,
@@ -474,6 +502,8 @@ def _ensure_operation_succeeded(
     transport: ProviderTransport,
     max_lookups: int = 3,
 ) -> None:
+    """Look an operation up until its outcome is final. A poller holding its lease does not matter:
+    both record what they learn under the operation's lock."""
     for lookup in range(max_lookups + 1):
         with factory() as session, session.begin():
             status = session.scalar(

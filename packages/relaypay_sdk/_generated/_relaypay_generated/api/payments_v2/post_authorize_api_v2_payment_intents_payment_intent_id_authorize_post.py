@@ -9,7 +9,9 @@ from ...types import Response, UNSET
 from ... import errors
 
 from ...models.authorize_command_v2 import AuthorizeCommandV2
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
+from ...models.operation_accepted import OperationAccepted
+from ...models.operation_result import OperationResult
 from ...types import UNSET, Unset
 from typing import cast
 
@@ -20,15 +22,14 @@ def _get_kwargs(
     *,
     body: AuthorizeCommandV2,
     authorization: None | str | Unset = UNSET,
-    idempotency_key: None | str | Unset = UNSET,
+    idempotency_key: None | str,
 
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
     if not isinstance(authorization, Unset):
         headers["Authorization"] = authorization
 
-    if not isinstance(idempotency_key, Unset):
-        headers["Idempotency-Key"] = idempotency_key
+    headers["Idempotency-Key"] = idempotency_key
 
 
 
@@ -50,17 +51,83 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | HTTPValidationError | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | OperationAccepted | OperationResult | None:
+    if response.status_code == 200:
+        response_200 = OperationResult.from_dict(response.json())
+
+
+
+        return response_200
+
     if response.status_code == 202:
-        response_202 = response.json()
+        response_202 = OperationAccepted.from_dict(response.json())
+
+
+
         return response_202
 
+    if response.status_code == 400:
+        response_400 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_400
+
+    if response.status_code == 401:
+        response_401 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_401
+
+    if response.status_code == 403:
+        response_403 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_403
+
+    if response.status_code == 404:
+        response_404 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_404
+
+    if response.status_code == 409:
+        response_409 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_409
+
+    if response.status_code == 413:
+        response_413 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_413
+
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
         return response_422
+
+    if response.status_code == 429:
+        response_429 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_429
+
+    if response.status_code == 503:
+        response_503 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_503
 
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
@@ -68,7 +135,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | HTTPValidationError]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | OperationAccepted | OperationResult]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -83,15 +150,15 @@ def sync_detailed(
     client: AuthenticatedClient | Client,
     body: AuthorizeCommandV2,
     authorization: None | str | Unset = UNSET,
-    idempotency_key: None | str | Unset = UNSET,
+    idempotency_key: None | str,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[ErrorResponse | OperationAccepted | OperationResult]:
     """ Post Authorize
 
     Args:
         payment_intent_id (str):
         authorization (None | str | Unset):
-        idempotency_key (None | str | Unset):
+        idempotency_key (None | str):
         body (AuthorizeCommandV2): /api/v2 authorize: optionally hold funds for a custom period
             (default AUTH_HOLD_SECONDS).
 
@@ -100,7 +167,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[ErrorResponse | OperationAccepted | OperationResult]
      """
 
 
@@ -124,15 +191,15 @@ def sync(
     client: AuthenticatedClient | Client,
     body: AuthorizeCommandV2,
     authorization: None | str | Unset = UNSET,
-    idempotency_key: None | str | Unset = UNSET,
+    idempotency_key: None | str,
 
-) -> Any | HTTPValidationError | None:
+) -> ErrorResponse | OperationAccepted | OperationResult | None:
     """ Post Authorize
 
     Args:
         payment_intent_id (str):
         authorization (None | str | Unset):
-        idempotency_key (None | str | Unset):
+        idempotency_key (None | str):
         body (AuthorizeCommandV2): /api/v2 authorize: optionally hold funds for a custom period
             (default AUTH_HOLD_SECONDS).
 
@@ -141,7 +208,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        ErrorResponse | OperationAccepted | OperationResult
      """
 
 
@@ -160,15 +227,15 @@ async def asyncio_detailed(
     client: AuthenticatedClient | Client,
     body: AuthorizeCommandV2,
     authorization: None | str | Unset = UNSET,
-    idempotency_key: None | str | Unset = UNSET,
+    idempotency_key: None | str,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[ErrorResponse | OperationAccepted | OperationResult]:
     """ Post Authorize
 
     Args:
         payment_intent_id (str):
         authorization (None | str | Unset):
-        idempotency_key (None | str | Unset):
+        idempotency_key (None | str):
         body (AuthorizeCommandV2): /api/v2 authorize: optionally hold funds for a custom period
             (default AUTH_HOLD_SECONDS).
 
@@ -177,7 +244,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[ErrorResponse | OperationAccepted | OperationResult]
      """
 
 
@@ -201,15 +268,15 @@ async def asyncio(
     client: AuthenticatedClient | Client,
     body: AuthorizeCommandV2,
     authorization: None | str | Unset = UNSET,
-    idempotency_key: None | str | Unset = UNSET,
+    idempotency_key: None | str,
 
-) -> Any | HTTPValidationError | None:
+) -> ErrorResponse | OperationAccepted | OperationResult | None:
     """ Post Authorize
 
     Args:
         payment_intent_id (str):
         authorization (None | str | Unset):
-        idempotency_key (None | str | Unset):
+        idempotency_key (None | str):
         body (AuthorizeCommandV2): /api/v2 authorize: optionally hold funds for a custom period
             (default AUTH_HOLD_SECONDS).
 
@@ -218,7 +285,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        ErrorResponse | OperationAccepted | OperationResult
      """
 
 

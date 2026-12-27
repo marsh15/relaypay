@@ -33,10 +33,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from tests.integration.test_m3_merchant_balances import _identity
+from tests.support.db import commerce_database_url
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-COMMERCE_URL = "postgresql+psycopg://commerce_app:commerce_app_dev@localhost:55432/commerce"
+COMMERCE_URL = commerce_database_url()
 ENCRYPTION_KEY = "m5-test-connector-encryption"
 WEBHOOK_SECRET = "m5-synthetic-inbound-secret"
 

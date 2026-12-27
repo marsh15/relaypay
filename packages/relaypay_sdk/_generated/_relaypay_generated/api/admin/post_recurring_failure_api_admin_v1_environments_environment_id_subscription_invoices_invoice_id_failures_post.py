@@ -8,7 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.recurring_failure_create import RecurringFailureCreate
 from ...models.response_post_recurring_failure_api_admin_v1_environments_environment_id_subscription_invoices_invoice_id_failures_post import ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
 from ...types import UNSET, Unset
@@ -61,7 +61,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
     if response.status_code == 202:
         response_202 = ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost.from_dict(response.json())
 
@@ -70,7 +70,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_202
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -82,7 +82,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -102,7 +102,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
+) -> Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
     """ Post Recurring Failure
 
     Args:
@@ -119,7 +119,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]
+        Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]
      """
 
 
@@ -151,7 +151,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
+) -> ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
     """ Post Recurring Failure
 
     Args:
@@ -168,7 +168,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
+        ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
      """
 
 
@@ -195,7 +195,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
+) -> Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]:
     """ Post Recurring Failure
 
     Args:
@@ -212,7 +212,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]
+        Response[ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost]
      """
 
 
@@ -244,7 +244,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
+) -> ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost | None:
     """ Post Recurring Failure
 
     Args:
@@ -261,7 +261,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
+        ErrorResponse | ResponsePostRecurringFailureApiAdminV1EnvironmentsEnvironmentIdSubscriptionInvoicesInvoiceIdFailuresPost
      """
 
 

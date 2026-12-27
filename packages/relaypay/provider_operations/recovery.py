@@ -1,4 +1,5 @@
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,10 @@ from relaypay.provider_operations.service import (
 )
 
 logger = logging.getLogger(__name__)
+
+# One worker tick's share for this batch, like webhook deliveries: the poller runs every task in one
+# loop, so a provider that accepts requests and never answers must not hold up the others.
+RECOVERY_TIME_BUDGET_SECONDS = 3.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +51,8 @@ def claim_due_operations(
         statement = (
             select(ProviderOperation)
             .where(
-                ProviderOperation.status == "PROCESSING",
+                # In review, only an operation that is still looked up has a next lookup.
+                ProviderOperation.status.in_(("PROCESSING", "REQUIRES_REVIEW")),
                 ProviderOperation.last_sent_at.is_not(None),
                 ProviderOperation.next_lookup_at <= now,
                 or_(
@@ -154,16 +160,19 @@ def dispatch_unsent_operations(
     organisation_id: uuid.UUID | None = None,
     not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
     pending_deadline_seconds: int = DEFAULT_PENDING_DEADLINE_SECONDS,
+    time_budget_seconds: float = RECOVERY_TIME_BUDGET_SECONDS,
 ) -> int:
     """First-send operations whose dispatcher died after the API committed them."""
-    claims = claim_unsent_operations(
-        factory,
-        grace_seconds=grace_seconds,
-        batch_size=batch_size,
-        organisation_id=organisation_id,
-    )
-    dispatched = 0
-    for claim in claims:
+    deadline = time.monotonic() + time_budget_seconds
+    dispatched = attempted = 0
+    while attempted < batch_size and (not attempted or time.monotonic() < deadline):
+        claims = claim_unsent_operations(
+            factory, grace_seconds=grace_seconds, batch_size=1, organisation_id=organisation_id
+        )
+        if not claims:
+            break
+        [claim] = claims
+        attempted += 1
         # One bad operation must not poison the batch: the poller runs this every tick, so an
         # uncontained error would block every later unsent operation. The lease lapses and the
         # operation is retried; repeated failures stay visible in logs and the metric.
@@ -296,7 +305,13 @@ def run_recovery_batch(
     not_found_grace_seconds: int = DEFAULT_NOT_FOUND_GRACE_SECONDS,
     pending_deadline_seconds: int = DEFAULT_PENDING_DEADLINE_SECONDS,
     organisation_id: uuid.UUID | None = None,
+    time_budget_seconds: float = RECOVERY_TIME_BUDGET_SECONDS,
 ) -> int:
+    """Send what was never sent, then look up what is due, each within the time budget.
+
+    Operations are claimed one at a time, so none waits under a lease that this batch cannot use,
+    and at least one of each kind is always attempted.
+    """
     dispatched = dispatch_unsent_operations(
         factory,
         provider_account_id=provider_account_id,
@@ -306,10 +321,16 @@ def run_recovery_batch(
         organisation_id=organisation_id,
         not_found_grace_seconds=not_found_grace_seconds,
         pending_deadline_seconds=pending_deadline_seconds,
+        time_budget_seconds=time_budget_seconds,
     )
-    claims = claim_due_operations(factory, batch_size=batch_size, organisation_id=organisation_id)
-    recovered = 0
-    for claim in claims:
+    deadline = time.monotonic() + time_budget_seconds
+    recovered = attempted = 0
+    while attempted < batch_size and (not attempted or time.monotonic() < deadline):
+        claims = claim_due_operations(factory, batch_size=1, organisation_id=organisation_id)
+        if not claims:
+            break
+        [claim] = claims
+        attempted += 1
         # As in dispatch_unsent_operations: one bad operation must not poison the batch. Its
         # lease keeps it out of the next ticks, so the others move ahead before it is retried.
         try:

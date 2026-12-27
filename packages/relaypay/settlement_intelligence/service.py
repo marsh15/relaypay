@@ -35,6 +35,8 @@ from relaypay.agent_runtime.models import (
 from relaypay.agent_runtime.workflows import ensure_active_definition
 from relaypay.errors import RelayPayError, not_found
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.identity.security import Principal
+from relaypay.identity.service import append_audit
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.settlement_intelligence.classification import (
@@ -69,7 +71,6 @@ from relaypay.settlement_intelligence.windows import (
     business_date_of,
     cutoff_at,
     local_date_of,
-    next_business_date,
     validate_window,
 )
 
@@ -129,10 +130,10 @@ def _lock_merchant_account(
     organisation_id: uuid.UUID,
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
-) -> None:
+) -> str:
     """Number one merchant's policies and forecasts one request at a time."""
-    account_id = session.scalar(
-        select(MerchantAccount.id)
+    public_id = session.scalar(
+        select(MerchantAccount.public_id)
         .where(
             MerchantAccount.organisation_id == organisation_id,
             MerchantAccount.environment_id == environment_id,
@@ -140,8 +141,9 @@ def _lock_merchant_account(
         )
         .with_for_update()
     )
-    if account_id is None:
+    if public_id is None:
         raise not_found("Merchant account")
+    return public_id
 
 
 def ensure_default_policy(
@@ -150,6 +152,7 @@ def ensure_default_policy(
     organisation_id: uuid.UUID,
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
+    principal: Principal | None = None,
 ) -> SettlementPolicy:
     def current() -> SettlementPolicy | None:
         return active_policy(
@@ -178,6 +181,7 @@ def ensure_default_policy(
         environment_id=environment_id,
         merchant_account_id=merchant_account_id,
         window=PolicyWindow.default(),
+        principal=principal,
     )
 
 
@@ -188,9 +192,11 @@ def create_policy(
     environment_id: uuid.UUID,
     merchant_account_id: uuid.UUID,
     window: PolicyWindow,
+    principal: Principal | None = None,
 ) -> SettlementPolicy:
+    """Start a policy version. ``principal`` is who asked, for the audit log."""
     validate_window(window)
-    _lock_merchant_account(
+    account_public_id = _lock_merchant_account(
         session,
         organisation_id=organisation_id,
         environment_id=environment_id,
@@ -238,6 +244,16 @@ def create_policy(
     )
     session.add(item)
     session.flush([item])
+    if principal is not None:
+        append_audit(
+            session,
+            principal=principal,
+            environment_id=environment_id,
+            action="SETTLEMENT_POLICY_ACTIVATED",
+            target_type="SETTLEMENT_POLICY",
+            target_id=item.public_id,
+            details={"merchantAccountId": account_public_id, "version": item.version},
+        )
     return item
 
 
@@ -254,9 +270,6 @@ def record_pre_cutoff_forecast(
     window = policy_window(policy)
     business_date = business_date_of(window, now)
     cutoff = cutoff_at(window, business_date)
-    if now > cutoff:
-        business_date = next_business_date(window, business_date)
-        cutoff = cutoff_at(window, business_date)
     _lock_merchant_account(
         session,
         organisation_id=organisation_id,
@@ -290,32 +303,6 @@ def record_pre_cutoff_forecast(
         "recordedAt": now.isoformat(),
     }
     snapshot_digest = hashlib.sha256(canonical_json_bytes(snapshot)).digest()
-    # Content-keyed replay: a retried forecast within the same cutoff window
-    # carries identical captured values, so return the latest snapshot for
-    # the business date instead of appending a duplicate series entry.
-    latest = session.scalar(
-        select(SettlementForecast)
-        .where(
-            SettlementForecast.organisation_id == organisation_id,
-            SettlementForecast.environment_id == environment_id,
-            SettlementForecast.merchant_account_id == merchant_account_id,
-            SettlementForecast.business_date == business_date,
-        )
-        .order_by(SettlementForecast.sequence.desc())
-        .limit(1)
-    )
-    if (
-        latest is not None
-        and latest.policy_id == policy.id
-        and latest.cutoff_at == cutoff
-        and latest.capture_total == capture_total
-        and latest.refund_total == refund_total
-        and latest.receivable_offset_total == offset
-        and latest.expected_settlement_amount == expected
-        and latest.capture_count == len(captures)
-        and latest.refund_count == len(refunds)
-    ):
-        return latest
     sequence = (
         session.scalar(
             select(func.count(SettlementForecast.id)).where(
@@ -413,10 +400,7 @@ def ensure_daily_forecast(
     )
     if policy is None:
         return None
-    window = policy_window(policy)
-    business_date = business_date_of(window, now)
-    if now > cutoff_at(window, business_date):
-        business_date = next_business_date(window, business_date)
+    business_date = business_date_of(policy_window(policy), now)
     recorded = select(SettlementForecast.id).where(
         SettlementForecast.organisation_id == organisation_id,
         SettlementForecast.environment_id == environment_id,
@@ -525,6 +509,7 @@ def prepare_question(
     question_text: str,
     idempotency_key_digest: bytes,
     now: datetime,
+    principal: Principal | None = None,
 ) -> PreparedQuestion:
     if not question_text.strip() or len(question_text) > MAX_QUESTION_LENGTH:
         raise RelayPayError(
@@ -539,6 +524,7 @@ def prepare_question(
                 organisation_id=organisation_id,
                 environment_id=environment_id,
                 merchant_account_id=merchant_account_id,
+                principal=principal,
             )
             digest = _question_digest(
                 organisation_id,
@@ -709,23 +695,23 @@ def _complete_step(
     output: dict[str, object],
     tokens_used: int,
     cost_usd_micros: int,
-    now: datetime,
 ) -> None:
-    step.status = "RUNNING"
-    step.attempt_count += 1
     if (
         run.tokens_used + tokens_used > run.token_budget
         or run.cost_used_usd_micros + cost_usd_micros > run.cost_budget_usd_micros
     ):
-        step.status = "REQUIRES_REVIEW"
-        step.safe_error_code = "MODEL_BUDGET_EXHAUSTED"
-        run.status = "REQUIRES_REVIEW"
-        return
+        raise RelayPayError(
+            code="MODEL_BUDGET_EXHAUSTED",
+            message="The answer needed more model tokens than one question may use; "
+            "ask a shorter question",
+            http_status=422,
+        )
+    step.attempt_count += 1
     run.tokens_used += tokens_used
     run.cost_used_usd_micros += cost_usd_micros
     step.status = "SUCCEEDED"
     step.output = output
-    step.completed_at = now
+    step.completed_at = datetime.now(UTC)
     step.lease_token = None
     step.lease_expires_at = None
 
@@ -805,7 +791,6 @@ def _finalize(
                 tokens_used=classification_result.input_tokens
                 + classification_result.output_tokens,
                 cost_usd_micros=cost,
-                now=now,
             )
         if classification.intent == "CLARIFICATION" or result is None:
             question.status = "CLARIFICATION"
@@ -860,7 +845,6 @@ def _finalize(
                     output={"narrative": narrative.narrative},
                     tokens_used=narrative_result.input_tokens + narrative_result.output_tokens,
                     cost_usd_micros=narrative_cost,
-                    now=now,
                 )
             answer_payload = {
                 **result.payload(),
@@ -873,7 +857,7 @@ def _finalize(
         question.answered_at = now
         if run.status == "RUNNING":
             run.status = "SUCCEEDED"
-            run.completed_at = now
+            run.completed_at = datetime.now(UTC)  # ``now`` is when the question was asked
         append_business_event(
             session,
             organisation_id=organisation_id,
@@ -928,7 +912,7 @@ def fail_question(
         question.answered_at = now
         if run is not None:
             run.status = "FAILED"
-            run.completed_at = now
+            run.completed_at = datetime.now(UTC)  # ``now`` is when the question was asked
             for step in session.scalars(
                 select(WorkflowStep).where(WorkflowStep.workflow_run_id == run.id)
             ).all():
@@ -949,6 +933,7 @@ def answer_question(
     idempotency_key_digest: bytes,
     provider: StructuredModelProvider,
     now: datetime | None = None,
+    principal: Principal | None = None,
 ) -> tuple[dict[str, object], bool]:
     """Full question lifecycle: prepare, classify, query, narrate, validate, finalize."""
     moment = now or datetime.now(UTC)
@@ -962,6 +947,7 @@ def answer_question(
         question_text=question_text,
         idempotency_key_digest=idempotency_key_digest,
         now=moment,
+        principal=principal,
     )
     if prepared.replayed:
         with session_factory() as session, session.begin():
@@ -1011,24 +997,24 @@ def answer_question(
         raise
     if classification is None or classification_result is None:
         raise RuntimeError("settlement classification completed without a result")
-    if classification.intent == "CLARIFICATION":
-        payload = _finalize(
-            session_factory,
-            prepared,
-            organisation_id=organisation_id,
-            environment_id=environment_id,
-            classification=classification,
-            classification_result=classification_result,
-            result=None,
-            narrative=None,
-            narrative_result=None,
-            now=moment,
-        )
-        return payload, False
     result: DeterministicResult | None = None
     narrative: SettlementNarrative | None = None
     narrative_result: ModelResult | None = None
     try:
+        if classification.intent == "CLARIFICATION":
+            payload = _finalize(
+                session_factory,
+                prepared,
+                organisation_id=organisation_id,
+                environment_id=environment_id,
+                classification=classification,
+                classification_result=classification_result,
+                result=None,
+                narrative=None,
+                narrative_result=None,
+                now=moment,
+            )
+            return payload, False
         with session_factory() as session, session.begin():
             policy = active_policy(
                 session,
@@ -1068,6 +1054,18 @@ def answer_question(
             )
         narrative = raw_narrative
         validate_narrative(narrative, result)
+        payload = _finalize(
+            session_factory,
+            prepared,
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            classification=classification,
+            classification_result=classification_result,
+            result=result,
+            narrative=narrative,
+            narrative_result=narrative_result,
+            now=moment,
+        )
     except RelayPayError as error:
         fail_question(
             session_factory,
@@ -1078,16 +1076,4 @@ def answer_question(
             now=moment,
         )
         raise
-    payload = _finalize(
-        session_factory,
-        prepared,
-        organisation_id=organisation_id,
-        environment_id=environment_id,
-        classification=classification,
-        classification_result=classification_result,
-        result=result,
-        narrative=narrative,
-        narrative_result=narrative_result,
-        now=moment,
-    )
     return payload, False

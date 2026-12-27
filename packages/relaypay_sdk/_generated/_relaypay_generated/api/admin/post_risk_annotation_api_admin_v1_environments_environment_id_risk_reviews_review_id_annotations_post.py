@@ -8,8 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
-from ...models.http_validation_error import HTTPValidationError
-from ...models.response_post_risk_annotation_api_admin_v1_environments_environment_id_risk_reviews_review_id_annotations_post import ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost
+from ...models.error_response import ErrorResponse
 from ...models.risk_annotation_create import RiskAnnotationCreate
 from ...types import UNSET, Unset
 from typing import cast
@@ -61,16 +60,13 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | ErrorResponse | None:
     if response.status_code == 201:
-        response_201 = ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost.from_dict(response.json())
-
-
-
+        response_201 = response.json()
         return response_201
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -82,7 +78,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | ErrorResponse]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -102,7 +98,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost]:
+) -> Response[Any | ErrorResponse]:
     """ Post Risk Annotation
 
     Args:
@@ -119,7 +115,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost]
+        Response[Any | ErrorResponse]
      """
 
 
@@ -151,7 +147,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost | None:
+) -> Any | ErrorResponse | None:
     """ Post Risk Annotation
 
     Args:
@@ -168,7 +164,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost
+        Any | ErrorResponse
      """
 
 
@@ -195,7 +191,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost]:
+) -> Response[Any | ErrorResponse]:
     """ Post Risk Annotation
 
     Args:
@@ -212,7 +208,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost]
+        Response[Any | ErrorResponse]
      """
 
 
@@ -244,7 +240,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost | None:
+) -> Any | ErrorResponse | None:
     """ Post Risk Annotation
 
     Args:
@@ -261,7 +257,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostRiskAnnotationApiAdminV1EnvironmentsEnvironmentIdRiskReviewsReviewIdAnnotationsPost
+        Any | ErrorResponse
      """
 
 

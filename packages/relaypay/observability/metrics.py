@@ -139,6 +139,26 @@ class OperationsMetrics:
             ("kind",),
             registry=self.registry,
         )
+        self.contradictions = Counter(
+            "relaypay_contradictions",
+            "Provider, bank or recovery answers that contradict a finished result.",
+            ("source",),
+            registry=self.registry,
+        )
+        # A series that first appears at 1 has not increased, so an alert would miss the first one.
+        for source in ("provider", "bank", "recovery"):
+            self.contradictions.labels(source)
+        self.worker_failures = Counter(
+            "relaypay_worker_failures",
+            "Worker tasks that ended with an error; the task runs again when it is next due.",
+            ("task",),
+            registry=self.registry,
+        )
+        self.poller_last_round = Gauge(
+            "relaypay_poller_last_round_timestamp_seconds",
+            "When the poller last finished a round of its tasks, in Unix time.",
+            registry=self.registry,
+        )
         self.circuit_state = Gauge(
             "relaypay_connector_circuit_state",
             "Connector circuit state as a one-hot gauge.",
@@ -165,6 +185,9 @@ class OperationsMetrics:
         started = time.monotonic()
         try:
             yield
+        except Exception:
+            self.worker_failures.labels(task).inc()
+            raise
         finally:
             self.worker_latency.labels(task).observe(time.monotonic() - started)
 

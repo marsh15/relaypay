@@ -29,6 +29,7 @@
 ## Release history
 
 [v2.0.0 release notes](releases/v2.0.0.md) summarize the changes and link to their evidence.
+[Unreleased changes](releases/unreleased.md) lists what has changed since, and how to upgrade.
 
 | Directory | Contents |
 | --- | --- |

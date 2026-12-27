@@ -2,7 +2,7 @@ import json
 import logging
 import time
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Cookie, Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from relaypay.body_limit import install_request_body_limit, safe_request_id
 from relaypay.config import Settings, get_settings
-from relaypay.contracts import EmptyCommand, StrictRequest
+from relaypay.contracts import EmptyCommand, ErrorResponse, StrictRequest
 from relaypay.database import build_engine, build_session_factory
 from relaypay.demo_scenarios.service import HTTPScenarioFaultController, ScenarioFaultController
 from relaypay.disputes.network import HTTPDisputeNetwork
@@ -28,10 +28,10 @@ from relaypay.identity.security import (
     revoke_session,
     verify_csrf,
 )
-from relaypay.identity.service import append_audit, require_organisation_admin
+from relaypay.identity.service import append_audit, require_operator
 from relaypay.observability.metrics import http_method_label, http_route_label, operations_metrics
 from relaypay.observability.service import record_request, refresh_operational_gauges
-from relaypay.observability.telemetry import instrument_fastapi
+from relaypay.observability.telemetry import configure_logging, instrument_fastapi
 from relaypay.payments.service import read_operation
 from relaypay.provider_operations.recovery import claim_specific_operation, recover_claim
 from relaypay.provider_operations.service import HTTPProviderTransport, ProviderTransport
@@ -39,6 +39,7 @@ from relaypay.reconciliation.scale import MAX_STREAMED_BYTES
 from relaypay.subscriptions.network import HTTPCommunicationNetwork, HTTPRecurringPaymentNetwork
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from apps.api.routes.admin import build_admin_router
@@ -49,6 +50,11 @@ from apps.api.routes.payments_v2 import build_payments_v2_router
 from apps.api.routes.seller_reconciliation import MAX_PREVIEW_BODY_BYTES, PREVIEW_PATH
 
 logger = logging.getLogger("relaypay.api")
+
+_FRAMEWORK_ERRORS = {
+    404: ("NOT_FOUND", "Resource not found"),
+    405: ("METHOD_NOT_ALLOWED", "The resource does not support this method"),
+}
 
 
 class LoginRequest(StrictRequest):
@@ -70,6 +76,7 @@ class SessionResponse(BaseModel):
     userId: str
     displayName: str
     organisationId: str
+    organisationName: str | None
     organisationRole: str | None
     platformRole: str
     csrfToken: str
@@ -98,6 +105,7 @@ def create_app(
     webhook_transport: WebhookTransport | None = None,
 ) -> FastAPI:
     resolved = settings or get_settings()
+    configure_logging(resolved)
     engine = build_engine(
         resolved.RELAYPAY_DATABASE_URL.get_secret_value(), application_name="relaypay-api"
     )
@@ -109,6 +117,8 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(
+        # Replaces FastAPI's own 422 schema in the contract: every error has our envelope.
+        responses={422: {"model": ErrorResponse}},
         title="RelayPay API",
         version="2.0.0",
         description=(
@@ -116,6 +126,10 @@ def create_app(
             "Never submit real payment, bank-account, identity, or customer data."
         ),
         lifespan=lifespan,
+        # Both load scripts from a CDN, which this API's own security headers refuse. The contract
+        # is at /openapi.json.
+        docs_url=None,
+        redoc_url=None,
     )
     app.state.settings = resolved
     app.state.engine = engine
@@ -182,6 +196,18 @@ def create_app(
             },
         )
 
+    @app.exception_handler(HTTPException)
+    async def handle_framework_error(_: Request, error: HTTPException) -> JSONResponse:
+        """Unknown routes, wrong methods and unreadable bodies, which the framework refuses."""
+        code, message = _FRAMEWORK_ERRORS.get(
+            error.status_code, ("MALFORMED_REQUEST", "The request could not be read")
+        )
+        response = _error_response(
+            RelayPayError(code=code, message=message, http_status=error.status_code)
+        )
+        response.headers.update(error.headers or {})  # Allow, on a 405
+        return response
+
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         request_id = safe_request_id(request.headers.get("X-Request-ID"))
@@ -199,9 +225,14 @@ def create_app(
                 await record_outcome(request, request_id, started, 499)
                 raise
             except Exception:
-                # The client gets a 500 from the outer error handler; count and log it too.
-                await record_outcome(request, request_id, started, 500)
-                raise
+                logger.exception("unhandled_error request_id=%s", request_id)
+                response = _error_response(
+                    RelayPayError(
+                        code="INTERNAL_ERROR",
+                        message="The request failed. Quote its X-Request-ID when reporting it",
+                        http_status=500,
+                    )
+                )
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -234,25 +265,23 @@ def create_app(
                 app.state.operations_metrics.payments.labels("capture", "accepted").inc()
             elif route.endswith("/refunds"):
                 app.state.operations_metrics.payments.labels("refund", "accepted").inc()
-        logger.info(
-            json.dumps(
-                {
-                    "event": "http_request",
-                    "requestId": request_id,
-                    "method": method,
-                    "path": route,
-                    "status": status_code,
-                    "durationMs": round(elapsed_seconds * 1000, 1),
-                },
-                separators=(",", ":"),
+        path = request.url.path.rstrip("/")
+        probe = path in {"/health/live", "/health/ready", "/metrics"}
+        if not probe or status_code >= 500:
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "http_request",
+                        "requestId": request_id,
+                        "method": method,
+                        "path": route,
+                        "status": status_code,
+                        "durationMs": round(elapsed_seconds * 1000, 1),
+                    },
+                    separators=(",", ":"),
+                )
             )
-        )
-        if request.url.path.rstrip("/") not in {
-            "/health/live",
-            "/health/ready",
-            "/metrics",
-            PREVIEW_PATH,
-        }:
+        if not probe and path != PREVIEW_PATH:
             principal = getattr(request.state, "principal", None)
             try:
                 await run_in_threadpool(
@@ -400,6 +429,7 @@ def create_app(
             userId=str(issued.principal.user_id),
             displayName=issued.principal.display_name,
             organisationId=issued.principal.organisation_public_id,
+            organisationName=issued.principal.organisation_name,
             organisationRole=issued.principal.membership_role,
             platformRole=issued.principal.platform_role,
             csrfToken=issued.csrf_token,
@@ -412,6 +442,7 @@ def create_app(
             userId=str(principal.user_id),
             displayName=principal.display_name,
             organisationId=principal.organisation_public_id,
+            organisationName=principal.organisation_name,
             organisationRole=principal.membership_role,
             platformRole=principal.platform_role,
             csrfToken=current_csrf_token(principal, resolved.CSRF_SECRET.get_secret_value()),
@@ -462,7 +493,7 @@ def create_app(
                 csrf_token=csrf_token,
                 csrf_secret=resolved.CSRF_SECRET.get_secret_value(),
             )
-        require_organisation_admin(principal)
+        require_operator(principal)
         claim = claim_specific_operation(
             session_factory,
             organisation_id=principal.organisation_id,
@@ -487,5 +518,18 @@ def create_app(
         )
         return Response(content=result.body, status_code=result.status_code, headers=result.headers)
 
+    document = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        """The key is read as optional only so that a missing one gets its own error code."""
+        schema = document()
+        for operations in schema["paths"].values():
+            for operation in operations.values():
+                for parameter in operation.get("parameters", []):
+                    if parameter["name"] == "Idempotency-Key":
+                        parameter["required"] = True
+        return schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
     instrument_fastapi(app, resolved, service_name="relaypay-api", engine=engine)
     return app

@@ -35,6 +35,58 @@ assertions, payment evidence, capture-key byte identity, balanced ledger, acknow
 and automated WCAG rule scanning. A separate browser journey checks all nine findings from the
 seller reconciliation sample at desktop and 320px widths.
 
+## December 26, 2026 audit, recovery and operator console pass
+
+Commit `92d7cae` plus the changes of this pass ([unreleased notes](releases/unreleased.md)), before they were
+committed, on macOS arm64. These are local results, not a GitHub CI run. The CI steps ran against temporary
+databases on other ports: PostgreSQL 17.11 without Docker, and the pinned 17.6 image where the table says so.
+
+| Check | Result |
+| --- | --- |
+| Lint, format, `mypy`, API contract, SDK drift, SDK example, console build, lint and types | Passed |
+| 20 upgrade proofs, then `alembic check` on five databases | Passed |
+| Unit suite | 775 passed, 1 skipped (it needs Linux) |
+| Integration suite on one database (`not core_spec and not proof and not chaos and not live_psp`) | 635 passed |
+| The workflow files again on that used database | 61 passed, no recovery action left ambiguous |
+| Publishing to a real Redpanda, and its outage | 2 passed |
+| `make evaluations`, `demo`, `portfolio-demo`, `merchant-balance-demo`, `reconciliation-demo`, `connector-demo` | Passed |
+| Core specifications | 148 passed (their payout race with 200 requests) |
+| Property, stateful, contention and memory proofs | 11 passed |
+| 500-way payout race on PostgreSQL 17.6, all four strategies | 4 passed; each reserved exactly 250 of 500 with no errors |
+| Chaos sweep, 20 seeds of 1,000 operations, all 20 invariants | 0 violations; 786 crashes, 1,467 injected faults |
+| Playwright and axe journeys against host processes | 15 files, 49 passed |
+| 66 console pages and states, seen by two administrators of different organisations and a viewer, at 1440 and at 390 pixels | No axe violation, no sideways scroll, no error in the browser console |
+| `docker compose build`, ten Python services and the console | 11 images built |
+| Development graph from those images, `up --wait`, then the same journeys | Healthy; 49 passed |
+| Production overlay with generated secrets, `up --wait` | Healthy; no host port published, demo logins refused, no error logged |
+| Process-restart sweep against the containers, 3 seeds of 1,000 operations, all 20 invariants | 0 failing seeds; 8 kills and database restarts, 11 further crashes inside the API and the poller |
+| The three alert expressions on Prometheus 3.12.0 | Silent on a healthy system; a stopped broker and a stopped poller were reported |
+| Edge Worker checks, load-test guards and Compose graphs | Passed |
+| `uv audit`, `npm audit` for the console and edge | No known vulnerabilities |
+
+One journey failed in its first run against the containers. The console was right: the test typed its next search while
+the page was still changing. It also could not have failed for a broken search by operation ID. Both are corrected, and it
+then passed four times in a row.
+
+GitHub CI then found a journey that passed only on its second try, which now fails the run. Locally each file had run on its
+own. In one run together they need more than the ten sign-ins a minute that the API allows, and five address checks also
+matched the sign-in page, so the test waited for a button that could not appear. The journeys now wait for the limit. All
+49 pass in one run with CI's settings, with the limit already reached at the start.
+
+The chaos sweep ran before the last fixes to disputes, which it does not touch. The edge, load-test and Compose files did
+not change after their checks.
+
+Each behaviour fix in the backend has a test that failed before it. For the money rules, the invariant checker,
+the administrator's permissions and the safeguards that reviewers found unguarded, the code was also broken on
+purpose, one place at a time, to see that a test notices.
+
+Two of the new tests describe outages that used to need a person. After a provider outage of some minutes, the payments
+made during it settle by themselves (`test_provider_outage.py`). A sender that sleeps past the grace period no
+longer charges a customer for an operation that was already recorded as failed (`test_late_send.py`).
+
+Not verified: Caddy with a real domain and certificate, any real payment provider, the full process-restart sweep of
+200 seeds of 10,000 operations with the four new invariants, and the alert for a contradicted result on a real one.
+
 ## December 24, 2026 image build and production start
 
 Commit `5061f82`, the merge of the December 23 pass, on macOS arm64. GitHub Actions run 51487481649

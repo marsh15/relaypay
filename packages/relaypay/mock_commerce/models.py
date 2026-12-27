@@ -59,7 +59,7 @@ class CommercePaymentLink(CommerceBase):
     __table_args__ = (
         UniqueConstraint("commerce_order_id", "relaypay_payment_id"),
         CheckConstraint("linked_amount > 0"),
-        CheckConstraint("status IN ('LINKED', 'PAID', 'REFUNDED')"),
+        CheckConstraint("status IN ('LINKED', 'PAID', 'REFUNDED', 'FAILED')"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)

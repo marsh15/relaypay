@@ -8,8 +8,9 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
+from ...models.created_customer import CreatedCustomer
 from ...models.customer_create import CustomerCreate
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...types import UNSET, Unset
 from typing import cast
 
@@ -45,17 +46,76 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Any | HTTPValidationError | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> CreatedCustomer | ErrorResponse | None:
     if response.status_code == 201:
-        response_201 = response.json()
+        response_201 = CreatedCustomer.from_dict(response.json())
+
+
+
         return response_201
 
+    if response.status_code == 400:
+        response_400 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_400
+
+    if response.status_code == 401:
+        response_401 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_401
+
+    if response.status_code == 403:
+        response_403 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_403
+
+    if response.status_code == 404:
+        response_404 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_404
+
+    if response.status_code == 409:
+        response_409 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_409
+
+    if response.status_code == 413:
+        response_413 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_413
+
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
         return response_422
+
+    if response.status_code == 429:
+        response_429 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_429
+
+    if response.status_code == 503:
+        response_503 = ErrorResponse.from_dict(response.json())
+
+
+
+        return response_503
 
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
@@ -63,7 +123,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[Any | HTTPValidationError]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[CreatedCustomer | ErrorResponse]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -78,7 +138,7 @@ def sync_detailed(
     body: CustomerCreate,
     authorization: None | str | Unset = UNSET,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[CreatedCustomer | ErrorResponse]:
     """ Post Customer
 
     Args:
@@ -90,7 +150,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[CreatedCustomer | ErrorResponse]
      """
 
 
@@ -112,7 +172,7 @@ def sync(
     body: CustomerCreate,
     authorization: None | str | Unset = UNSET,
 
-) -> Any | HTTPValidationError | None:
+) -> CreatedCustomer | ErrorResponse | None:
     """ Post Customer
 
     Args:
@@ -124,7 +184,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        CreatedCustomer | ErrorResponse
      """
 
 
@@ -141,7 +201,7 @@ async def asyncio_detailed(
     body: CustomerCreate,
     authorization: None | str | Unset = UNSET,
 
-) -> Response[Any | HTTPValidationError]:
+) -> Response[CreatedCustomer | ErrorResponse]:
     """ Post Customer
 
     Args:
@@ -153,7 +213,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[Any | HTTPValidationError]
+        Response[CreatedCustomer | ErrorResponse]
      """
 
 
@@ -175,7 +235,7 @@ async def asyncio(
     body: CustomerCreate,
     authorization: None | str | Unset = UNSET,
 
-) -> Any | HTTPValidationError | None:
+) -> CreatedCustomer | ErrorResponse | None:
     """ Post Customer
 
     Args:
@@ -187,7 +247,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Any | HTTPValidationError
+        CreatedCustomer | ErrorResponse
      """
 
 

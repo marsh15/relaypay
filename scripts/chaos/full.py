@@ -24,8 +24,9 @@ RECOVER_TICK and RESOLVE_PENDING are no-ops (the real poller recovers continuous
 simulator has no endpoint that resolves a PENDING effect, so PENDING effects end in review).
 SETTLE and PAYOUT call the service layer directly against the Compose database (the real
 poller sends the payout to the bank). Quiescence: stop faults, restart anything that is down, wait
-for the poller to drain the tenant, re-send unanswered commands, give REQUIRES_REVIEW operations
-one operator ``retry_lookup``; then snapshot the RelayPay *and* provider databases.
+for the poller to resolve the tenant's operations and payouts, re-send unanswered commands, give
+REQUIRES_REVIEW operations one operator ``retry_lookup``; then snapshot the RelayPay, provider and
+bank databases.
 """
 
 import argparse
@@ -56,8 +57,10 @@ from sqlalchemy.exc import OperationalError
 from scripts.chaos.driver import (
     SeedResult,
     _key,
+    bank_factory,
     processing_operations,
     review_operations,
+    unresolved_payouts,
 )
 from scripts.chaos.ops import Op, OpKind, generate_schedule, schedule_stats
 from tests.support.db import provider_factory, relaypay_factory
@@ -66,6 +69,9 @@ from tests.support.world import PayoutBody, World, balances, build_world, make_b
 COMPOSE_FILES = ("compose.yaml", "compose.chaos.yaml")
 OUTPUT_DIR = Path("output/chaos")
 SERVICE_START_WAIT_SECONDS = 90.0
+# As compose.chaos.yaml sets it, so that a request the provider or bank never received is settled
+# before the drain ends. The default of 600 s would outlast it.
+NOT_FOUND_GRACE_SECONDS = 60
 DRAIN_TIMEOUT_SECONDS = 240.0
 RETRY_ATTEMPTS = 8
 PROVIDER_FAULT_TYPES = {
@@ -227,6 +233,23 @@ def running_started_at(service: str) -> str | None:
 
 
 def process_started_at(service: str) -> str:
+    return inspect_container(service, "{{.State.StartedAt}}")
+
+
+def require_crash_points() -> None:
+    """Refuse a sweep whose containers were started without ``compose.chaos.yaml``."""
+    for service in ("api", "poller"):
+        environment = json.loads(inspect_container(service, "{{json .Config.Env}}"))
+        if not any(
+            entry.startswith("RELAYPAY_CRASH_POINTS=") and not entry.endswith("=")
+            for entry in environment
+        ):
+            raise RuntimeError(
+                f"{service} runs without crash points: start the stack with -f compose.chaos.yaml"
+            )
+
+
+def inspect_container(service: str, template: str) -> str:
     docker = shutil.which("docker")
     if docker is None:
         raise RuntimeError("docker is unavailable")
@@ -236,7 +259,7 @@ def process_started_at(service: str) -> str:
     if not container:
         raise RuntimeError(f"{service} has no running container")
     return subprocess.run(  # noqa: S603
-        [docker, "inspect", "--format={{.State.StartedAt}}", container],
+        [docker, "inspect", f"--format={template}", container],
         check=True,
         capture_output=True,
         text=True,
@@ -583,7 +606,10 @@ class FullSeed:
         passes = 0
         while time.monotonic() < deadline:
             passes += 1
-            if not processing_operations(self.factory, organisation_id):
+            if not (
+                processing_operations(self.factory, organisation_id)
+                or unresolved_payouts(self.factory, organisation_id)
+            ):
                 break
             time.sleep(2)
         result.quiesce_passes = passes
@@ -603,11 +629,14 @@ class FullSeed:
                     provider_signing_secret=self.config.provider_signing_secret,
                     transport=transport,
                     actor_type="ADMIN_LOOKUP",
+                    not_found_grace_seconds=NOT_FOUND_GRACE_SECONDS,
                 )
             except RelayPayError as error:
                 self.rejections[error.code] += 1
         result.review_remaining = len(review_operations(self.factory, organisation_id))
         result.quiesced = not processing_operations(self.factory, organisation_id)
+        if unresolved := unresolved_payouts(self.factory, organisation_id):
+            result.failures.append(f"{len(unresolved)} payouts unresolved: {unresolved[:5]}")
 
     def finish(self) -> None:
         result = self.result
@@ -618,10 +647,14 @@ class FullSeed:
             result.failures.append("did not quiesce: operations still PROCESSING after the drain")
         if self.unanswered:
             result.failures.append(f"{len(self.unanswered)} commands never got an answer")
-        with provider_factory("chaos-full-provider") as provider_sessions:
+        with (
+            provider_factory("chaos-full-provider") as provider_sessions,
+            bank_factory(pool_size=1, ensure_account=False) as bank_sessions,
+        ):
             snapshot = capture_snapshot(
                 self.factory,
                 provider_sessions,
+                bank_factory=bank_sessions,
                 organisation_ids=[self.world.organisation_id],
                 acked_ops=sorted(
                     self.acked.values(),
@@ -633,11 +666,7 @@ class FullSeed:
             for name in snapshot.__dataclass_fields__
             if isinstance(getattr(snapshot, name), tuple)
         }
-        try:
-            violations = check_invariants(snapshot, quiesced=result.quiesced)
-        except NotImplementedError:
-            result.invariants = "SKIPPED"
-            return
+        violations = check_invariants(snapshot, quiesced=result.quiesced)
         result.invariants = {
             "violations": len(violations),
             "codes": dict(sorted(Counter(v.code for v in violations).items())),
@@ -651,7 +680,7 @@ class FullSeed:
 
 
 def run_full(args: argparse.Namespace) -> int:
-    from scripts.chaos.run import NOT_EVALUATED, resolve_seeds
+    from scripts.chaos.run import resolve_seeds
 
     seeds = resolve_seeds(args)
     n_ops = int(args.ops)
@@ -669,6 +698,7 @@ def run_full(args: argparse.Namespace) -> int:
         print("\n".join(format_plan(plan)))
         return 0
 
+    require_crash_points()
     workers = int(args.workers) if args.workers else min(4, len(seeds))
     print(
         f"chaos[full] {len(seeds)} seeds x {n_ops} ops, {workers} parallel, "
@@ -724,7 +754,6 @@ def run_full(args: argparse.Namespace) -> int:
 
     elapsed = time.monotonic() - started
     failing = [r for r in results if r.failed]
-    skipped = [r.seed for r in results if r.invariants == "SKIPPED"]
     gate_failed = bool(failing or not chaos.verified)
     summary = {
         "mode": "full",
@@ -737,10 +766,10 @@ def run_full(args: argparse.Namespace) -> int:
         "process_fault_failures": chaos.failures,
         "process_faults_verified": chaos.verified,
         "elapsed_seconds": round(elapsed, 2),
-        "invariants": "SKIPPED"
-        if len(skipped) == len(results)
-        else {"violations": sum(len(r.violations) for r in results)},
-        "invariants_skipped_seeds": skipped,
+        "invariants": {
+            "violations": sum(len(r.violations) for r in results),
+            "seeds_evaluated": sum(r.invariants is not None for r in results),
+        },
         "failed_seeds": [r.seed for r in failing],
         "per_seed": [r.summary() for r in results],
     }
@@ -764,13 +793,6 @@ def run_full(args: argparse.Namespace) -> int:
             f"--seeds-list {result.seed} --ops {n_ops}"
         )
     print(f"elapsed={elapsed:.1f}s process_faults_fired={len(chaos.fired)}/{len(plan)}")
-    if skipped:
-        print(f"{NOT_EVALUATED}: {skipped}")
-        gate_failed |= args.require_invariants
     print(f"harness: {'FAIL' if gate_failed else 'PASS'} ({len(failing)} failing seeds)")
     print(f"summary: {path}")
-    if failing or not chaos.verified:
-        return 1
-    if skipped and args.require_invariants:
-        return 2
-    return 0
+    return 1 if gate_failed else 0

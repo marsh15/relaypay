@@ -27,6 +27,7 @@ class SessionResponse:
             csrf_token (str):
             display_name (str):
             organisation_id (str):
+            organisation_name (None | str):
             organisation_role (None | str):
             platform_role (str):
             user_id (str):
@@ -36,6 +37,7 @@ class SessionResponse:
     csrf_token: str
     display_name: str
     organisation_id: str
+    organisation_name: None | str
     organisation_role: None | str
     platform_role: str
     user_id: str
@@ -52,6 +54,9 @@ class SessionResponse:
         display_name = self.display_name
 
         organisation_id = self.organisation_id
+
+        organisation_name: None | str
+        organisation_name = self.organisation_name
 
         organisation_role: None | str
         organisation_role = self.organisation_role
@@ -73,6 +78,7 @@ class SessionResponse:
             "csrfToken": csrf_token,
             "displayName": display_name,
             "organisationId": organisation_id,
+            "organisationName": organisation_name,
             "organisationRole": organisation_role,
             "platformRole": platform_role,
             "userId": user_id,
@@ -92,6 +98,14 @@ class SessionResponse:
         display_name = d.pop("displayName")
 
         organisation_id = d.pop("organisationId")
+
+        def _parse_organisation_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        organisation_name = _parse_organisation_name(d.pop("organisationName"))
+
 
         def _parse_organisation_role(data: object) -> None | str:
             if data is None:
@@ -119,6 +133,7 @@ class SessionResponse:
             csrf_token=csrf_token,
             display_name=display_name,
             organisation_id=organisation_id,
+            organisation_name=organisation_name,
             organisation_role=organisation_role,
             platform_role=platform_role,
             user_id=user_id,

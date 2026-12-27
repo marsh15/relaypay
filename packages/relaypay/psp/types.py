@@ -1,4 +1,4 @@
-"""Interface types for the PSP webhook ordering decision (agent-owned; ``decide`` is hand-written).
+"""Interface types for the PSP webhook ordering decision (``psp/ordering.py``).
 
 RelayPay initiates every provider operation itself and sequences them locally (a capture exists
 only after its authorization succeeded), so cross-operation ordering is guaranteed by

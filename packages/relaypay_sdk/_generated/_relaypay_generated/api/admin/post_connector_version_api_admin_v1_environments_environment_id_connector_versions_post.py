@@ -9,7 +9,7 @@ from ...types import Response, UNSET
 from ... import errors
 
 from ...models.connector_version_create import ConnectorVersionCreate
-from ...models.http_validation_error import HTTPValidationError
+from ...models.error_response import ErrorResponse
 from ...models.response_post_connector_version_api_admin_v1_environments_environment_id_connector_versions_post import ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost
 from ...types import UNSET, Unset
 from typing import cast
@@ -57,7 +57,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost | None:
     if response.status_code == 201:
         response_201 = ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost.from_dict(response.json())
 
@@ -66,7 +66,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_201
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -78,7 +78,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -96,7 +96,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]:
+) -> Response[ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]:
     """ Post Connector Version
 
     Args:
@@ -111,7 +111,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]
+        Response[ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]
      """
 
 
@@ -139,7 +139,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost | None:
+) -> ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost | None:
     """ Post Connector Version
 
     Args:
@@ -154,7 +154,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost
+        ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost
      """
 
 
@@ -177,7 +177,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]:
+) -> Response[ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]:
     """ Post Connector Version
 
     Args:
@@ -192,7 +192,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]
+        Response[ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost]
      """
 
 
@@ -220,7 +220,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost | None:
+) -> ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost | None:
     """ Post Connector Version
 
     Args:
@@ -235,7 +235,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost
+        ErrorResponse | ResponsePostConnectorVersionApiAdminV1EnvironmentsEnvironmentIdConnectorVersionsPost
      """
 
 

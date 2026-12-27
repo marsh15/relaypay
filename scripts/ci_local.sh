@@ -12,6 +12,7 @@ for m in {1..8} {10..18}; do
 done
 step verify-request-log uv run python -m scripts.verify_request_log_upgrade
 step verify-fewer-states uv run python -m scripts.verify_fewer_states_upgrade
+step verify-kept-reports uv run python -m scripts.verify_kept_reports_upgrade
 step migrate-check bash -c 'make migrate seed >/dev/null && for t in relaypay provider receiver bank commerce; do uv run alembic -c "migrations/$t/alembic.ini" check || exit 1; done'
 step dependency-audit uv audit --frozen
 step lint make lint

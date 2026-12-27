@@ -20,7 +20,6 @@ from relaypay.identity.models import (
 )
 from relaypay.identity.security import hash_password, issue_api_key
 from relaypay.ids import new_public_id
-from relaypay.ledger.models import LedgerAccount
 from relaypay.mock_bank.models import BankAccount
 from relaypay.mock_commerce.models import CommerceAccount
 from relaypay.mock_provider.models import ProviderAccount
@@ -53,10 +52,22 @@ class DemoOrganisation:
     name: str
     email: str
     password: str
+    # The administrator's colleagues by role, with the same password. Nobody approves their own
+    # work, so a dispute needs two people.
+    colleagues: tuple[tuple[str, str], ...] = ()
 
 
 DEMO_ORGANISATIONS = (
-    DemoOrganisation("Northstar Demo", "admin@northstar.test", "RelayPay-Northstar-2026!"),
+    DemoOrganisation(
+        "Northstar Demo",
+        "admin@northstar.test",
+        "RelayPay-Northstar-2026!",
+        (
+            ("analyst@northstar.test", "OPERATIONS_ANALYST"),
+            ("approver@northstar.test", "APPROVER"),
+            ("viewer@northstar.test", "VIEWER"),
+        ),
+    ),
     DemoOrganisation("Juniper Demo", "admin@juniper.test", "RelayPay-Juniper-2026!"),
 )
 
@@ -67,6 +78,10 @@ def disable_demo_access(session: Session) -> None:
         user = session.scalar(select(User).where(User.email_normalized == demo.email))
         if user is None:
             continue
+        for account in session.scalars(
+            select(User).where(User.email_normalized.in_([email for email, _ in demo.colleagues]))
+        ):
+            account.status = "DISABLED"
         user.status = "DISABLED"
         organisations = session.scalars(
             select(Organisation)
@@ -151,27 +166,9 @@ def seed() -> list[tuple[DemoOrganisation, str]]:
                     activated_at=datetime.now(UTC),
                 )
             )
-            session.add_all(
-                [
-                    LedgerAccount(
-                        organisation_id=organisation.id,
-                        environment_id=test_environment.id,
-                        code="PROVIDER_CLEARING_ASSET",
-                        name="Provider clearing",
-                        account_type="ASSET",
-                        currency="INR",
-                    ),
-                    LedgerAccount(
-                        organisation_id=organisation.id,
-                        environment_id=test_environment.id,
-                        code="MERCHANT_PAYABLE_LIABILITY",
-                        name="Merchant payable",
-                        account_type="LIABILITY",
-                        currency="INR",
-                    ),
-                ]
-            )
             issued_keys.append((demo, issued.plaintext))
+        for demo in () if production else DEMO_ORGANISATIONS:
+            _seed_colleagues(session, demo)
         for organisation in session.scalars(
             select(Organisation).where(Organisation.status == "ACTIVE").order_by(Organisation.id)
         ):
@@ -233,6 +230,32 @@ def seed() -> list[tuple[DemoOrganisation, str]]:
     _seed_bank_account(settings)
     _seed_commerce_account(settings)
     return issued_keys
+
+
+def _seed_colleagues(session: Session, demo: DemoOrganisation) -> None:
+    organisation_id = session.scalar(
+        select(OrganisationMembership.organisation_id)
+        .join(User, User.id == OrganisationMembership.user_id)
+        .where(User.email_normalized == demo.email.casefold())
+        .limit(1)
+    )
+    for email, role in demo.colleagues:
+        if session.scalar(select(User.id).where(User.email_normalized == email)) is not None:
+            continue
+        user = User(
+            email_normalized=email,
+            display_name=f"{demo.name} {role.replace('_', ' ').lower()}",
+            password_hash=hash_password(demo.password),
+            platform_role="STANDARD",
+            status="ACTIVE",
+        )
+        session.add(user)
+        session.flush([user])
+        session.add(
+            OrganisationMembership(
+                organisation_id=organisation_id, user_id=user.id, role=role, status="ACTIVE"
+            )
+        )
 
 
 def _ensure_current_webhook_endpoint_version(

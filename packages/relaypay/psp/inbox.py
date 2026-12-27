@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,7 +33,8 @@ SIGNATURE_HEADER = "x-provider-signature"
 class SimulatorEffect(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    stableKey: str
+    # Printable and as long as PspEvent.stable_key: anything else cannot be stored.
+    stableKey: str = Field(max_length=128, pattern=r"^[\x20-\x7e]+$")
 
 
 class SimulatorEnvelope(BaseModel):

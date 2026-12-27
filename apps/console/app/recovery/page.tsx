@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { classificationWords } from "@/components/casework/recovery";
+import { counted } from "@/components/casework/words";
 import { ConsoleShell } from "@/components/console-shell";
-import { listLimit, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
-import { consoleLoginPath, type QueryValue } from "@/lib/console-redirect";
+import { EnvironmentPicker } from "@/components/environment-picker";
+import { listLimit, Money, RecordCount, StateBadge, Timestamp } from "@/components/evidence/shared";
+import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
 import { readList, requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Subscription recovery" };
@@ -14,6 +17,9 @@ type RecoveryCase = {
   paymentRetryCount: number;
   messageCount: number;
   expiresAt: string;
+  customer: { merchantCustomerReference: string; displayName: string | null };
+  planReference: string;
+  amount: number;
 };
 
 export default async function RecoveryPage({
@@ -39,22 +45,12 @@ export default async function RecoveryPage({
           <div>
             <h1>Subscription recovery</h1>
             <p>
-              Inspect bounded retries, synthetic messages, ambiguous outcomes, and terminal stops.
+              After a declined subscription charge, RelayPay charges again and writes to the customer by itself: a
+              few times, at set times, and only as the decline and the customer&apos;s consent allow. A person steps
+              in to stop it.
             </p>
           </div>
-          <form className="environment-picker" method="get">
-            <label htmlFor="environment">Environment</label>
-            <select id="environment" name="environment" defaultValue={environment?.id}>
-              {environments.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.type}
-                </option>
-              ))}
-            </select>
-            <button className="button button-secondary" type="submit">
-              Apply scope
-            </button>
-          </form>
+          <EnvironmentPicker environments={environments} selected={environment} />
         </header>
         <section className="resource-panel" aria-labelledby="recovery-queue-title">
           <div className="resource-heading">
@@ -69,36 +65,39 @@ export default async function RecoveryPage({
           ) : cases.length === 0 ? (
             <div className="resource-empty" role="status">
               <h3>No recovery cases</h3>
-              <p>Verified synthetic recurring-payment failures will appear here.</p>
+              <p>A case opens when a subscription charge is reported as declined.</p>
             </div>
           ) : (
             <div className="table-scroll" tabIndex={0} aria-label="Scrollable recovery cases">
               <table className="operations-table">
                 <thead>
                   <tr>
-                    <th scope="col">Case</th>
-                    <th scope="col">Classification</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Plan</th>
+                    <th scope="col" className="numeric">Amount</th>
+                    <th scope="col">After the decline</th>
+                    <th scope="col">Done so far</th>
                     <th scope="col">State</th>
-                    <th scope="col">Effects</th>
-                    <th scope="col">Expires</th>
+                    <th scope="col">Ends by</th>
                   </tr>
                 </thead>
                 <tbody>
                   {cases.map((item) => (
                     <tr key={item.id}>
-                      <td>
-                        <Link href={`/recovery/${item.id}?environment=${environment?.id}`}>
-                          {item.id}
+                      <th scope="row">
+                        <Link href={withEnvironment(`/recovery/${item.id}`, environment?.id)}>
+                          {item.customer.displayName ?? item.customer.merchantCustomerReference}
                         </Link>
-                      </td>
-                      <td>{item.classification.replaceAll("_", " ")}</td>
+                        <div><code>{item.id}</code></div>
+                      </th>
+                      <td>{item.planReference}</td>
+                      <td className="numeric"><Money paise={item.amount} /></td>
+                      <td>{classificationWords(item.classification)}</td>
                       <td>
-                        <StateBadge state={item.status} />
+                        {counted(item.messageCount, "message")}, {counted(item.paymentRetryCount, "charge")}
                       </td>
-                      <td>
-                        {item.paymentRetryCount} retries · {item.messageCount} messages
-                      </td>
-                      <td><Timestamp value={item.expiresAt} /></td>
+                      <td><StateBadge state={item.status} /></td>
+                      <td>{item.status === "SCHEDULED" ? <Timestamp value={item.expiresAt} /> : "Ended"}</td>
                     </tr>
                   ))}
                 </tbody>

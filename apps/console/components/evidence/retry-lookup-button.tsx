@@ -1,67 +1,54 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { ConfirmedAction } from "@/components/confirmed-action";
 import { sendCommand } from "@/lib/console-command";
+import { reviewReason } from "@/lib/review-reasons";
 
+type LookupAnswer = { status: string; failureCode?: string | null; reviewReason?: string | null };
+
+function outcomeMessage({ status, failureCode, reviewReason: reason }: LookupAnswer): string {
+  if (status === "SUCCEEDED") return "The provider confirmed success. The operation left review.";
+  if (status === "FAILED") {
+    return `The provider confirmed a failure${failureCode ? ` (${failureCode})` : ""}. The operation left review.`;
+  }
+  return `Still in review: ${reviewReason(reason).label.toLowerCase()}.`;
+}
+
+/** `refresh` reloads the page's evidence afterwards; a list that would drop the row turns it off. */
 export function RetryLookupButton({
   operationId,
   status,
   csrfToken,
+  refresh = true,
 }: {
   operationId: string;
   status: string;
   csrfToken: string;
+  refresh?: boolean;
 }) {
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const openerRef = useRef<HTMLButtonElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const reviewable = status === "REQUIRES_REVIEW";
-  // A lookup that settles the operation removes the button; keep its confirmation on screen.
-  if (!reviewable && !message) return null;
 
   async function retry() {
-    setBusy(true);
-    setMessage(null);
-    const result = await sendCommand(`/api/v1/operations/${operationId}/retry_lookup`, csrfToken);
-    setMessage(result.ok ? "Status lookup requested. Mutation was not resent." : result.message);
-    setBusy(false);
-    dialogRef.current?.close();
-    openerRef.current?.focus();
-    if (result.ok) router.refresh();
+    const result = await sendCommand<LookupAnswer>(
+      `/api/v1/operations/${operationId}/retry_lookup`,
+      csrfToken,
+    );
+    if (!result.ok) return { done: false, message: result.message };
+    if (refresh) router.refresh();
+    return { done: result.value.status !== "REQUIRES_REVIEW", message: outcomeMessage(result.value) };
   }
 
   return (
-    <div className="admin-action">
-      {reviewable ? (
-        <button ref={openerRef} className="button button-secondary" type="button" onClick={() => dialogRef.current?.showModal()}>
-          Retry status lookup
-        </button>
-      ) : null}
-      {message ? <p role="status">{message}</p> : null}
-      <dialog
-        ref={dialogRef}
-        aria-labelledby={`lookup-title-${operationId}`}
-        onCancel={(event) => {
-          if (busy) event.preventDefault();
-          else openerRef.current?.focus();
-        }}
-      >
-        <div className="dialog-content">
-          <h3 id={`lookup-title-${operationId}`}>Query provider status?</h3>
-          <p>This action performs a status-only lookup using the stable key. It never repeats the provider mutation.</p>
-          <div className="dialog-actions">
-            <button className="button button-secondary" type="button" disabled={busy} onClick={() => dialogRef.current?.close()}>
-              Cancel
-            </button>
-            <button className="button button-primary" type="button" disabled={busy} onClick={retry}>
-              {busy ? "Querying…" : "Confirm lookup"}
-            </button>
-          </div>
-        </div>
-      </dialog>
-    </div>
+    <ConfirmedAction
+      label="Retry status lookup"
+      title="Query provider status?"
+      confirmLabel="Confirm lookup"
+      busyLabel="Querying…"
+      offered={status === "REQUIRES_REVIEW"}
+      send={retry}
+    >
+      <p>This action performs a status-only lookup using the stable key. It never repeats the provider mutation.</p>
+    </ConfirmedAction>
   );
 }

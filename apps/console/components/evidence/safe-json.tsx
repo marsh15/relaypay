@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export function SafeJson({ value }: { value: unknown }) {
+export function SafeJson({ value, label = "Raw sanitized evidence" }: { value: unknown; label?: string }) {
   const [copied, setCopied] = useState(false);
   const text = JSON.stringify(value, null, 2);
 
@@ -14,7 +14,7 @@ export function SafeJson({ value }: { value: unknown }) {
 
   return (
     <details className="safe-json">
-      <summary>Raw sanitized evidence</summary>
+      <summary>{label}</summary>
       <div className="code-toolbar">
         <span>Secrets, cookies, raw headers, and stored response bytes are excluded.</span>
         <button className="button button-code" type="button" onClick={copy}>

@@ -1,5 +1,4 @@
 import hashlib
-import os
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -39,6 +38,8 @@ from relaypay.subscriptions.service import (
 )
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from tests.support.db import relaypay_database_url
 
 pytestmark = pytest.mark.integration
 
@@ -103,10 +104,7 @@ def _envelope(
 
 
 def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None:
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m12-subscription-recovery-proof")
     factory = build_session_factory(engine)
     now = datetime.now(UTC)
@@ -360,10 +358,7 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
 
 
 def test_recovery_batch_empty_query_uses_an_explicit_transaction() -> None:
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m12-recovery-empty-batch-proof")
     try:
         assert (
@@ -386,10 +381,7 @@ def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
     execute transaction makes _prepare_action raise after rolling back; the
     batch must skip that action and keep processing instead of dying (which
     would stall every remaining due action until manual intervention)."""
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m12-recovery-batch-resilience")
     factory = build_session_factory(engine)
     now = datetime.now(UTC)
@@ -584,10 +576,7 @@ def _open_case(session: Session, now: datetime, name: str) -> RecoveryCase:
 def test_recovery_batch_expires_a_case_with_no_action_left_to_run() -> None:
     # A case whose actions have all run (or been cancelled) is never reached
     # through a due action, so the batch must expire it once its window closes.
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m12-recovery-expiry-sweep")
     factory = build_session_factory(engine)
     now = datetime.now(UTC)
@@ -641,10 +630,7 @@ def test_recovery_batch_expires_a_case_with_no_action_left_to_run() -> None:
 def test_recovery_rate_denominator_keeps_failed_recoveries(
     reason: str, retries: int, eligible: int
 ) -> None:
-    database_url = os.getenv(
-        "RELAYPAY_DATABASE_URL",
-        "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay",
-    )
+    database_url = relaypay_database_url()
     engine = build_engine(database_url, application_name="m12-recovery-rate-denominator")
     factory = build_session_factory(engine)
     now = datetime.now(UTC)

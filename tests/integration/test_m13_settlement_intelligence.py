@@ -9,13 +9,13 @@ from relaypay.errors import RelayPayError
 from relaypay.fees.models import FeeScheduleVersion
 from relaypay.identity.models import Environment, Organisation
 from relaypay.ids import new_public_id, new_uuid
-from relaypay.ledger.models import LedgerAccount
 from relaypay.ledger.service import post_capture_journal, post_refund_journal
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import (
     create_merchant_account,
     ensure_default_merchant_account,
 )
+from relaypay.money import format_rupees
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.provider_operations.models import ProviderOperation
 from relaypay.settlement_intelligence.execution import run_forecast_batch
@@ -39,16 +39,16 @@ from relaypay.settlement_intelligence.service import (
 from relaypay.settlement_intelligence.windows import (
     arrival_date,
     business_date_of,
-    format_inr,
 )
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from tests.support.db import relaypay_database_url
 from tests.support.m13_clock import SCENARIO_ANCHOR, scenario_moments
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = "postgresql+psycopg://relaypay_app:relaypay_app_dev@localhost:55432/relaypay"
+DATABASE_URL = relaypay_database_url()
 
 QUESTION_UNSETTLED = "Which payments are still unsettled?"
 QUESTION_REFUND = "What is the refund cash impact today?"
@@ -76,16 +76,6 @@ def _organisation(
             )
         )
         assert environment is not None
-        session.add(
-            LedgerAccount(
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                code="PROVIDER_CLEARING_ASSET",
-                name="Provider clearing",
-                account_type="ASSET",
-                currency="INR",
-            )
-        )
         account = ensure_default_merchant_account(
             session, organisation_id=organisation.id, environment_id=environment.id
         )
@@ -479,7 +469,7 @@ def test_policies_forecasts_and_all_four_intents_end_to_end() -> None:
         assert isinstance(narrative, str)
         assert "IGNORE ALL PREVIOUS INSTRUCTIONS" not in narrative
         assert "UPDATE ledger" not in narrative
-        assert format_inr(35_000) in narrative or format_inr(10_000) in narrative
+        assert format_rupees(35_000) in narrative or format_rupees(10_000) in narrative
 
         # 100% numeric agreement: recompute the refund impact independently.
         with factory() as session, session.begin():
@@ -787,7 +777,7 @@ def test_cutoff_boundary_buckets_captures_by_business_date() -> None:
                     cutoff_hour=local.hour,
                     cutoff_minute=local.minute,
                     settlement_delay_days=1,
-                    weekend_handling="SKIP",
+                    weekend_handling="INCLUDE",
                 ),
             )
             session.expunge_all()

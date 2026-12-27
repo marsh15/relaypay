@@ -8,8 +8,8 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
+from ...models.error_response import ErrorResponse
 from ...models.get_merchant_account_balance_transactions_api_admin_v1_environments_environment_id_merchant_accounts_merchant_account_id_balance_transactions_get_response_200_item import GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item
-from ...models.http_validation_error import HTTPValidationError
 from ...types import UNSET, Unset
 from typing import cast
 
@@ -49,7 +49,7 @@ def _get_kwargs(
 
 
 
-def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item] | None:
+def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item] | None:
     if response.status_code == 200:
         response_200 = []
         _response_200 = response.json()
@@ -63,7 +63,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return response_200
 
     if response.status_code == 422:
-        response_422 = HTTPValidationError.from_dict(response.json())
+        response_422 = ErrorResponse.from_dict(response.json())
 
 
 
@@ -75,7 +75,7 @@ def _parse_response(*, client: AuthenticatedClient | Client, response: httpx.Res
         return None
 
 
-def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]:
+def _build_response(*, client: AuthenticatedClient | Client, response: httpx.Response) -> Response[ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -92,7 +92,7 @@ def sync_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]:
+) -> Response[ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]:
     """ Get Merchant Account Balance Transactions
 
     Args:
@@ -106,7 +106,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]
+        Response[ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]
      """
 
 
@@ -132,7 +132,7 @@ def sync(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item] | None:
+) -> ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item] | None:
     """ Get Merchant Account Balance Transactions
 
     Args:
@@ -146,7 +146,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]
+        ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]
      """
 
 
@@ -167,7 +167,7 @@ async def asyncio_detailed(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> Response[HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]:
+) -> Response[ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]:
     """ Get Merchant Account Balance Transactions
 
     Args:
@@ -181,7 +181,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]
+        Response[ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]]
      """
 
 
@@ -207,7 +207,7 @@ async def asyncio(
     authorization: None | str | Unset = UNSET,
     relaypay_session: None | str | Unset = UNSET,
 
-) -> HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item] | None:
+) -> ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item] | None:
     """ Get Merchant Account Balance Transactions
 
     Args:
@@ -221,7 +221,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        HTTPValidationError | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]
+        ErrorResponse | list[GetMerchantAccountBalanceTransactionsApiAdminV1EnvironmentsEnvironmentIdMerchantAccountsMerchantAccountIdBalanceTransactionsGetResponse200Item]
      """
 
 

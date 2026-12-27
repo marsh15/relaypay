@@ -11,10 +11,15 @@ from relaypay.idempotency import canonical_json_bytes
 MAX_TOOL_RESULT_BYTES: Final = 262_144
 _UNTRUSTED_OPEN: Final = "<relaypay-untrusted-evidence>"
 _UNTRUSTED_CLOSE: Final = "</relaypay-untrusted-evidence>"
+# A RelayPay id is kept, and matched before a phone number because its digits can look like one. The
+# other two come first: an address or somebody's account id can start like a RelayPay id. The part
+# before the @ is read from the start of a word, or back over 64 characters at most, because a long
+# word would otherwise be read again from each letter.
 _PII_PATTERN = re.compile(
-    r"(?P<email>[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})|"
-    r"(?P<phone>(?<!\d)(?:\+91[ -]?)?[6-9]\d{9}(?!\d))|"
-    r"(?P<account>\b(?:acct|account|msg|message)[_-]?[A-Za-z0-9]{5,}\b)",
+    r"(?P<email>(?:(?<![\w.+-])[\w.+-]+|[\w.+-]{1,64})@[\w.-]+\.[A-Za-z]{2,})|"
+    r"(?P<account>\b(?:acct|account|msg|message)[_-]?[A-Za-z0-9]{5,}\b)|"
+    r"(?P<public_id>\b[a-z]{2,8}_[0-9a-f]{32}\b)|"
+    r"(?P<phone>(?<!\d)(?:\+91[ -]?)?[6-9]\d{9}(?!\d))",
     re.IGNORECASE,
 )
 
@@ -35,6 +40,8 @@ def tokenize_pii(value: str) -> TokenizedText:
     values: list[str] = []
 
     def replace(match: re.Match[str]) -> str:
+        if match.lastgroup == "public_id":
+            return match.group(0)
         values.append(match.group(0))
         return f"{{{{PII_{len(values)}}}}}"
 

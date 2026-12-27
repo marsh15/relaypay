@@ -35,7 +35,7 @@ def test_recurring_failure_envelope_is_strict_and_pii_free() -> None:
     with pytest.raises(RelayPayError) as error:
         assert_pii_free_evidence({"providerNote": "contact person@example.test"})
     assert error.value.code == "EVENT_CONTAINS_PII"
-    assert "tokenized" in error.value.message
+    assert error.value.message == "Evidence must not contain personal data"
     with pytest.raises(RelayPayError) as forbidden:
         assert_pii_free_evidence({"accountReference": "token_1"})
-    assert "forbidden field" in forbidden.value.message
+    assert forbidden.value.message == "Evidence must not have a field for personal data"
