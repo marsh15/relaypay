@@ -1,8 +1,15 @@
-"""Shared pytest configuration: Hypothesis profiles for the proof harness."""
+"""Shared pytest configuration: fresh databases per run and Hypothesis profiles."""
 
 import os
 
 from hypothesis import HealthCheck, settings
+
+# Imported so that pytest registers them: a conftest below the root cannot use ``pytest_plugins``.
+from tests.support.fresh_databases import (  # noqa: F401
+    pytest_collection_modifyitems,
+    pytest_configure,
+    pytest_configure_node,
+)
 
 # `ci` is deterministic and fast enough for every PR. `nightly` explores widely and
 # randomly. Select with HYPOTHESIS_PROFILE=nightly (the default is `ci`).
