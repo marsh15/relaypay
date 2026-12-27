@@ -4,7 +4,11 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # No job reads a Markdown file, so a change to nothing else cannot alter a result.
+    # Path filters do not apply to tags: a release tag always runs.
+    paths-ignore: ["**/*.md"]
   pull_request:
+    paths-ignore: ["**/*.md"]
   workflow_dispatch:
     inputs:
       chaos_full:
