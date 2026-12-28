@@ -1,9 +1,14 @@
-# Override for CI test jobs, whose database is thrown away with the runner.
+# Override for CI jobs, whose database is thrown away with the runner. It also polls services that
+# are starting every second instead of every five.
 #
 #   docker compose -f compose.yaml -f compose.ci.yaml up -d --wait postgres
 #
 # Writes are not made safe against a crash of the server, which no job using this file causes.
 # The full chaos sweep restarts PostgreSQL, so it uses compose.proof.yaml instead.
+x-poll-often: &poll-often
+  healthcheck:
+    start_interval: 1s
+
 services:
   postgres:
     command:
@@ -27,3 +32,12 @@ services:
     healthcheck:
       start_period: 60s
       start_interval: 1s
+  api: *poll-often
+  provider: *poll-often
+  receiver: *poll-often
+  bank: *poll-often
+  commerce: *poll-often
+  dispute-network: *poll-often
+  recovery-network: *poll-often
+  merchant-site: *poll-often
+  poller: *poll-often

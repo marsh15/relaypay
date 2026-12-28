@@ -309,7 +309,7 @@ jobs:
           OBSERVABILITY_ENABLED: "true"
         run: |
           docker compose down --volumes
-          docker compose --profile observability up -d --build --wait \
+          docker compose -f compose.yaml -f compose.ci.yaml --profile observability up -d --build --wait \
             api poller otel-collector prometheus grafana
 
       - name: Measure M7 HTTP and observability surface
@@ -368,7 +368,7 @@ jobs:
       - name: Build and start the stack, and install the browser
         run: |
           cp .env.example .env
-          docker compose up -d --build --wait \
+          docker compose -f compose.yaml -f compose.ci.yaml up -d --build --wait \
             provider bank commerce receiver dispute-network recovery-network merchant-site api console poller &
           stack=$!
           npm ci --ignore-scripts --prefix apps/console
