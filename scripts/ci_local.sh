@@ -27,13 +27,13 @@ if uv run python - <<'PY' > "$isolated_steps"
 import re, yaml
 wf = yaml.safe_load(open(".github/workflows/ci.yml"))
 commands = []
-for st in wf["jobs"]["release-gate"]["steps"]:
+for st in wf["jobs"]["evidence-gate"]["steps"]:
     for line in re.sub(r"\\\n\s*", " ", st.get("run", "")).splitlines():
         line = line.strip()
         if line.startswith("uv run pytest"):
             commands.append(re.sub(r"--junitxml=\S+", "", line) + " -q -p no:cacheprovider")
 if not commands:
-    raise SystemExit("No isolated pytest commands found in the release gate")
+    raise SystemExit("No isolated pytest commands found in the evidence gate")
 print("\n".join(commands))
 PY
 then

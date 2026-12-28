@@ -4,6 +4,8 @@ Parametrised over the legacy production path (control) and the three core strate
 Exactly ``N // 2`` requests must be RESERVED, the rest INSUFFICIENT, with no other error, no
 overdraft and balanced ledger journals. N defaults to 500 when the database allows >= 600
 connections (``compose.proof.yaml``), otherwise 80; override with ``PAYOUT_RACE_N``.
+The optimistic strategy defaults to 100 at most. The product does not use it, and as every round
+admits one winner its cost grows with the square of N: 196 s at 500.
 """
 
 import os
@@ -38,6 +40,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.proof, pytest.mark.concurrenc
 AMOUNT = 1_000  # paise per request
 FULL_RACE_N = 500
 FALLBACK_RACE_N = 80
+OPTIMISTIC_RACE_N = 100
 FULL_RACE_MIN_CONNECTIONS = 600
 RESERVE_CONNECTION_HEADROOM = 50  # left for other sessions on a shared database
 
@@ -127,6 +130,8 @@ def test_n_way_payout_race_never_overdraws(
         )
 
     race_n, max_connections = _race_size(setup_factory)
+    if strategy is OptimisticReserver and not os.environ.get("PAYOUT_RACE_N"):
+        race_n = min(race_n, OPTIMISTIC_RACE_N)
     capacity = race_n // 2
     funded = capacity * AMOUNT
 

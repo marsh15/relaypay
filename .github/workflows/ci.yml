@@ -19,80 +19,126 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the run for its previous commit pointless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  proof-gate:
-    # Hypothesis stateful tests, high-contention races and the CI chaos sweep.
+  static-gate:
+    # Everything that needs no database. The checks only read the checkout, so they run at once.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+          node: "true"
+
+      - name: Lint, types, contracts, builds and dependency audits
+        run: |
+          logs=$(mktemp -d); names=(); pids=()
+          # Each check has its own log, so that a failure is readable: start <name> <command...>
+          start() { names+=("$1"); shift; "$@" > "$logs/${#pids[@]}" 2>&1 & pids+=($!); }
+          start "Format, lint and types" make lint format-check typecheck
+          start "API contract and SDK" make api-contract sdk-drift sdk-example
+          start "Load workload guards" make load-check
+          start "Compose graphs" make compose-check
+          start "Console" make console-check
+          start "Edge" make edge-check
+          start "Python dependency audit" uv audit --frozen
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0; wait "${pids[$i]}" || status=$?
+            echo "::group::${names[$i]} (exit $status)"; cat "$logs/$i"; echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then echo "::error::${names[$i]} failed"; failed=1; fi
+          done
+          exit "$failed"
+
+  test-gate:
+    # The backend suite, one worker per core. Every worker has its own copy of the databases.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/setup
         with:
-          version: "0.12.19"
-          enable-cache: true
+          services: postgres redpanda
 
-      - name: Install locked dependencies
+      - name: Backend tests
+        env:
+          RELAYPAY_TEST_FRESH_DB: "1"
+          TEST_SHARD: ${{ matrix.shard }}
         run: |
-          cp .env.example .env
-          uv sync --frozen
+          uv run pytest -n 4 --dist loadgroup --durations=15 \
+            -m "not core_spec and not proof and not chaos and not live_psp"
 
-      - name: Start PostgreSQL with raised connection limit
-        run: docker compose -f compose.yaml -f compose.proof.yaml up -d --wait postgres redpanda
-
-      - name: Migrate and seed
-        run: |
-          make migrate
-          make seed
+  proof-gate:
+    # Hypothesis stateful tests and high-contention races.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/setup
+        with:
+          services: postgres
 
       - name: Property, stateful and contention proofs
         env:
           HYPOTHESIS_PROFILE: ci
-        run: uv run pytest -m "(proof or chaos) and not core_spec and not live_psp"
+          RELAYPAY_TEST_FRESH_DB: "1"
+        run: |
+          uv run pytest -n 4 --dist loadgroup --durations=10 \
+            -m "(proof or chaos) and not core_spec and not live_psp"
 
-      - name: Chaos sweep (20 seeds x 1,000 ops)
-        run: make chaos
+  chaos-gate:
+    # The same 20 seeds x 1,000 ops as `make chaos`, five seeds to a runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: ["1,2,3,4,5", "6,7,8,9,10", "11,12,13,14,15", "16,17,18,19,20"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/setup
+        with:
+          services: postgres
+
+      - name: Migrate and seed
+        run: make migrate seed
+
+      - name: Chaos sweep
+        run: uv run python -m scripts.chaos.run --mode ci --seeds-list "${{ matrix.seeds }}" --ops 1000
 
       - name: Upload chaos artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: relaypay-chaos-ci
+          name: relaypay-chaos-ci-${{ strategy.job-index }}
           path: output/chaos/
           if-no-files-found: ignore
 
   core-spec-gate:
     # Specification tests for the four core decision modules (see PROVENANCE.md).
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        with:
-          version: "0.12.19"
-          enable-cache: true
-
-      - name: Install locked dependencies
-        run: |
-          cp .env.example .env
-          uv sync --frozen
-
-      - name: Start PostgreSQL with raised connection limit
-        run: docker compose -f compose.yaml -f compose.proof.yaml up -d --wait postgres redpanda
-
-      - name: Migrate and seed
-        run: |
-          make migrate
-          make seed
+          services: postgres
 
       - name: Core decision module specifications
         env:
           HYPOTHESIS_PROFILE: ci
+          RELAYPAY_TEST_FRESH_DB: "1"
+          # A release also races 500 requests through the strategy the product does not use.
+          PAYOUT_RACE_N: ${{ startsWith(github.ref, 'refs/tags/') && '500' || '' }}
         run: make core-spec
 
   chaos-full:
@@ -148,38 +194,15 @@ jobs:
           path: output/chaos/
           if-no-files-found: ignore
 
-  release-gate:
+  upgrade-gate:
+    # Every migration proof starts from the same empty databases, in version order.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        with:
-          version: "0.12.19"
-          enable-cache: true
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "24.12.0"
-          cache: npm
-          cache-dependency-path: |
-            apps/console/package-lock.json
-            apps/edge/package-lock.json
-
-      - name: Install locked dependencies
-        run: |
-          cp .env.example .env
-          uv sync --frozen
-          npm install --global npm@11.19.1 --ignore-scripts
-          npm ci --ignore-scripts --prefix apps/console
-          npm ci --ignore-scripts --prefix apps/edge
-          uv audit --frozen
-          npx --prefix apps/console playwright install --with-deps chromium
-
-      - name: Start clean dependencies
-        run: docker compose up -d --wait postgres redpanda
+          services: postgres
 
       - name: Prove v0.1 upgrade and deterministic M1 backfill
         run: uv run python -m scripts.verify_m1_upgrade
@@ -243,64 +266,26 @@ jobs:
 
       - name: Migrate remaining databases and seed synthetic tenants
         run: |
-          make migrate
-          make seed
-          uv run alembic -c migrations/relaypay/alembic.ini check
-          uv run alembic -c migrations/provider/alembic.ini check
-          uv run alembic -c migrations/receiver/alembic.ini check
-          uv run alembic -c migrations/bank/alembic.ini check
-          uv run alembic -c migrations/commerce/alembic.ini check
+          make migrate seed
+          for tree in relaypay provider receiver bank commerce; do
+            uv run alembic -c "migrations/$tree/alembic.ini" check
+          done
 
-      - name: Backend correctness gate
-        run: |
-          make lint
-          make format-check
-          make typecheck
-          make api-contract
-          make sdk-drift
-          make sdk-example
-          make test PYTEST_MARK="not core_spec and not proof and not chaos and not live_psp"
-          make merchant-balance-demo
+      - name: Merchant balance demo and deterministic evaluations
+        run: make merchant-balance-demo evaluations
 
-      - name: Offline load workload guards
-        run: make load-check
+  evidence-gate:
+    # Failure behaviour and query plans on a seeded database, then the running stack.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/setup
+        with:
+          services: postgres redpanda
 
-      - name: Shared agent runtime failure and recovery gate
-        run: |
-          docker compose exec -T redpanda rpk cluster info
-          uv run pytest tests/integration/test_m10_agent_runtime.py
-
-      - name: Dispute response immutable package and recovery gate
-        run: |
-          uv run pytest tests/unit/test_dispute_package.py tests/unit/test_dispute_evaluation.py
-          uv run pytest tests/integration/test_m11_disputes.py
-
-      - name: Subscription recovery policy and terminal-safety gate
-        run: |
-          uv run pytest \
-            tests/unit/test_subscription_policy.py \
-            tests/unit/test_subscription_network.py \
-            tests/unit/test_subscription_intake.py \
-            tests/unit/test_subscription_evaluation.py
-          uv run pytest tests/integration/test_m12_subscription_recovery.py
-
-      - name: Settlement intelligence deterministic question gate
-        run: |
-          uv run pytest \
-            tests/unit/test_settlement_windows.py \
-            tests/unit/test_settlement_classification.py \
-            tests/unit/test_settlement_narrative.py
-          uv run pytest tests/integration/test_m13_settlement_intelligence.py
-
-      - name: Merchant risk review deterministic scoring gate
-        run: |
-          uv run pytest \
-            tests/unit/test_risk_checks.py \
-            tests/unit/test_risk_findings.py
-          uv run pytest tests/integration/test_m14_risk_review.py
-
-      - name: Portfolio v1 deterministic evaluation gate
-        run: uv run python -m scripts.run_evaluations
+      - name: Migrate and seed
+        run: make migrate seed
 
       - name: Measure M7 failure behavior and database query plans
         run: |
@@ -319,40 +304,23 @@ jobs:
           uv run python -m scripts.capture_m7_query_plans \
             --output output/m7/query-plans.json
 
-      - name: Console quality and dependency gate
-        working-directory: apps/console
-        run: |
-          npm run lint
-          npm run typecheck
-          npm run build
-          npm audit --package-lock-only --ignore-scripts --audit-level=high
-
-      - name: Cloudflare edge trust-boundary gate
-        run: npm run check --prefix apps/edge
-
-      - name: Validate development and production Compose graphs
-        run: make compose-check
-
-      - name: Recreate clean release surface
+      - name: Start a clean stack with observability
         env:
           OBSERVABILITY_ENABLED: "true"
         run: |
           docker compose down --volumes
-          docker compose --profile observability up -d --build --wait \
-            provider bank commerce receiver dispute-network recovery-network merchant-site api console poller \
-            otel-collector prometheus grafana
-
-      - name: Console browser journeys and accessibility checks
-        working-directory: apps/console
-        run: npm run test:e2e
+          docker compose -f compose.yaml -f compose.ci.yaml --profile observability up -d --build --wait \
+            api poller otel-collector prometheus grafana
 
       - name: Measure M7 HTTP and observability surface
         run: |
           uv run python -m scripts.measure_m7_performance \
             --requests 200 --concurrency 8 --output output/m7/performance.json
           curl --fail --silent http://localhost:8000/metrics > output/m7/metrics.txt
-          curl --fail --silent http://localhost:9090/-/ready
-          curl --fail --silent http://localhost:3001/api/health
+          # Compose does not check the health of these two, so they may still be starting.
+          for url in http://localhost:9090/-/ready http://localhost:3001/api/health; do
+            curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors "$url"
+          done
           uv run python -m scripts.verify_m7_evidence \
             output/m7/performance.json output/m7/query-plans.json
           for attempt in {1..15}; do
@@ -380,3 +348,40 @@ jobs:
       - name: Stop stack
         if: always()
         run: docker compose --profile observability down --volumes
+
+  browser-gate:
+    # The built release surface, driven by a browser. Each shard has its own stack.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24.12.0"
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+
+      - name: Build and start the stack, and install the browser
+        run: |
+          cp .env.example .env
+          docker compose -f compose.yaml -f compose.ci.yaml up -d --build --wait \
+            provider bank commerce receiver dispute-network recovery-network merchant-site api console poller &
+          stack=$!
+          npm ci --ignore-scripts --prefix apps/console
+          # The runner image already has the system libraries Chromium needs.
+          npx --prefix apps/console playwright install --only-shell chromium
+          wait "$stack"
+
+      - name: Console browser journeys and accessibility checks
+        working-directory: apps/console
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
+
+      - name: Container diagnostics
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail=200

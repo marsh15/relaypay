@@ -1,0 +1,45 @@
+name: Set up RelayPay
+description: Python with the locked dependencies and, when asked for, Node dependencies and services.
+inputs:
+  node:
+    description: Install the console and edge dependencies too
+    default: "false"
+  services:
+    description: Compose services to start, for example "postgres redpanda"
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      with:
+        python-version: "3.12"
+    - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      with:
+        version: "0.12.19"
+        enable-cache: true
+    - if: inputs.node == 'true'
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: "24.12.0"
+        cache: npm
+        cache-dependency-path: |
+          apps/console/package-lock.json
+          apps/edge/package-lock.json
+    # These touch different directories, so they run at once. `wait` on each PID keeps its status.
+    - shell: bash
+      env:
+        NODE: ${{ inputs.node }}
+        SERVICES: ${{ inputs.services }}
+      run: |
+        cp .env.example .env
+        pids=()
+        uv sync --frozen & pids+=($!)
+        if [ "$NODE" = true ]; then
+          npm ci --ignore-scripts --prefix apps/console & pids+=($!)
+          npm ci --ignore-scripts --prefix apps/edge & pids+=($!)
+        fi
+        if [ -n "$SERVICES" ]; then
+          # shellcheck disable=SC2086
+          docker compose -f compose.yaml -f compose.ci.yaml up -d --wait $SERVICES & pids+=($!)
+        fi
+        for pid in "${pids[@]}"; do wait "$pid"; done
