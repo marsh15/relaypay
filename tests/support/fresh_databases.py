@@ -6,8 +6,9 @@ sources change), copies it with ``CREATE DATABASE ... TEMPLATE``, points the ``*
 variables at the copies and drops them at the end. ``relaypay``, ``provider``, ``bank`` and
 ``commerce`` are never opened. Under pytest-xdist every worker gets its own copies.
 
-The shared databases are used as before under CI, when any ``*_DATABASE_URL`` variable is set,
-with ``RELAYPAY_TEST_FRESH_DB=0``, or (with a warning) when this server cannot give a run its own.
+The shared databases are used as before when any ``*_DATABASE_URL`` variable is set, with
+``RELAYPAY_TEST_FRESH_DB=0``, or (with a warning) when this server cannot give a run its own. Under
+CI they are used unless ``RELAYPAY_TEST_FRESH_DB=1``.
 Superuser access comes from ``RELAYPAY_TEST_SUPERUSER_URL``, by default the Compose ``postgres``
 role with ``POSTGRES_PASSWORD``.
 """
@@ -312,7 +313,8 @@ _PROVISIONER = pytest.StashKey[FreshDatabases]()
 
 
 def _wanted(config: pytest.Config) -> bool:
-    if os.environ.get("RELAYPAY_TEST_FRESH_DB") == "0" or os.environ.get("CI"):
+    choice = os.environ.get("RELAYPAY_TEST_FRESH_DB")
+    if choice == "0" or (os.environ.get("CI") and choice != "1"):
         return False
     if any(variable in os.environ for variable in URL_VARIABLES):
         return False
