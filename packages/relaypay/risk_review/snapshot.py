@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from relaypay.errors import RelayPayError
+from relaypay.outbound_tls import outbound_tls_context
 
 
 class SiteSnapshot(BaseModel):
@@ -52,6 +53,7 @@ class HTTPSiteSnapshotSource:
             response = httpx.get(
                 f"{self._base_url}/v1/sites/{site_ref}/snapshot",
                 timeout=self._timeout_seconds,
+                verify=outbound_tls_context(),
             )
         except httpx.HTTPError as exc:
             raise RelayPayError(

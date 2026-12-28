@@ -21,6 +21,7 @@ from relaypay.idempotency import Fingerprint, build_fingerprint
 from relaypay.identity.environments import resolve_environment_id
 from relaypay.ids import new_public_id
 from relaypay.ledger.models import Journal, Posting
+from relaypay.outbound_tls import outbound_tls_context
 from relaypay.payments.models import Capture, Customer, PaymentIntent
 from relaypay.payments.service import (
     HTTPResult,
@@ -57,6 +58,7 @@ class HTTPScenarioFaultController:
                 "faultType": "LOSE_RESPONSE",
             },
             timeout=self._timeout,
+            verify=outbound_tls_context(),
         )
         response.raise_for_status()
 
@@ -66,6 +68,7 @@ class HTTPScenarioFaultController:
             headers={"X-Provider-Control": self._secret},
             params={"account_id": self._account_id},
             timeout=self._timeout,
+            verify=outbound_tls_context(),
         )
         response.raise_for_status()
         return int(response.json()["effectCount"])

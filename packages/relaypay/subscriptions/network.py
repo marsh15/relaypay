@@ -4,6 +4,7 @@ from typing import Literal
 import httpx
 
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.outbound_tls import outbound_tls_context
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,12 +114,17 @@ class HTTPCommunicationNetwork:
                 json={"channel": channel, "body": body},
                 headers={"Idempotency-Key": stable_key},
                 timeout=self._timeout_seconds,
+                verify=outbound_tls_context(),
             )
         )
 
     def lookup(self, *, stable_key: str) -> RecoveryNetworkObservation:
         return _http_observation(
-            httpx.get(f"{self._base_url}/v1/messages/{stable_key}", timeout=self._timeout_seconds)
+            httpx.get(
+                f"{self._base_url}/v1/messages/{stable_key}",
+                timeout=self._timeout_seconds,
+                verify=outbound_tls_context(),
+            )
         )
 
 
@@ -134,6 +140,7 @@ class HTTPRecurringPaymentNetwork:
                 json={"invoiceId": invoice_id, "amount": amount},
                 headers={"Idempotency-Key": stable_key},
                 timeout=self._timeout_seconds,
+                verify=outbound_tls_context(),
             )
         )
 
@@ -142,5 +149,6 @@ class HTTPRecurringPaymentNetwork:
             httpx.get(
                 f"{self._base_url}/v1/payment-retries/{stable_key}",
                 timeout=self._timeout_seconds,
+                verify=outbound_tls_context(),
             )
         )
