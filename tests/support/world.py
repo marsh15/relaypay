@@ -33,6 +33,7 @@ from relaypay.ids import new_public_id
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import (
     MerchantBalances,
+    SettlementResult,
     derive_balances,
     ensure_default_merchant_account,
     run_settlement,
@@ -472,29 +473,39 @@ def balances(factory: sessionmaker[Session], world: World) -> MerchantBalances:
         return derive_balances(session, merchant)
 
 
-def settle(factory: sessionmaker[Session], world: World) -> int:
-    """Run settlement for the default merchant; returns the settled amount in paise."""
-    result = run_settlement(
+def settlement_fingerprint(world: World) -> Fingerprint:
+    return build_fingerprint(
+        api_version="admin-v1",
+        method="POST",
+        route_template=(
+            "/environments/{environment_id}/merchant-accounts/{merchant_account_id}/settlements"
+        ),
+        path_params={
+            "environment_id": world.environment_public_id,
+            "merchant_account_id": world.merchant_public_id,
+        },
+        body=EmptyCommand(),
+    )
+
+
+def request_settlement(
+    factory: sessionmaker[Session], world: World, *, key: str | None = None
+) -> SettlementResult:
+    """Run settlement for the default merchant via the real ``run_settlement``."""
+    return run_settlement(
         factory,
         principal=world.admin_principal,
         environment_public_id=world.environment_public_id,
         merchant_public_id=world.merchant_public_id,
-        idempotency_key=f"settlement-{uuid.uuid4().hex}",
-        fingerprint=build_fingerprint(
-            api_version="admin-v1",
-            method="POST",
-            route_template=(
-                "/environments/{environment_id}/merchant-accounts/{merchant_account_id}/settlements"
-            ),
-            path_params={
-                "environment_id": world.environment_public_id,
-                "merchant_account_id": world.merchant_public_id,
-            },
-            body=EmptyCommand(),
-        ),
+        idempotency_key=key or f"settlement-{uuid.uuid4().hex}",
+        fingerprint=settlement_fingerprint(world),
         key_pepper=world.key_pepper,
     )
-    return int(json.loads(result.body)["settledAmount"])
+
+
+def settle(factory: sessionmaker[Session], world: World) -> int:
+    """Run settlement for the default merchant; returns the settled amount in paise."""
+    return int(json.loads(request_settlement(factory, world).body)["settledAmount"])
 
 
 def fund_available(

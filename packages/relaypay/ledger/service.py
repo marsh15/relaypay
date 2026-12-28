@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -14,6 +15,7 @@ from relaypay.merchant_balances.models import BalanceTransaction, MerchantAccoun
 from relaypay.payments.models import Capture, PaymentIntent, Refund
 
 JournalType = Literal["CAPTURE", "REFUND", "SETTLEMENT", "PAYOUT"]
+Entry = tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,44 +183,74 @@ def post_journal(
     journal_type: JournalType,
     reference_type: str,
     reference_id: uuid.UUID,
-    entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]],
+    entries: list[Entry],
 ) -> JournalResult:
-    debit_total = sum(amount for _, side, amount in entries if side == "DEBIT")
-    credit_total = sum(amount for _, side, amount in entries if side == "CREDIT")
-    if debit_total <= 0 or debit_total != credit_total:
-        raise ValueError("journal entries must be positive and balanced")
-    if any(amount <= 0 for _, _, amount in entries):
-        raise ValueError("journal entries must be positive")
-
-    journal = Journal(
-        id=new_uuid(),
-        public_id=new_public_id("jrn"),
+    [result] = post_journals(
+        session,
         organisation_id=organisation_id,
         environment_id=environment_id,
         merchant_account_id=merchant_account_id,
         provider_operation_id=provider_operation_id,
         journal_type=journal_type,
         reference_type=reference_type,
-        reference_id=reference_id,
-        currency="INR",
+        journals=[(reference_id, entries)],
     )
-    session.add(journal)
+    return result
+
+
+def post_journals(
+    session: Session,
+    *,
+    organisation_id: uuid.UUID,
+    environment_id: uuid.UUID,
+    merchant_account_id: uuid.UUID,
+    provider_operation_id: uuid.UUID | None,
+    journal_type: JournalType,
+    reference_type: str,
+    journals: Sequence[tuple[uuid.UUID, list[Entry]]],
+) -> list[JournalResult]:
+    """Post one journal per ``(reference_id, entries)``, in order, with one flush for them all."""
+    rows: list[Journal] = []
+    results: list[JournalResult] = []
+    for reference_id, entries in journals:
+        debit_total = sum(amount for _, side, amount in entries if side == "DEBIT")
+        credit_total = sum(amount for _, side, amount in entries if side == "CREDIT")
+        if debit_total <= 0 or debit_total != credit_total:
+            raise ValueError("journal entries must be positive and balanced")
+        if any(amount <= 0 for _, _, amount in entries):
+            raise ValueError("journal entries must be positive")
+        journal = Journal(
+            id=new_uuid(),
+            public_id=new_public_id("jrn"),
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            merchant_account_id=merchant_account_id,
+            provider_operation_id=provider_operation_id,
+            journal_type=journal_type,
+            reference_type=reference_type,
+            reference_id=reference_id,
+            currency="INR",
+        )
+        rows.append(journal)
+        results.append(JournalResult(journal.id, journal.public_id, debit_total, credit_total))
+    session.add_all(rows)
     session.flush()
     session.add_all(
         [
             Posting(
                 organisation_id=organisation_id,
                 environment_id=environment_id,
-                journal_id=journal.id,
+                journal_id=result.journal_id,
                 account_id=ledger_account.id,
                 side=side,
                 amount=amount,
                 currency="INR",
             )
+            for result, (_, entries) in zip(results, journals, strict=True)
             for ledger_account, side, amount in entries
         ]
     )
-    return JournalResult(journal.id, journal.public_id, debit_total, credit_total)
+    return results
 
 
 def add_balance_transaction(
@@ -277,7 +309,7 @@ def post_capture_journal(
     )
     if merchant_account_id is None:
         raise RuntimeError("capture payment merchant account is missing")
-    entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]] = [
+    entries: list[Entry] = [
         (
             platform_account(session, organisation_id, resolved_environment_id, PROVIDER_CLEARING),
             "DEBIT",
@@ -406,7 +438,7 @@ def post_refund_journal(
     pending_use, available_use, receivable_use = _refund_sources(
         session, refund=refund, merchant_account_id=merchant_account_id
     )
-    entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]] = []
+    entries: list[Entry] = []
     if pending_use:
         entries.append(
             (
