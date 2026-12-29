@@ -7,11 +7,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from relaypay.event_delivery.models import EventRecipient, WebhookDelivery
 from relaypay.ids import new_public_id
 
+# At least what one delivery batch can send in its time budget, so that a backlog does not wait
+# for the next round's materialization.
+MATERIALIZE_BATCH_SIZE = 500
+
 
 def materialize_delivery_batch(
     session: Session,
     *,
-    batch_size: int = 50,
+    batch_size: int = MATERIALIZE_BATCH_SIZE,
     organisation_id: uuid.UUID | None = None,
 ) -> int:
     recipients = list(
@@ -54,7 +58,7 @@ def materialize_delivery_batch(
 def materialize_deliveries(
     factory: sessionmaker[Session],
     *,
-    batch_size: int = 50,
+    batch_size: int = MATERIALIZE_BATCH_SIZE,
     organisation_id: uuid.UUID | None = None,
 ) -> int:
     with factory() as session, session.begin():
