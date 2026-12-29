@@ -411,10 +411,15 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         newest = maker.get(f"{base}/workflow-runs").json()[0]["id"]
         run = maker.get(f"{base}/workflow-runs/{newest}").json()
 
-    # The run names the approval, and the approval names the exact bytes it was given for.
-    [approval] = run["approvals"]
-    assert (approval["id"], approval["status"]) == (package["approvalRequestId"], "APPROVED")
-    assert approval["artifactSha256"] in {item["sha256"] for item in run["artifacts"]}
+    # The run shows the package's manifest and an approval of exactly the bytes that were sent.
+    assert [item["type"] for item in run["artifacts"]] == ["DISPUTE_PACKAGE_MANIFEST"]
+    assert run["approvals"] == [
+        {
+            "id": package["approvalRequestId"],
+            "artifactSha256": package["sha256"],
+            "status": "APPROVED",
+        }
+    ]
     with factory() as session, session.begin():
         signed = session.scalars(
             select(ProviderAttempt.response_sha256).where(
