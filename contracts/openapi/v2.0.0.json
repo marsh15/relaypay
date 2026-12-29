@@ -160,6 +160,7 @@
         "type": "object"
       },
       "BalanceResponse": {
+        "description": "Balances for one merchant account in minor currency units.",
         "properties": {
           "available": {
             "title": "Available",
@@ -4343,6 +4344,7 @@
     },
     "/api/admin/v1/environments/{environment_id}/merchant-account-balances": {
       "get": {
+        "description": "Return up to ten active accounts, omitting unknown or unavailable balances.\n\nMatch results by merchantAccountId. Duplicate IDs return a single balance.",
         "operationId": "get_merchant_account_balances_batch_api_admin_v1_environments__environment_id__merchant_account_balances_get",
         "parameters": [
           {

@@ -60,6 +60,8 @@ MAX_FEE_PAISE = 10_000_000  # INR 1 lakh, far above any per-payment platform fee
 
 
 class BalanceResponse(TypedDict):
+    """Balances for one merchant account in minor currency units."""
+
     merchantAccountId: str
     currency: str
     pending: int
@@ -159,6 +161,10 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
         principal: PrincipalDep,
         account_ids: Annotated[list[str], Query(alias="accountId", max_length=10)],
     ) -> list[BalanceResponse]:
+        """Return up to ten active accounts, omitting unknown or unavailable balances.
+
+        Match results by merchantAccountId. Duplicate IDs return a single balance.
+        """
         with session_factory() as session, session.begin():
             return [
                 _balance_response(merchant, balances)

@@ -41,7 +41,13 @@ export async function readBalancesBatch(
   if (!accountIds.length) return [];
   const query = new URLSearchParams();
   for (const id of accountIds) query.append("accountId", id);
-  return readList(`/api/admin/v1/environments/${environmentId}/merchant-account-balances?${query}`, loginPath);
+  try {
+    return await readList(`/api/admin/v1/environments/${environmentId}/merchant-account-balances?${query}`, loginPath);
+  } catch (error) {
+    // Keep the account list visible if the balance connection drops.
+    if (error instanceof TypeError && error.cause) return null;
+    throw error;
+  }
 }
 
 export function readBalances(

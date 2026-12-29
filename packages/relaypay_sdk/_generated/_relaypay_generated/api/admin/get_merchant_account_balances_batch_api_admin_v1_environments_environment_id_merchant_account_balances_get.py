@@ -105,6 +105,10 @@ def sync_detailed(
 ) -> Response[ErrorResponse | list[BalanceResponse]]:
     """ Get Merchant Account Balances Batch
 
+     Return up to ten active accounts, omitting unknown or unavailable balances.
+
+    Match results by merchantAccountId. Duplicate IDs return a single balance.
+
     Args:
         environment_id (str):
         account_id (list[str]):
@@ -145,6 +149,10 @@ def sync(
 ) -> ErrorResponse | list[BalanceResponse] | None:
     """ Get Merchant Account Balances Batch
 
+     Return up to ten active accounts, omitting unknown or unavailable balances.
+
+    Match results by merchantAccountId. Duplicate IDs return a single balance.
+
     Args:
         environment_id (str):
         account_id (list[str]):
@@ -179,6 +187,10 @@ async def asyncio_detailed(
 
 ) -> Response[ErrorResponse | list[BalanceResponse]]:
     """ Get Merchant Account Balances Batch
+
+     Return up to ten active accounts, omitting unknown or unavailable balances.
+
+    Match results by merchantAccountId. Duplicate IDs return a single balance.
 
     Args:
         environment_id (str):
@@ -219,6 +231,10 @@ async def asyncio(
 
 ) -> ErrorResponse | list[BalanceResponse] | None:
     """ Get Merchant Account Balances Batch
+
+     Return up to ten active accounts, omitting unknown or unavailable balances.
+
+    Match results by merchantAccountId. Duplicate IDs return a single balance.
 
     Args:
         environment_id (str):

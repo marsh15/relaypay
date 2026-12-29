@@ -16,7 +16,11 @@ from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.models import Journal, Posting
 from relaypay.ledger.service import account, post_capture_journal, post_refund_journal
 from relaypay.merchant_balances.models import BalanceTransaction, MerchantAccount, SettlementItem
-from relaypay.merchant_balances.service import derive_balances, run_settlement
+from relaypay.merchant_balances.service import (
+    create_merchant_account,
+    derive_balances,
+    run_settlement,
+)
 from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
 from relaypay.provider_operations.models import ProviderOperation
 from sqlalchemy import func, select, update
@@ -25,7 +29,15 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
-from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
+from tests.support.db import (
+    provider_database_url,
+    receiver_database_url,
+    relaypay_database_url,
+    relaypay_factory,
+)
+from tests.support.fake_provider import FakeProvider
+from tests.support.operator_http import admin_client, console_user
+from tests.support.world import build_world, fund_available, make_beneficiary, request_payout
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
@@ -627,3 +639,43 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
             assert missing_csrf.json()["error"]["code"] == "CSRF_INVALID"
     finally:
         engine.dispose()
+
+
+def test_batch_balances_scope_and_reservations() -> None:
+    with relaypay_factory("batch-balances") as factory:
+        world = build_world(factory)
+        other = build_world(factory)
+        fund_available(factory, world, FakeProvider(), 100_000)
+        beneficiary = make_beneficiary(factory, world)
+        request_payout(factory, world, beneficiary, 10_000)
+        request_payout(factory, world, beneficiary, 20_000)
+        with factory() as session, session.begin():
+            disabled = create_merchant_account(
+                session,
+                organisation_id=world.organisation_id,
+                environment_id=world.environment_id,
+                reference="disabled",
+                name="Disabled",
+                is_default=False,
+            )
+            disabled.status = "DISABLED"
+            disabled_id = disabled.public_id
+        email = console_user(factory, world, role="OPERATIONS_ANALYST")
+        with admin_client(email) as client:
+            base = f"/api/admin/v1/environments/{world.environment_public_id}"
+            account = world.merchant_public_id
+            single = client.get(f"{base}/merchant-accounts/{account}/balances")
+            assert single.status_code == 200
+            assert single.json()["reserved"] == 30_000
+            assert single.json()["payoutEligible"] == 70_000
+            params = [
+                ("accountId", key)
+                for key in (account, other.merchant_public_id, disabled_id, account)
+            ]
+            response = client.get(f"{base}/merchant-account-balances", params=params)
+            assert response.status_code == 200
+            assert response.json() == [single.json()]
+            foreign = f"/api/admin/v1/environments/{other.environment_public_id}"
+            assert (
+                client.get(f"{foreign}/merchant-account-balances", params=params).status_code == 404
+            )

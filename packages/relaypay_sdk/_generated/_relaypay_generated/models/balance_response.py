@@ -20,7 +20,8 @@ T = TypeVar("T", bound="BalanceResponse")
 
 @_attrs_define
 class BalanceResponse:
-    """ 
+    """ Balances for one merchant account in minor currency units.
+
         Attributes:
             available (int):
             currency (str):
