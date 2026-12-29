@@ -1,4 +1,4 @@
-from relaypay.contracts import EmptyCommand, RefundCreate
+from relaypay.contracts import RefundCreate
 from relaypay.idempotency import build_fingerprint, canonical_json_bytes, digest_secret
 
 
@@ -7,23 +7,20 @@ def test_canonical_json_has_stable_sorted_representation() -> None:
 
 
 def test_fingerprint_binds_route_path_and_validated_body() -> None:
-    capture = build_fingerprint(
-        api_version="v1",
-        method="POST",
-        route_template="/payment_intents/{payment_intent_id}/capture",
-        path_params={"payment_intent_id": "pay_" + "1" * 32},
-        body=EmptyCommand(),
-    )
-    refund = build_fingerprint(
-        api_version="v1",
-        method="POST",
-        route_template="/payment_intents/{payment_intent_id}/refunds",
-        path_params={"payment_intent_id": "pay_" + "1" * 32},
-        body=RefundCreate(amount=500, currency="INR"),
-    )
+    def fingerprint(command: str = "capture", payment: str = "1", amount: int = 500) -> bytes:
+        return build_fingerprint(
+            api_version="v1",
+            method="POST",
+            route_template=f"/payment_intents/{{payment_intent_id}}/{command}",
+            path_params={"payment_intent_id": "pay_" + payment * 32},
+            body=RefundCreate(amount=amount, currency="INR"),
+        ).sha256
 
-    assert capture.sha256 != refund.sha256
-    assert capture.safe_summary["route_template"].endswith("/capture")
+    # One input changes at a time, so that no other difference can hide a missing one.
+    assert fingerprint() == fingerprint()
+    assert fingerprint(command="authorize") != fingerprint()
+    assert fingerprint(payment="2") != fingerprint()
+    assert fingerprint(amount=501) != fingerprint()
 
 
 def test_secret_digest_is_peppered_and_stable() -> None:

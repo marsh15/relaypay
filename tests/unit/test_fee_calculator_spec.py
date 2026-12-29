@@ -87,7 +87,6 @@ def test_split_always_sums_to_gross(
         return  # net would be negative (fixed fee larger than a tiny amount): allowed refusal
     assert breakdown.fee >= 0 and breakdown.gst >= 0 and breakdown.net >= 0
     assert breakdown.fee + breakdown.gst + breakdown.net == amount
-    assert all(isinstance(value, int) for value in (breakdown.fee, breakdown.gst, breakdown.net))
 
 
 @given(

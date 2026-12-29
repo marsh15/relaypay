@@ -11,10 +11,7 @@ the default 17:00 cutoff, so every moment falls on one local day.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
-
-SCENARIO_ZONE = ZoneInfo("Asia/Kolkata")
+from datetime import UTC, datetime, timedelta
 
 # Thursday 12:00 IST. The captures, forecast, refund and questions all fall on this local day and
 # before the default 17:00 cutoff.
@@ -36,7 +33,3 @@ def scenario_moments(anchor: datetime) -> ScenarioMoments:
         refund=anchor + timedelta(seconds=1),
         question=anchor + timedelta(minutes=1),
     )
-
-
-def local_calendar_day(moment: datetime) -> date:
-    return moment.astimezone(SCENARIO_ZONE).date()

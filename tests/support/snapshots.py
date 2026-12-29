@@ -13,7 +13,7 @@ World (one organisation, one environment, one merchant, INR paise):
 * every operation SUCCEEDED, with terminal idempotency bytes equal to the operation's, and one
   provider effect per stable key.
 
-Only invariants 13 and 15 depend on ``quiesced``; see ``QUIESCED_ONLY``.
+Only the invariants in ``QUIESCED_ONLY`` depend on ``quiesced``.
 """
 
 import hashlib

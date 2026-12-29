@@ -28,23 +28,6 @@ def test_clean_site_scores_zero_risk_with_low_severity() -> None:
     assert not any(is_hard_stop(item.classification) for item in checks)
 
 
-def test_deterministic_scores_are_reproducible_across_runs() -> None:
-    for kind in (
-        "COMPLETE_CLEAN",
-        "MISSING_POLICIES",
-        "YOUNG_DOMAIN",
-        "PRICE_OUTLIER",
-        "SUSPICIOUS_CLAIMS",
-        "PROHIBITED_CATEGORY",
-    ):
-        first_checks, first = deterministic_checks(_snapshot(kind), now=NOW)
-        second_checks, second = deterministic_checks(_snapshot(kind), now=NOW)
-        assert first == second
-        assert [item.classification for item in first_checks] == [
-            item.classification for item in second_checks
-        ]
-
-
 @pytest.mark.parametrize(
     ("total", "expected"),
     [

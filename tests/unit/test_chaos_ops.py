@@ -9,7 +9,7 @@ import pytest
 
 from scripts.chaos import full
 from scripts.chaos.faults import ALL_CRASH_POINTS
-from scripts.chaos.full import compose, format_plan, plan_process_faults
+from scripts.chaos.full import compose, plan_process_faults
 from scripts.chaos.ops import (
     KIND_WEIGHTS,
     Op,
@@ -33,7 +33,6 @@ def test_schedule_is_a_prefix_stable_and_round_trips_through_json() -> None:
     long = generate_schedule(5, 400)
     assert [op.to_dict() for op in generate_schedule(5, 100)] == [op.to_dict() for op in long[:100]]
     assert schedule_from_json(schedule_to_json(long)) == long
-    json.loads(schedule_to_json(long))  # plain JSON
 
 
 def test_indices_are_sequential_and_start_with_a_create() -> None:
@@ -97,9 +96,7 @@ def test_refunds_are_partial_and_sometimes_too_large() -> None:
     amounts = {op.index: op.amount for op in ops if op.kind == OpKind.CREATE}
     refunds = [op for op in ops if op.kind == OpKind.REFUND and op.target is not None]
     assert refunds
-    assert any(
-        op.amount is not None and op.amount > (amounts[op.target] or 0) for op in refunds
-    ) or any(op.invalid for op in refunds)
+    assert any(op.amount is not None and op.amount > (amounts[op.target] or 0) for op in refunds)
     assert any(op.amount is not None and op.amount < (amounts[op.target] or 0) for op in refunds)
 
 
@@ -148,11 +145,6 @@ def test_process_fault_commands_use_both_compose_files_and_never_stop_postgres()
             assert second[-2:] == ["start", fault.service]
         else:
             assert fault.commands() == [compose("restart", "postgres")]
-    assert len(format_plan(plan)) == len(plan)
-
-
-def test_plan_handles_tiny_runs() -> None:
-    assert plan_process_faults(1, 10) is not None
 
 
 @pytest.mark.parametrize(

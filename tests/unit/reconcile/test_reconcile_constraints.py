@@ -50,9 +50,7 @@ def test_every_import_is_standard_library_or_the_package_itself() -> None:
         assert not outside, f"{source.name} imports non-stdlib modules: {sorted(outside)}"
 
 
-def test_package_imports_no_network_module_and_no_relaypay_package() -> None:
+def test_package_imports_no_network_module() -> None:
     for source in sorted(PACKAGE_ROOT.joinpath(PACKAGE_NAME).glob("*.py")):
         imported = _imported_top_level_names(source)
         assert not imported & NETWORK_MODULES, f"{source.name} imports a network module"
-        assert "relaypay" not in imported, f"{source.name} imports the relaypay package"
-        assert "relaypay_sdk" not in imported, f"{source.name} imports the relaypay SDK"

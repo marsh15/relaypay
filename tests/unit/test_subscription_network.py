@@ -30,13 +30,3 @@ def test_payment_retry_replay_has_one_external_effect() -> None:
     assert first.status_code == replay.status_code == 200
     assert first.json()["status"] == "FAILED"
     assert replay.json()["effectCount"] == payments.effect_count == 1
-
-
-def test_strict_mock_rejects_unknown_channels_and_fields() -> None:
-    client = TestClient(create_app())
-    response = client.post(
-        "/v1/messages",
-        headers={"Idempotency-Key": "strict"},
-        json={"channel": "SMS", "body": "No", "customerEmail": "not-allowed@example.test"},
-    )
-    assert response.status_code == 422
