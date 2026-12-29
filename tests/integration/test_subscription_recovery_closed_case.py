@@ -35,7 +35,7 @@ from relaypay.subscriptions.network import (
     RecoveryNetworkObservation,
 )
 from relaypay.subscriptions.service import record_opt_out
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.integration.test_m12_subscription_recovery import _open_case
@@ -358,6 +358,90 @@ def test_a_failing_lookup_moves_to_the_back_of_the_queue(
     monkeypatch.undo()
     recovery.batch(payments, recovery.payment_due)
     assert recovery.action(recovery.payment).status == "EXECUTED"
+
+
+class CountsLookups(DeterministicRecurringPaymentNetwork):
+    """Never heard of any charge, like a network restarted without its memory."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.looked_up: list[str] = []
+
+    def lookup(self, *, stable_key: str) -> RecoveryNetworkObservation:
+        self.looked_up.append(stable_key)
+        return super().lookup(stable_key=stable_key)
+
+
+def _lookups(
+    recovery: Recovery, *, waited: timedelta, tried_ago: timedelta, at: datetime
+) -> tuple[int, str]:
+    """Lookups of a charge that had waited so long at its last try, and its status after them."""
+    last_try = at - tried_ago
+    with recovery.factory() as session, session.begin():
+        session.execute(
+            update(ScheduledRecoveryAction)
+            .where(ScheduledRecoveryAction.public_id == recovery.payment)
+            .values(status="AMBIGUOUS", scheduled_for=last_try - waited, updated_at=last_try)
+        )
+    network = CountsLookups()
+    run_recovery_action_batch(
+        recovery.factory,
+        communication_network=DeterministicCommunicationNetwork(),
+        payment_network=network,
+        now=at,
+        limit=200,  # the batch is shared, so other tests' actions may go first
+        time_budget_seconds=30,
+    )
+    action = recovery.action(recovery.payment)
+    return network.looked_up.count(action.stable_key), action.status
+
+
+@pytest.mark.parametrize(
+    ("waited", "tried_ago", "lookups"),
+    [
+        (0, 0.9, 0),
+        (0, 1, 1),
+        (20, 9.9, 0),
+        (20, 10, 1),
+        (86_400, 59.9, 0),
+        (86_400, 60, 1),
+    ],
+)
+def test_an_unknown_charge_is_looked_up_less_often_the_longer_it_waits(
+    factory: sessionmaker[Session], waited: float, tried_ago: float, lookups: int
+) -> None:
+    recovery = Recovery(factory, "Lookup gap")
+    result = _lookups(
+        recovery,
+        waited=timedelta(seconds=waited),
+        tried_ago=timedelta(seconds=tried_ago),
+        at=recovery.now,
+    )
+    # Settle the charge before judging: the batch is shared, so an action left in flight here
+    # would be looked up by every later test.
+    network = DeterministicRecurringPaymentNetwork()
+    stable_key = recovery.action(recovery.payment).stable_key
+    network.retry(stable_key=stable_key, invoice_id="", amount=0)
+    settled = execute_payment_action(
+        factory, action_public_id=recovery.payment, network=network, now=recovery.now
+    )
+    assert (result, settled.status) == ((lookups, "AMBIGUOUS"), "EXECUTED")
+
+
+def test_the_lookup_gap_does_not_hold_back_the_end_of_the_grace_period(
+    factory: sessionmaker[Session],
+) -> None:
+    recovery = Recovery(factory, "Lookup gap at the end of the grace period")
+    day, second = timedelta(days=1), timedelta(seconds=1)
+    grace_end = recovery.now + CLOSED_CASE_NOT_FOUND_GRACE
+    before = _lookups(recovery, waited=day, tried_ago=2 * second, at=grace_end - second)
+    recovery.opt_out(recovery.now)
+    # Tried since then without an answer: the gap applies again.
+    after = _lookups(recovery, waited=day, tried_ago=second, at=grace_end + second)
+    # Last, because it also leaves nothing in flight for later tests.
+    at_the_end = _lookups(recovery, waited=day, tried_ago=second, at=grace_end)
+    assert (before, after) == ((0, "AMBIGUOUS"), (0, "AMBIGUOUS"))
+    assert at_the_end == (1, "CANCELLED")
 
 
 def _while_suspended(monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[], None]) -> None:
