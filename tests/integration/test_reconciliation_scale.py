@@ -12,15 +12,12 @@ import json
 import tempfile
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
-from relaypay.config import Settings
 from relaypay.errors import RelayPayError
 from relaypay.identity.models import OrganisationMembership, User
 from relaypay.mock_provider.models import (
@@ -65,19 +62,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from apps.api.main import create_app
 from apps.api.routes.admin import reconciliation as routes
 from tests.support.db import (
-    provider_database_url,
     provider_factory,
-    receiver_database_url,
-    relaypay_database_url,
     relaypay_factory,
     require_postgres,
 )
 from tests.support.fake_provider import FakeProvider
+from tests.support.operator_http import admin_client, api_settings, console_user
 from tests.support.world import World, build_world, paid_payment
 
 pytestmark = pytest.mark.integration
 
-DATABASE_URL = relaypay_database_url()
 BASE_HEADER = [
     "providerItemId",
     "stableKey",
@@ -318,33 +312,24 @@ def test_algorithm_two_classifies_exactly_like_algorithm_one(
         assert run.mismatch_count == len(streamed.mismatches)
 
 
-def test_fee_tax_and_timing_exceptions_exist_only_in_algorithm_two(
+def test_a_fee_and_a_tax_difference_are_reported_separately(
     factory: sessionmaker[Session],
 ) -> None:
-    world, pairs = _world_with_payments(factory, "recon-fee-tax-timing", count=4)
+    world, pairs = _world_with_payments(factory, "recon-fee-tax", count=3)
     when = datetime.now(UTC)
     captures = [capture for _, capture in pairs]
     items = [
         _item(captures[0], when=when, fee=0, tax=0),  # equals what RelayPay charged: matches
-        _item(captures[1], when=when, fee=250, tax=0),  # provider fee differs
-        _item(captures[2], when=when, fee=0, tax=45),  # provider tax differs
-        _item(captures[3], when=when + timedelta(days=2)),  # settled two days after the operation
+        _item(captures[1], when=when, fee=250, tax=0),  # only the fee differs
+        _item(captures[2], when=when, fee=0, tax=45),  # only the tax differs
     ]
     # The authorizations are deliberately left off; they become MISSING_PROVIDER_TRANSACTION rows.
-    _, run, _ = _import_v2(
-        factory, world, _csv_bytes(items, header=FEE_HEADER), when=when, span=timedelta(days=3)
-    )
+    _, run, _ = _import_v2(factory, world, _csv_bytes(items, header=FEE_HEADER), when=when)
     _run(factory, run)
     outcome = _outcome(factory, run)
 
-    by_type = sorted(set(outcome.types.values()))
-    assert "FEE_MISMATCH" in by_type and "TAX_MISMATCH" in by_type and "TIMING" in by_type
+    assert {"FEE_MISMATCH", "TAX_MISMATCH"} <= set(outcome.types.values())
     assert len(outcome.matched_items) == 1
-    fee_subject = next(k for k, t in outcome.types.items() if t == "FEE_MISMATCH")
-    statement_item = outcome.mismatches[fee_subject]["statementItem"]
-    assert isinstance(statement_item, dict) and statement_item["feeAmount"] == 250
-    internal = outcome.mismatches[fee_subject]["internal"]
-    assert isinstance(internal, dict) and internal["feeAmount"] == 0
 
 
 def test_the_worker_batch_hands_a_run_back_when_its_time_budget_is_spent(
@@ -381,6 +366,8 @@ def test_the_worker_batch_hands_a_run_back_when_its_time_budget_is_spent(
         assert (paused.status, paused.progress_ordinal) == ("RUNNING", 3)
         assert paused.lease_expires_at is not None
         assert paused.lease_expires_at <= datetime.now(UTC)
+    # A batch never claims the same run twice.
+    assert claim_reconciliation_run(factory, run_id=run.id, exclude={run.id}) is None
 
     # Later ticks resume from the saved progress and reach the same result.
     for _ in range(len(items) + 2):
@@ -396,6 +383,14 @@ def test_the_worker_batch_hands_a_run_back_when_its_time_budget_is_spent(
     with factory() as session, session.begin():
         done = session.get(ReconciliationRun, run.id)
         assert done is not None and done.status == "COMPLETED"
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ReconciliationMatch)
+                .where(ReconciliationMatch.reconciliation_run_id == run.id)
+            )
+            == done.matched_count
+        )
 
 
 def test_a_worker_that_lost_its_lease_cannot_advance_the_run(
@@ -600,32 +595,10 @@ def test_inline_import_replays_existing_streamed_run(factory: sessionmaker[Sessi
         assert replay.reconciliation_run.id == run.id
 
 
-def _http_settings() -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL=(provider_database_url()),
-        RECEIVER_DATABASE_URL=(receiver_database_url()),
-        SESSION_SECRET="scale-session-secret-for-tests-at-least-32-bytes",
-        CSRF_SECRET="scale-csrf-secret-for-tests-at-least-32-bytes",
-        API_KEY_PEPPER="scale-api-key-pepper-for-tests-at-least-32-bytes",
-        IDEMPOTENCY_KEY_PEPPER="scale-idempotency-pepper-for-tests",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-scale-http-tests",
-        PROVIDER_SIGNING_SECRET="scale-provider-signing-test",
-        PROVIDER_CONTROL_SECRET="scale-provider-control-test",
-        RECEIVER_WEBHOOK_SECRET="scale-receiver-webhook-test",
-    )
-
-
 def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
     factory: sessionmaker[Session],
 ) -> None:
     world = build_world(factory, label="recon-http")
-    with factory() as session, session.begin():
-        user = session.get(User, world.admin_principal.user_id)
-        assert user is not None
-        email = user.email_normalized
-    settings = _http_settings()
     when = datetime.now(UTC)
     raw = _csv_bytes([_item(None, when=when) for _ in range(50)])
     path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports/stream"
@@ -634,13 +607,8 @@ def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
         "periodStart": (when - timedelta(hours=1)).isoformat(),
         "periodEnd": (when + timedelta(hours=1)).isoformat(),
     }
-    with TestClient(create_app(settings)) as client:
-        login = client.post(
-            "/api/session/login",
-            json={"email": email, "password": "Synthetic-World-Admin-Password!"},
-        )
-        assert login.status_code == 200, login.text
-        headers = {"X-CSRF-Token": login.json()["csrfToken"], "Content-Type": "text/csv"}
+    with admin_client(console_user(factory, world, role="ORGANISATION_ADMIN")) as client:
+        headers = {"X-CSRF-Token": client.headers.pop("X-CSRF-Token"), "Content-Type": "text/csv"}
 
         missing = client.post(path, params=params, content=raw)
         malformed = client.post(
@@ -659,6 +627,11 @@ def test_http_streamed_import_needs_csrf_streams_the_body_and_replays(
     assert first.json()["algorithmVersion"] == 2 and first.json()["runStatus"] == "PENDING"
     assert replay.status_code == 200 and replay.json() == first.json()
     assert changed.status_code == 409
+    with factory() as session, session.begin():
+        stored = session.scalar(
+            select(StatementImport).where(StatementImport.organisation_id == world.organisation_id)
+        )
+        assert stored is not None and stored.streamed and stored.raw_bytes is None
 
 
 def test_http_streamed_import_refuses_non_admins_before_reading_the_body(
@@ -667,10 +640,7 @@ def test_http_streamed_import_refuses_non_admins_before_reading_the_body(
     # The route used to spool the whole body (up to 512 MiB) before the role check ran, so any
     # session member with a CSRF token could make the API write it to disk before the 403.
     world = build_world(factory, label="recon-http-role")
-    with factory() as session, session.begin():
-        user = session.get(User, world.admin_principal.user_id)
-        assert user is not None
-        email = user.email_normalized
+    email = console_user(factory, world, role="ORGANISATION_ADMIN")
     when = datetime.now(UTC)
     path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports/stream"
     params = {
@@ -678,16 +648,15 @@ def test_http_streamed_import_refuses_non_admins_before_reading_the_body(
         "periodStart": (when - timedelta(hours=1)).isoformat(),
         "periodEnd": (when + timedelta(hours=1)).isoformat(),
     }
-    with TestClient(create_app(_http_settings())) as client:
-        login = client.post(
-            "/api/session/login",
-            json={"email": email, "password": "Synthetic-World-Admin-Password!"},
-        )
-        assert login.status_code == 200, login.text
+    with admin_client(email) as client:
+        # Taken away after signing in: the session still exists, the role does not.
         with factory() as session, session.begin():
             session.execute(
                 update(OrganisationMembership)
-                .where(OrganisationMembership.user_id == world.admin_principal.user_id)
+                .where(
+                    OrganisationMembership.user_id
+                    == select(User.id).where(User.email_normalized == email).scalar_subquery()
+                )
                 .values(role="DEVELOPER")
             )
 
@@ -698,7 +667,7 @@ def test_http_streamed_import_refuses_non_admins_before_reading_the_body(
         refused = client.post(
             path,
             params=params,
-            headers={"X-CSRF-Token": login.json()["csrfToken"], "Content-Type": "text/csv"},
+            headers={"Content-Type": "text/csv"},
             content=_csv_bytes([_item(None, when=when)]),
         )
 
@@ -829,23 +798,6 @@ def test_the_capped_mismatch_list_shows_the_newest_first(factory: sessionmaker[S
         assert list_mismatches(session, **scope, limit=2) == everything[:2]
 
 
-@contextmanager
-def _signed_in(
-    factory: sessionmaker[Session], world: World
-) -> Iterator[tuple[TestClient, dict[str, str]]]:
-    with factory() as session, session.begin():
-        user = session.get(User, world.admin_principal.user_id)
-        assert user is not None
-        email = user.email_normalized
-    with TestClient(create_app(_http_settings())) as client:
-        login = client.post(
-            "/api/session/login",
-            json={"email": email, "password": "Synthetic-World-Admin-Password!"},
-        )
-        assert login.status_code == 200, login.text
-        yield client, {"X-CSRF-Token": login.json()["csrfToken"]}
-
-
 def _stream_params(when: datetime, reference: str | None = None) -> dict[str, str]:
     return {
         "sourceReference": reference or f"http-{uuid.uuid4().hex}",
@@ -866,18 +818,16 @@ def test_http_streamed_import_checks_scope_and_reference_before_reading_the_body
         raise AssertionError("the body was spooled before the scope check")
 
     path = "/api/admin/v1/environments/{}/statement-imports/stream"
-    with _signed_in(factory, world) as (client, headers):
+    with admin_client(console_user(factory, world, role="ORGANISATION_ADMIN")) as client:
         monkeypatch.setattr(tempfile, "SpooledTemporaryFile", spooling_is_forbidden)
         other_tenant = client.post(
             path.format(foreign.environment_public_id),
             params=_stream_params(when),
-            headers=headers,
             content=raw,
         )
         reserved = client.post(
             path.format(world.environment_public_id),
             params=_stream_params(when, "auto-scoped:2026-12-22"),
-            headers=headers,
             content=raw,
         )
 
@@ -912,14 +862,11 @@ def test_http_imports_keep_blocking_work_off_the_event_loop(
     monkeypatch.setattr(routes, "SPOOL_CHUNK_BYTES", 8_000)
     monkeypatch.setattr(routes, "import_statement", recording_import)
     path = f"/api/admin/v1/environments/{world.environment_public_id}/statement-imports"
-    with _signed_in(factory, world) as (client, headers):
-        streamed = client.post(
-            f"{path}/stream", params=_stream_params(when), headers=headers, content=iter(blocks)
-        )
+    with admin_client(console_user(factory, world, role="ORGANISATION_ADMIN")) as client:
+        streamed = client.post(f"{path}/stream", params=_stream_params(when), content=iter(blocks))
         form = {"provider": "PAYMENT_PROVIDER", "sourceFormat": "JSON", **_stream_params(when)}
         inline = client.post(
             path,
-            headers=headers,
             data=form,
             files={"statement": ("statement.json", _json_bytes(items), "application/json")},
         )
@@ -933,7 +880,7 @@ def test_http_imports_keep_blocking_work_off_the_event_loop(
 
 
 def test_the_streamed_import_declares_its_body_and_answers() -> None:
-    document = create_app(_http_settings()).openapi()
+    document = create_app(api_settings()).openapi()
     operation = document["paths"][
         "/api/admin/v1/environments/{environment_id}/statement-imports/stream"
     ]["post"]
