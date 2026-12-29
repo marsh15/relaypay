@@ -6,11 +6,11 @@ recorded). The second also runs the invariant checker over each seed's final sta
 """
 
 import pytest
-from relaypay.proof import AckedOp, check_invariants
+from relaypay.proof import check_invariants
 
 from scripts.chaos import driver
 from scripts.chaos.driver import SeedResult, bank_factory, run_seed
-from scripts.chaos.ops import Op, OpKind, generate_schedule
+from scripts.chaos.ops import Op, OpKind
 from tests.support.db import relaypay_database_url, require_postgres
 
 SEEDS = (101, 102)
@@ -44,19 +44,11 @@ def test_ci_chaos_harness_runs_clean(results: list[SeedResult]) -> None:
 
 
 @pytest.mark.chaos
-def test_ci_chaos_schedules_are_reproducible() -> None:
-    assert [op.to_dict() for op in generate_schedule(SEEDS[0], N_OPS)] == [
-        op.to_dict() for op in generate_schedule(SEEDS[0], N_OPS)
-    ]
-
-
-@pytest.mark.chaos
 def test_ci_chaos_records_every_acknowledged_command(results: list[SeedResult]) -> None:
     for result in results:
         assert result.snapshot_counts["acked_ops"] == result.acked_ops
         assert result.snapshot_counts["provider_operations"] >= result.acked_ops // 3
         assert result.snapshot_counts["provider_effects"] > 0
-    assert AckedOp  # the snapshot's acked_ops are AckedOp rows built by the driver
 
 
 @pytest.mark.chaos

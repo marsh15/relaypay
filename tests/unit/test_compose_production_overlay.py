@@ -1,3 +1,4 @@
+import functools
 import ipaddress
 import json
 import os
@@ -20,6 +21,7 @@ LOOPBACK_PORTS = {
 }
 
 
+@functools.cache  # The result is shared: no test may change it.
 def _render_production_config(*profile_args: str, production: bool = True) -> dict[str, Any]:
     standalone = shutil.which("docker-compose")
     docker = shutil.which("docker")

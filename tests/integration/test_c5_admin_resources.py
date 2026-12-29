@@ -5,33 +5,29 @@ another organisation's rows never appear, foreign identifiers return 404, and cu
 to their filters. The HTTP test covers the route wiring and the admin session requirement.
 """
 
-import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from relaypay.config import Settings
 from relaypay.errors import RelayPayError
 from relaypay.fees.service import create_fee_schedule_version
 from relaypay.identity.models import OrganisationMembership, User
 from relaypay.identity.security import Principal, hash_password
 from relaypay.ledger.models import Journal
 from relaypay.operations.service import OperationsPage, get_journal_detail, list_operations_resource
-from relaypay.pagination import CursorPosition, encode_cursor
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
 from tests.support.db import (
-    provider_database_url,
-    relaypay_database_url,
     relaypay_factory,
     require_postgres,
 )
-from tests.support.fake_provider import ACCOUNT_ID, SIGNING_SECRET, FakeProvider
-from tests.support.world import World, _api_key_pepper, build_world, create_payment, paid_payment
+from tests.support.fake_provider import FakeProvider
+from tests.support.operator_http import api_settings
+from tests.support.world import World, build_world, create_payment, paid_payment
 
 pytestmark = [pytest.mark.integration]
 
@@ -41,7 +37,7 @@ FIRST_AMOUNT = 100_000
 SECOND_AMOUNT = 250_000
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def factory() -> Iterator[sessionmaker[Session]]:
     require_postgres()
     with relaypay_factory("c5-admin-resources", pool_size=8) as session_factory:
@@ -57,7 +53,8 @@ class Scenario:
     foreign_payment: str  # captured in `other`, so its journal is foreign to `world`
 
 
-@pytest.fixture
+# Built once: no test adds a payment or a journal to it.
+@pytest.fixture(scope="module")
 def scenario(factory: sessionmaker[Session]) -> Scenario:
     world = build_world(factory, label="c5-main")
     other = build_world(factory, label="c5-other")
@@ -199,25 +196,6 @@ def test_status_cursors_are_bound_to_their_filter(
     assert refiltered.value.code == "INVALID_CURSOR"
 
 
-def test_a_journal_cursor_cannot_page_the_payments_list(
-    factory: sessionmaker[Session], scenario: Scenario
-) -> None:
-    world = scenario.world
-    env = world.environment_public_id
-    forged = encode_cursor(
-        CursorPosition(created_at=datetime.now(UTC), identifier=str(uuid.uuid4())),
-        filters={
-            "organisationId": world.admin_principal.organisation_public_id,
-            "environmentId": env,
-            "resource": "journals",
-        },
-        secret=CURSOR_SECRET,
-    )
-    with pytest.raises(RelayPayError) as wrong_resource:
-        _page(factory, world.admin_principal, env, "payments", after=forged)
-    assert wrong_resource.value.code == "INVALID_CURSOR"
-
-
 def test_journal_list_pages_every_row_and_excludes_other_tenants(
     factory: sessionmaker[Session], scenario: Scenario
 ) -> None:
@@ -298,24 +276,6 @@ def test_journal_detail_balances_and_hides_foreign_journals(
         assert missing.value.code == "RESOURCE_NOT_FOUND"
 
 
-def _settings() -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=relaypay_database_url(),
-        PROVIDER_DATABASE_URL=provider_database_url(),
-        RECEIVER_DATABASE_URL=relaypay_database_url(),
-        SESSION_SECRET="c5-session-secret-at-least-32-bytes-long",
-        CSRF_SECRET="c5-csrf-secret-at-least-32-bytes-long",
-        API_KEY_PEPPER=_api_key_pepper(),
-        IDEMPOTENCY_KEY_PEPPER="c5-idempotency-pepper",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-c5-tests",
-        PROVIDER_ACCOUNT_ID=ACCOUNT_ID,
-        PROVIDER_SIGNING_SECRET=SIGNING_SECRET,
-        PROVIDER_CONTROL_SECRET="c5-provider-control",
-        RECEIVER_WEBHOOK_SECRET="c5-receiver-webhook",
-    )
-
-
 def test_admin_http_routes_need_a_session_and_expose_the_status_filter(
     factory: sessionmaker[Session], scenario: Scenario
 ) -> None:
@@ -338,7 +298,7 @@ def test_admin_http_routes_need_a_session_and_expose_the_status_filter(
     assert foreign_journal is not None
 
     base = f"/api/admin/v1/environments/{env}"
-    with TestClient(create_app(_settings(), provider_transport=FakeProvider())) as client:
+    with TestClient(create_app(api_settings(), provider_transport=FakeProvider())) as client:
         assert client.get(f"{base}/operations/payments").status_code == 401
 
         login = client.post("/api/session/login", json={"email": email, "password": HTTP_PASSWORD})

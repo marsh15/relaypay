@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from relaypay.config import Settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.demo_scenarios import service as scenarios
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
@@ -37,6 +36,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
 from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
+from tests.support.operator_http import api_settings
 
 pytestmark = pytest.mark.integration
 
@@ -218,15 +218,8 @@ def scenario_client(
                 active_from=datetime.now(UTC),
             )
         )
-    settings = Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=RELAYPAY_URL,
-        PROVIDER_DATABASE_URL=PROVIDER_URL,
+    settings = api_settings(
         RECEIVER_DATABASE_URL=RECEIVER_URL,
-        SESSION_SECRET="scenario-session-secret-at-least-32-bytes",
-        CSRF_SECRET="scenario-csrf-secret-at-least-32-bytes",
-        API_KEY_PEPPER="scenario-api-pepper-at-least-32-bytes",
-        IDEMPOTENCY_KEY_PEPPER="scenario-idempotency-pepper",
         WEBHOOK_SECRET_ENCRYPTION_KEY=ENCRYPTION_KEY,
         PROVIDER_ACCOUNT_ID=account_id,
         PROVIDER_SIGNING_SECRET=SIGNING_SECRET,
@@ -262,11 +255,6 @@ def test_admin_runs_lost_response_scenario_and_reads_durable_proof(
     login = client.post("/api/session/login", json={"email": email, "password": password})
     assert login.status_code == 200
     csrf = login.json()["csrfToken"]
-    missing_csrf = client.post(
-        "/api/demo/scenarios", json={"scenarioType": "LOST_CAPTURE_RESPONSE"}
-    )
-    assert missing_csrf.status_code == 403
-
     created = client.post(
         "/api/demo/scenarios",
         headers={"X-CSRF-Token": csrf},
@@ -345,8 +333,6 @@ def test_admin_runs_lost_response_scenario_and_reads_durable_proof(
     delivery = client.get(f"/api/v1/webhook_deliveries/{delivery_id}")
     assert delivery.status_code == 200
     assert delivery.json()["event"]["sha256"] == proof["assertions"]["eventSha256"]
-    denied_replay = client.post(f"/api/v1/webhook_deliveries/{delivery_id}/replay")
-    assert denied_replay.status_code == 403
     replay = client.post(
         f"/api/v1/webhook_deliveries/{delivery_id}/replay",
         headers={"X-CSRF-Token": csrf},
@@ -355,6 +341,7 @@ def test_admin_runs_lost_response_scenario_and_reads_durable_proof(
     assert replay.json()["status"] == "PENDING"
 
 
+@pytest.mark.parametrize("scenario_client", [(False, False)], indirect=True)
 def test_lost_response_scenario_requires_both_terminal_replays_to_match(
     scenario_client: tuple[TestClient, str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

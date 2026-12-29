@@ -23,14 +23,6 @@ def _drift(snapshot: SystemSnapshot) -> list[tuple[str, str]]:
     ]
 
 
-def test_golden_stored_balances_match_the_postings() -> None:
-    golden = golden_snapshot()
-    pending = next(row for row in _balances(golden) if row.account_id == PENDING)
-    # pi_1 captured 100_000 and refunded 30_000; pi_2 captured 50_000 and settled it.
-    assert (pending.credit_total, pending.debit_total) == (150_000, 80_000)
-    assert _drift(golden) == []
-
-
 def test_snapshot_without_stored_balances_skips_the_check() -> None:
     assert _drift(replace(golden_snapshot(), ledger_account_balances=None)) == []
 

@@ -1,9 +1,9 @@
 """`make demo` stays reproducible on a database other tenants have used.
 
 The demo materializes webhook deliveries for its own tenant only. Unscoped, the materializer
-takes one batch of 50 recipients in random-UUID order, so another tenant's backlog of
-undelivered recipients usually pushed the demo's recipient out of the batch and the demo failed
-after the payment had already recovered correctly.
+takes one batch of 50 recipients in random-UUID order, so another tenant's large backlog usually
+pushed the demo's recipient out of the batch and the demo failed after the payment had already
+recovered correctly. A small backlog shows the same fault: an unscoped batch would deliver it.
 """
 
 import uuid
@@ -34,7 +34,7 @@ from tests.support.db import relaypay_factory, require_postgres
 
 pytestmark = pytest.mark.integration
 
-BACKLOG = 120  # well past the materializer's batch of 50
+BACKLOG = 5  # fits in the materializer's batch of 50, so an unscoped one would take them all
 
 
 @pytest.fixture

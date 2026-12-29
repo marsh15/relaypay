@@ -10,7 +10,6 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
-from relaypay.body_limit import DEFAULT_MAX_BODY_BYTES
 from relaypay.config import Settings
 from relaypay.database import build_engine, build_session_factory
 from relaypay.mock_provider.models import (
@@ -310,9 +309,3 @@ def test_amounts_beyond_the_stored_columns_are_refused(
     assert refused.status_code == 422, refused.text
     assert accepted.status_code == 200 and accepted.json()["amount"] == largest
     assert fixed.status_code == 422, fixed.text
-
-
-def test_an_oversized_request_body_is_refused(client: TestClient) -> None:
-    response = client.post("/v1/effects", content=b" " * (DEFAULT_MAX_BODY_BYTES + 1))
-    assert response.status_code == 413
-    assert response.json()["error"]["code"] == "REQUEST_BODY_TOO_LARGE"

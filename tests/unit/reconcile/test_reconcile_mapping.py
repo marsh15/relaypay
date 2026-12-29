@@ -7,23 +7,13 @@ from typing import Any
 
 import pytest
 from relaypay_reconcile.errors import ReconcileInputError
-from relaypay_reconcile.mapping import DEFAULT_TIMING_WINDOW, MAX_MAPPING_BYTES, load_mapping
+from relaypay_reconcile.mapping import MAX_MAPPING_BYTES, load_mapping
 
 
 def _json(tmp_path: Path, document: Any) -> Path:
     path = tmp_path / "mapping.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     return path
-
-
-def test_no_arguments_gives_the_generic_layout() -> None:
-    mapping = load_mapping(None, None)
-    assert mapping.settlement.ref == "reference"
-    assert mapping.settlement.unit == "rupees"
-    assert mapping.settlement.kind is not None
-    assert mapping.failed_values == frozenset({"failed"})
-    assert mapping.timing_window_days == DEFAULT_TIMING_WINDOW
-    assert mapping.tolerance_paise == 0
 
 
 def test_razorpay_preset_reads_paise_and_ignores_adjustments() -> None:

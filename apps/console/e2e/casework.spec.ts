@@ -119,6 +119,10 @@ test("a dispute is recorded, drafted, approved by a second person and submitted"
 
   await page.getByRole("link", { name: "← Disputes" }).click();
   await expect(page.getByRole("row", { name: reference })).toContainText(/Due in (1 day|23 hours)/);
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expectAccessible(page);
+  await page.setViewportSize(desktop!);
   await page.getByRole("link", { name: reference }).click();
 
   await page.getByRole("button", { name: "Draft the reply" }).click();

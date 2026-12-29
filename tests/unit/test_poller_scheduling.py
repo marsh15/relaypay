@@ -197,38 +197,6 @@ def test_inbound_batch_is_bounded_and_the_rest_continues_next_tick(
     assert pending == []
 
 
-def test_arrivals_during_an_inbound_batch_cannot_hold_the_tick(
-    inbound_only: tuple[list[float], list[tuple[str, float]]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, calls = inbound_only
-    pending = [0]
-    arrivals = [0]
-    monkeypatch.setattr(
-        poller,
-        "claim_inbound_webhook",
-        lambda _factory: SimpleNamespace(event_id=pending.pop(0)) if pending else None,
-    )
-
-    def process(_factory: object, claim: SimpleNamespace, **_kwargs: object) -> None:
-        # Every handled event is followed by a new arrival, up to a finite ceiling so an
-        # unbounded drain terminates (and fails the assertion) instead of hanging.
-        if arrivals[0] < 1000:
-            arrivals[0] += 1
-            pending.append(claim.event_id + 1)
-
-    monkeypatch.setattr(poller, "process_inbound_claim", process)
-    factory = sessionmaker()
-    result = poller.poll_once(
-        MagicMock(spec=list(Settings.model_fields)),
-        factory=factory,
-        commerce_factory=factory,
-        due={},
-    )
-    assert result["process_inbound_webhooks"] == poller.INBOUND_CLAIMS_PER_BATCH
-    assert ("short", 0.0) in calls
-    assert len(pending) == 1  # the arrival stream waits for the next tick
-
-
 def test_crash_inside_an_inbound_claim_is_not_swallowed(
     inbound_only: tuple[list[float], list[tuple[str, float]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

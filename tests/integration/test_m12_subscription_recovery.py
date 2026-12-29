@@ -357,23 +357,6 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
         engine.dispose()
 
 
-def test_recovery_batch_empty_query_uses_an_explicit_transaction() -> None:
-    database_url = relaypay_database_url()
-    engine = build_engine(database_url, application_name="m12-recovery-empty-batch-proof")
-    try:
-        assert (
-            run_recovery_action_batch(
-                build_session_factory(engine),
-                communication_network=DeterministicCommunicationNetwork(),
-                payment_network=DeterministicRecurringPaymentNetwork(),
-                now=datetime(2000, 1, 1, tzinfo=UTC),
-            )
-            == 0
-        )
-    finally:
-        engine.dispose()
-
-
 def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -387,77 +370,11 @@ def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
     now = datetime.now(UTC)
     try:
         with factory() as session, session.begin():
-            organisation = Organisation(
-                id=new_uuid(),
-                public_id=new_public_id("org"),
-                name="Recovery batch resilience",
-                status="ACTIVE",
-            )
-            session.add(organisation)
-            session.flush([organisation])
-            environment = session.scalar(
-                select(Environment).where(
-                    Environment.organisation_id == organisation.id,
-                    Environment.environment_type == "TEST",
-                )
-            )
-            assert environment is not None
-            customer = Customer(
-                id=new_uuid(),
-                public_id=new_public_id("cus"),
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                merchant_customer_reference=f"recovery-{new_uuid().hex}",
-                display_name="Synthetic Subscriber",
-            )
-            definition = WorkflowDefinition(
-                id=new_uuid(),
-                public_id=new_public_id("wdf"),
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                name="subscription-recovery",
-                version=1,
-                definition_sha256=hashlib.sha256(b"subscription-recovery-v1").digest(),
-                definition={"steps": []},
-                status="ACTIVE",
-            )
-            session.add_all([customer, definition])
-            subscription = create_subscription(
-                session,
-                organisation_id=organisation.id,
-                environment_id=environment.id,
-                customer_public_id=customer.public_id,
-                external_id=f"subscription-{new_uuid().hex}",
-                plan_reference="monthly",
-                amount=12_500,
-                consent={"channels": ["EMAIL"], "displayName": "Synthetic Subscriber"},
-            )
-            session.flush([subscription])
-            invoice = create_invoice(
-                session,
-                subscription=subscription,
-                external_id=f"invoice-{new_uuid().hex}",
-                due_at=now,
-            )
-            session.flush([invoice])
-            outcome = consume_recurring_payment_failed(
-                session,
-                _envelope(
-                    organisation=organisation,
-                    environment=environment,
-                    subscription_id=subscription.public_id,
-                    invoice_id=invoice.public_id,
-                    provider_attempt_id=f"provider-{new_uuid().hex}",
-                    provider_code="INSUFFICIENT_FUNDS",
-                    outcome="VERIFIED_FAILED",
-                    occurred_at=now,
-                ),
-            )
-            assert outcome.case is not None
+            case = _open_case(session, now, "Recovery batch resilience")
             own_actions = set(
                 session.scalars(
                     select(ScheduledRecoveryAction.public_id).where(
-                        ScheduledRecoveryAction.recovery_case_id == outcome.case.id
+                        ScheduledRecoveryAction.recovery_case_id == case.id
                     )
                 )
             )

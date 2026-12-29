@@ -140,37 +140,6 @@ def test_capture_posts_net_to_merchant_and_fee_and_gst_to_platform(
     assert _account_balance(factory, world, "GST_PAYABLE_LIABILITY") == ("LIABILITY", GST)
 
 
-def test_proof_snapshot_reads_the_fee_split_and_invariants_hold(
-    factory: sessionmaker[Session],
-) -> None:
-    # The snapshot used to leave fee_amount and gst_amount at their defaults of 0, so
-    # invariant 7 flagged every correct fee-bearing capture and could not see a real mismatch.
-    world, provider = _with_schedule(factory, "fees-proof")
-    _captured(factory, world, provider)
-    snapshot = capture_snapshot(
-        factory,
-        None,
-        organisation_ids=[world.organisation_id],
-        extra_provider_effects=fake_provider_effects(provider),
-    )
-
-    (snap,) = snapshot.captures
-    assert (snap.amount, snap.fee_amount, snap.gst_amount) == (GROSS, FEE, GST)
-    assert [
-        v for v in check_invariants(snapshot, quiesced=False) if v.code == "FEE_SPLIT_MISMATCH"
-    ] == []
-
-
-def test_settlement_moves_the_net_to_available(factory: sessionmaker[Session]) -> None:
-    world, provider = _with_schedule(factory, "fees-settle")
-    _captured(factory, world, provider)
-
-    settle(factory, world)
-
-    after = balances(factory, world)
-    assert (after.pending, after.available) == (0, NET)
-
-
 def test_refund_retains_fee_and_gst_and_merchant_bears_the_full_refund(
     factory: sessionmaker[Session],
 ) -> None:

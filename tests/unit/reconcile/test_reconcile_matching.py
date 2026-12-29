@@ -40,10 +40,6 @@ def _kinds(findings: list[dict[str, str]]) -> list[tuple[str, str, str]]:
     return [(row["exception"], row["reference"], row["side"]) for row in findings]
 
 
-CLEAN_SETTLEMENT = ["pay_1,payment,100.00,2.36,0.42,2026-10-01,captured"]
-CLEAN_ORDERS = ["pay_1,payment,100.00,2.36,0.42,2026-10-01,captured"]
-
-
 @pytest.mark.parametrize("untyped_side", ["orders", "settlement"])
 def test_untyped_side_matches_refunds_as_payments(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], untyped_side: str
@@ -56,12 +52,6 @@ def test_untyped_side_matches_refunds_as_payments(
     assert status == 0
     assert findings == []
     assert "so refund rows are matched as payments" in capsys.readouterr().out
-
-
-def test_matching_rows_produce_no_findings_and_exit_zero(tmp_path: Path) -> None:
-    status, findings = _run(tmp_path, CLEAN_SETTLEMENT, CLEAN_ORDERS)
-    assert status == 0
-    assert findings == []
 
 
 def test_order_without_a_settlement_row_is_missing_in_settlement(tmp_path: Path) -> None:

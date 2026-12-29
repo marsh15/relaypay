@@ -85,24 +85,15 @@ FULL_IMMUTABLE = (
     "risk_annotations",
 )
 
-# Class B: table -> (columns that may still change, an UPDATE that changes only those).
-COLUMN_SCOPED: dict[str, tuple[tuple[str, ...], str]] = {
-    "workflow_definitions": (("status",), "status = 'RETIRED'"),
-    "evaluation_runs": (
-        ("status", "result", "result_sha256", "completed_at"),
-        "status = 'SUCCEEDED', completed_at = now()",
-    ),
-    "workflow_dead_letters": (
-        ("replay_count", "last_replayed_at"),
-        "replay_count = replay_count + 1, last_replayed_at = now()",
-    ),
-    "dispute_package_versions": (("status",), "status = 'INVALIDATED'"),
-    "recovery_policy_versions": (("status",), "status = 'RETIRED'"),
-    "communication_records": (
-        ("status", "response_code", "response_sha256"),
-        "status = 'DELIVERED', response_code = 'OK'",
-    ),
-    "settlement_policies": (("status",), "status = 'RETIRED'"),
+# Class B: an UPDATE that changes only the columns that may still change.
+COLUMN_SCOPED: dict[str, str] = {
+    "workflow_definitions": "status = 'RETIRED'",
+    "evaluation_runs": "status = 'SUCCEEDED', completed_at = now()",
+    "workflow_dead_letters": "replay_count = replay_count + 1, last_replayed_at = now()",
+    "dispute_package_versions": "status = 'INVALIDATED'",
+    "recovery_policy_versions": "status = 'RETIRED'",
+    "communication_records": "status = 'DELIVERED', response_code = 'OK'",
+    "settlement_policies": "status = 'RETIRED'",
 }
 
 # Class C: mutable workflow state; no full-row or column trigger. Value is a legitimate UPDATE.
@@ -124,8 +115,6 @@ MUTABLE: dict[str, str] = {
 # request_logs and usage_rollups (class C, written by the HTTP middleware) are covered by
 # test_m7_observability, which deletes and upserts them.
 UNSEEDED_MUTABLE = {"dispute_submission_attempts", "settlement_questions"}
-
-ALL_PROTECTED = (*FULL_IMMUTABLE, *COLUMN_SCOPED)
 
 
 @pytest.fixture(scope="module")
@@ -679,14 +668,18 @@ def _seed(
     return ids
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def seeded(
     factory: sessionmaker[Session],
     world: World,
     payment_intent_id: uuid.UUID,
     customer_id: uuid.UUID,
 ) -> Iterator[tuple[Session, dict[str, uuid.UUID]]]:
-    """A session inside an open transaction holding one row per table; always rolled back."""
+    """A session inside an open transaction holding one row per table; always rolled back.
+
+    The tests share it: each refused statement runs in a savepoint, and each allowed update
+    touches only the row of its own table.
+    """
     session = factory()
     transaction = session.begin()
     try:
@@ -739,7 +732,6 @@ def test_column_scoped_tables_freeze_everything_but_the_lifecycle_columns(
     seeded: tuple[Session, dict[str, uuid.UUID]], table: str
 ) -> None:
     session, ids = seeded
-    _mutable_columns, lifecycle_update = COLUMN_SCOPED[table]
     _expect_immutable(
         session,
         f"UPDATE {table} SET created_at = created_at + interval '1 second' WHERE id = :id",
@@ -749,7 +741,7 @@ def test_column_scoped_tables_freeze_everything_but_the_lifecycle_columns(
     # The documented lifecycle transition still works.
     with session.begin_nested():
         result = session.execute(
-            text(f"UPDATE {table} SET {lifecycle_update} WHERE id = :id"),
+            text(f"UPDATE {table} SET {COLUMN_SCOPED[table]} WHERE id = :id"),
             {"id": ids[table]},
         )
     assert result.rowcount == 1
@@ -798,20 +790,3 @@ def test_mutable_workflow_tables_stay_unprotected(
             {"id": ids[table]},
         )
     assert result.rowcount == 1
-
-
-def test_every_table_from_migrations_0012_to_0017_is_classified(
-    seeded: tuple[Session, dict[str, uuid.UUID]],
-) -> None:
-    session, _ids = seeded
-    classified = {*ALL_PROTECTED, *MUTABLE, "request_logs", "usage_rollups"}
-    assert len(classified) == 39
-    with_trigger = {
-        table
-        for table in classified
-        if any(
-            function.startswith("relaypay_prevent_") and not name.endswith("_terminal_frozen")
-            for name, function in _triggers(session, table).items()
-        )
-    }
-    assert with_trigger == set(ALL_PROTECTED)

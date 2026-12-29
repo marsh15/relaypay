@@ -7,32 +7,20 @@ from relaypay.database import build_engine, build_session_factory
 from relaypay.identity.models import Organisation, OrganisationMembership, SessionRecord, User
 from relaypay.identity.security import hash_password
 from relaypay.ids import new_public_id
-from relaypay.payments.models import Customer, PaymentIntent
 from sqlalchemy import delete, select
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from apps.api.main import create_app
-from tests.support.db import provider_database_url, receiver_database_url, relaypay_database_url
+from tests.support.db import receiver_database_url, relaypay_factory
+from tests.support.operator_http import admin_client, api_settings, console_user
+from tests.support.world import build_world, create_payment
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=relaypay_database_url(),
-        PROVIDER_DATABASE_URL=provider_database_url(),
-        RECEIVER_DATABASE_URL=receiver_database_url(),
-        SESSION_SECRET="session-secret-for-tests-at-least-32-bytes",
-        CSRF_SECRET="csrf-secret-for-tests-at-least-32-bytes",
-        API_KEY_PEPPER="api-key-pepper-for-tests-at-least-32-bytes",
-        IDEMPOTENCY_KEY_PEPPER="idempotency-pepper-tests",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-session-tests",
-        PROVIDER_SIGNING_SECRET="provider-signing-test",
-        PROVIDER_CONTROL_SECRET="provider-control-test",
-        RECEIVER_WEBHOOK_SECRET="receiver-webhook-test",
-    )
+    return api_settings(RECEIVER_DATABASE_URL=receiver_database_url())
 
 
 @pytest.fixture
@@ -205,53 +193,24 @@ def test_retry_lookup_contract_rejects_manual_outcome_assertion(
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-def test_evidence_is_admin_only_tenant_scoped_bounded_and_redacted(
-    client: TestClient, settings: Settings, seeded_admin: tuple[str, str]
-) -> None:
-    email, password = seeded_admin
-    engine = build_engine(
-        settings.RELAYPAY_DATABASE_URL.get_secret_value(), application_name="evidence-api-test"
-    )
-    factory = build_session_factory(engine)
-    with factory() as session, session.begin():
-        user = session.scalar(select(User).where(User.email_normalized == email.casefold()))
-        assert user is not None
-        membership = session.scalar(
-            select(OrganisationMembership).where(OrganisationMembership.user_id == user.id)
-        )
-        assert membership is not None
-        customer = Customer(
-            public_id=new_public_id("cus"),
-            organisation_id=membership.organisation_id,
-            merchant_customer_reference=new_public_id("cus"),
-            display_name="Evidence customer",
-        )
-        session.add(customer)
-        session.flush()
-        payment = PaymentIntent(
-            public_id=new_public_id("pay"),
-            organisation_id=membership.organisation_id,
-            customer_id=customer.id,
-            merchant_reference=new_public_id("pay"),
-            amount=12_500,
-            currency="INR",
-        )
-        session.add(payment)
-        session.flush()
-        payment_id = payment.public_id
-    login = client.post("/api/session/login", json={"email": email, "password": password})
-    assert login.status_code == 200
-    response = client.get(f"/api/v1/payment_intents/{payment_id}/evidence")
-    assert response.status_code == 200
-    assert response.json()["limits"] == {"perCollection": 100}
-    assert "encrypted_secret" not in response.text
-    assert "response_bytes" not in response.text
+def test_evidence_is_admin_only_bounded_and_kept_inside_the_organisation() -> None:
+    with relaypay_factory("evidence-api-test") as factory:
+        world = build_world(factory, label="evidence-own")
+        payment = create_payment(factory, world)
+        foreign = create_payment(factory, build_world(factory, label="evidence-other"))
+        email = console_user(factory, world, role="ORGANISATION_ADMIN")
+    with admin_client(email) as client:
+        response = client.get(f"/api/v1/payment_intents/{payment}/evidence")
+        assert response.status_code == 200
+        assert response.json()["limits"] == {"perCollection": 100}
 
-    client.cookies.clear()
-    denied = client.get(
-        f"/api/v1/payment_intents/{payment_id}/evidence",
-        headers={"Authorization": "Bearer synthetic-merchant-key"},
-    )
-    assert denied.status_code == 403
-    assert denied.json()["error"]["code"] == "ADMIN_SESSION_REQUIRED"
-    engine.dispose()
+        refused = client.get(f"/api/v1/payment_intents/{foreign}/evidence")
+        assert (refused.status_code, refused.json()["error"]["code"]) == (404, "NOT_FOUND")
+
+        client.cookies.clear()
+        denied = client.get(
+            f"/api/v1/payment_intents/{payment}/evidence",
+            headers={"Authorization": "Bearer synthetic-merchant-key"},
+        )
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "ADMIN_SESSION_REQUIRED"

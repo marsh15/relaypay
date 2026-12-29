@@ -41,7 +41,9 @@ signed, identity-bound not-found is a provider statement.
 
 - `tests/integration/test_f4_signed_not_found.py`: within-grace polling past the review limit,
   after-grace failure, the admin backlog clearing on the next lookup, and a refund reservation being
-  freed. An effect that exists always wins.
+  freed.
+- `tests/integration/test_operator_answers.py`: an effect that exists wins over a not-found answer
+  (`test_the_package_quotes_the_answer_that_finished_the_charge`).
 - `tests/unit/test_provider_not_found_classification.py`: classification of signed, unsigned,
   foreign-key, mismatched, and extra-field bodies.
 - Per the commit message, disabling the grace branches turns four tests red.

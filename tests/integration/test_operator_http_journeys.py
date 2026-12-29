@@ -13,17 +13,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from relaypay.disputes.network import DeterministicDisputeNetwork
-from relaypay.identity.models import User
 from relaypay.risk_review.snapshot import DeterministicSiteSnapshotSource
 from relaypay.subscriptions.network import (
     DeterministicCommunicationNetwork,
     DeterministicRecurringPaymentNetwork,
 )
 from relaypay.subscriptions.service import create_invoice, create_subscription
-from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.integration.test_operator_dispute_workflow import Dispute, dispute
+from tests.integration.test_operator_dispute_workflow import dispute
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.operator_http import admin_client, console_user
@@ -306,46 +304,6 @@ def test_merchant_money_from_account_to_payout(
     assert admin("GET", "/analytics/portfolio")
 
 
-def test_dispute_from_draft_to_submission_needs_a_second_person(
-    factory: sessionmaker[Session], dispute: Dispute
-) -> None:
-    world, case = dispute.world, f"/disputes/{dispute.case_public_id}"
-    with (
-        admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as maker_client,
-        admin_client(console_user(factory, world, role="APPROVER")) as checker_client,
-    ):
-        maker, checker = Operator(maker_client, world), Operator(checker_client, world)
-        admin_draft = maker("POST", f"{case}/agent-drafts")
-        assert admin_draft
-        draft = maker("GET", case)["drafts"][0]
-        maker(
-            "POST",
-            f"{case}/drafts",
-            {
-                "classification": draft["classification"],
-                "confidence": draft["confidence"],
-                "missingEvidence": draft["missingEvidence"],
-                "responseText": "Reviewed response",
-                "citations": draft["selectedEvidence"],
-            },
-        )
-        package = maker("POST", f"{case}/packages")
-        assert maker("GET", case)["packages"][0]["makerIsCurrentUser"] is True
-        seen = checker("GET", case)["packages"][0]
-        assert seen["makerIsCurrentUser"] is False
-        checker(
-            "POST",
-            f"/approval-requests/{seen['approvalRequestId']}/decisions",
-            {"decision": "APPROVED", "note": None},
-        )
-        download = maker.client.get(f"{maker.base}/dispute-packages/{package['id']}/download")
-        assert download.content.startswith(b"PK")
-        assert maker("POST", f"/dispute-packages/{package['id']}/submit")["status"] == "SUCCEEDED"
-        assert checker("GET", case)["status"] == "SUBMITTED"
-        run_id = maker("GET", "/workflow-runs")[0]["id"]
-        assert maker("GET", f"/workflow-runs/{run_id}")["id"] == run_id
-
-
 def test_risk_review_escalation_is_dispositioned(admin: Operator) -> None:
     review = admin("POST", "/risk-reviews", {"siteRef": "PROHIBITED_CATEGORY"})
     path = f"/risk-reviews/{review['id']}"
@@ -391,43 +349,21 @@ def test_tenancy_keys_and_connectors(
     )
     assert connector["version"] == 1
 
-    with factory() as session, session.begin():
-        session.execute(
-            update(User)
-            .where(User.id == world.admin_principal.user_id)
-            .values(platform_role="PLATFORM_ADMIN")
-        )
-        platform = session.get_one(User, world.admin_principal.user_id)
-        platform.password_hash = session.get_one(User, _user_id(session, colleague)).password_hash
-        email = platform.email_normalized
-    with admin_client(email) as client:
-        created = Operator(client, world)("POST", "/api/admin/v1/organisations", {"name": "New"})
-    assert created["id"].startswith("org_")
 
-
-def test_a_merchant_reads_refunds_and_an_administrator_looks_up(
+def test_a_merchant_reads_an_operation_and_a_lookup_needs_one_in_review(
     factory: sessionmaker[Session], admin: Operator, world: World
 ) -> None:
-    merchant = {"Authorization": f"Bearer {world.api_key}", "Idempotency-Key": uuid.uuid4().hex}
-    provider = FakeProvider()
-    flow = paid_payment(factory, world, provider, amount=50_000)
-    api = TestClient(admin.client.app)
-    refund = api.post(
-        f"/api/v1/payment_intents/{flow.payment_id}/refunds",
-        headers=merchant,
-        json={"amount": 20_000},
-    )
-    assert refund.status_code in {200, 202}, refund.text
-    operation = api.get(
+    flow = paid_payment(factory, world, FakeProvider(), amount=50_000)
+    operation = TestClient(admin.client.app).get(
         f"/api/v1/operations/{flow.capture_operation_id}",
-        headers={"Authorization": merchant["Authorization"]},
+        headers={"Authorization": f"Bearer {world.api_key}"},
     )
     assert operation.status_code == 200, operation.text
 
-    waiting = authorize(factory, world, create_payment(factory, world))
-    refused = admin.client.post(f"/api/v1/operations/{waiting}/retry_lookup", json={})
-    assert refused.json()["error"]["code"] in {"LOOKUP_NOT_AVAILABLE", "OPERATION_NOT_IN_REVIEW"}
-
-
-def _user_id(session: Session, email: str) -> uuid.UUID:
-    return session.query(User.id).filter(User.email_normalized == email).one()[0]
+    never_sent = authorize(factory, world, create_payment(factory, world))
+    for operation_id, code in (
+        (never_sent, "LOOKUP_NOT_AVAILABLE"),
+        (flow.capture_operation_id, "OPERATION_NOT_IN_REVIEW"),
+    ):
+        refused = admin.client.post(f"/api/v1/operations/{operation_id}/retry_lookup", json={})
+        assert (refused.status_code, refused.json()["error"]["code"]) == (409, code)

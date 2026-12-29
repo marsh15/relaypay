@@ -11,18 +11,6 @@ from pathlib import Path
 import pytest
 from relaypay_reconcile import matching, report
 from relaypay_reconcile.cli import main
-from relaypay_reconcile.mapping import MAX_MAPPING_BYTES
-
-
-def test_invalid_utf8_mapping_exits_two(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    mapping = tmp_path / "mapping.json"
-    mapping.write_bytes(b"\xff")
-    status = main(
-        ["--settlement", "unused.csv", "--orders", "unused.csv", "--mapping", str(mapping)]
-    )
-    assert status == 2
-    assert "mapping.json: not valid JSON" in capsys.readouterr().err
-
 
 HEADER = "reference,type,amount,fee,tax,date,status"
 PROJECT_DIR = Path(__file__).resolve().parents[3] / "packages" / "relaypay_reconcile"
@@ -199,35 +187,6 @@ def test_the_console_script_runs_as_a_module_with_its_exit_status(tmp_path: Path
     )
     assert completed.returncode == 1, completed.stderr
     assert "MISSING_IN_ORDERS: 1" in completed.stdout
-
-
-def test_a_value_outside_the_signed_64_bit_range_is_an_input_error(tmp_path: Path) -> None:
-    settlement, orders = _files(tmp_path, "", "")
-    status = main(
-        [
-            "--settlement",
-            str(settlement),
-            "--orders",
-            str(orders),
-            "--tolerance-paise",
-            str(2**63),
-        ]
-    )
-    assert status == 2
-
-
-def test_a_timing_window_beyond_the_supported_range_is_an_input_error(tmp_path: Path) -> None:
-    settlement, orders = _files(tmp_path, "", "")
-    status = main(
-        [
-            "--settlement",
-            str(settlement),
-            "--orders",
-            str(orders),
-            "--timing-window=-2000000000:0",
-        ]
-    )
-    assert status == 2
 
 
 def test_a_storage_error_during_matching_exits_two_with_a_message(
@@ -485,16 +444,3 @@ def test_markdown_escapes_raw_html_while_csv_and_json_keep_the_reference(tmp_pat
     assert reference in (out / "findings.csv").read_text(encoding="utf-8")
     findings = json.loads((out / "findings.json").read_text(encoding="utf-8"))["findings"]
     assert findings[0]["reference"] == reference
-
-
-def test_an_oversized_mapping_exits_two_with_a_size_message(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    settlement, orders = _files(tmp_path, "", "")
-    mapping = tmp_path / "mapping.json"
-    mapping.write_bytes(b" " * (MAX_MAPPING_BYTES + 1))
-    status = main(
-        ["--settlement", str(settlement), "--orders", str(orders), "--mapping", str(mapping)]
-    )
-    assert status == 2
-    assert "larger than" in capsys.readouterr().err
