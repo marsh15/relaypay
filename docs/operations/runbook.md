@@ -145,14 +145,22 @@ resolves through lookups, because polling remains the guarantee.
 
 ## Redpanda and the outbox
 
-Redpanda is a startup dependency of the poller, and the outbox publish step uses it on every tick:
+Redpanda is a startup dependency of the poller, and the outbox publish step uses it when an event is due:
 
 - Compose starts the `poller` service only after the Redpanda healthcheck passes (`depends_on`).
-- `apps/worker/poller.py` runs the scheduled batches first, then builds a Kafka producer for the
-  publish step. The producer's constructor auto-detects the broker version using its library defaults.
-  With the broker down, construction fails, the tick logs `postgres_poller_iteration_failed`, counts one
-  `relaypay_worker_failures_total{task="publish_business_events"}`, and the publish step is skipped. The rows
-  stay unpublished and are sent once the broker is back.
+- `apps/worker/poller.py` runs the scheduled batches first, then the publish step. It keeps one Kafka
+  producer from tick to tick. Without one, it first asks PostgreSQL whether an event is due and builds
+  a producer only then, before it claims the event. The constructor auto-detects the broker version.
+- With the broker down and an event due, construction fails, the tick logs
+  `postgres_poller_iteration_failed`, counts one
+  `relaypay_worker_failures_total{task="publish_business_events"}`, and claims nothing. The rows stay
+  unpublished, with their `publish_attempts` and order unchanged, and are sent once the broker is back.
+- With the broker down and no event due, nothing fails and nothing is reported. To check the broker
+  itself, run `docker compose exec redpanda rpk cluster info`.
+- A kept producer that has lost its connection is dropped before anything is claimed. After any failed
+  publish it is closed too, and the next tick with a due event builds a new one. A broker that hangs
+  without closing the connection is noticed only by sending: that one event is retried after its
+  backoff, and the tick takes up to 20 seconds (5 for metadata, 10 for the acknowledgement, 5 to close).
 - The batches are not gated on the broker. An ordinary batch failure is logged as
   `postgres_poller_task_failed` and later tasks still run. Each attempted task advances only its
   own deadline, so skipped hourly forecasts and five-second expiry scans are not postponed by
@@ -160,7 +168,8 @@ Redpanda is a startup dependency of the poller, and the outbox publish step uses
   intact. Injected process crashes still escape immediately.
 
 `tests/unit/test_poller_scheduling.py` exercises cadence, batch failure isolation, a simulated
-publisher-construction outage, and injected crashes. A live broker-stop drill is recorded in
+publisher-construction outage, the kept producer and its replacement, and injected crashes.
+`tests/integration/test_m10_agent_runtime.py` checks that a dead broker claims nothing. A live broker-stop drill is recorded in
 [evidence/2026-12-13.md](../evidence/2026-12-13.md). Nothing in
 this repository consumes the stream, and financial correctness does not depend on it.
 

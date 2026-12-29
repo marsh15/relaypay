@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import httpx
-from relaypay.agent_runtime.events import RedpandaPublisher, publish_one
+from relaypay.agent_runtime.events import RedpandaPublisher, event_due, publish_one
 from relaypay.config import Settings, get_settings
 from relaypay.connectors.service import claim_inbound_webhook, process_inbound_claim
 from relaypay.database import build_engine, build_session_factory
@@ -151,17 +151,54 @@ def _record_settlement_forecasts(factory: sessionmaker[Session], settings: Setti
     return run_forecast_batch(factory)
 
 
+class KeptPublisher:
+    """The Kafka producer kept from round to round, because connecting takes 0.1 s."""
+
+    def __init__(self) -> None:
+        self.current: RedpandaPublisher | None = None
+
+    def close(self) -> None:
+        publisher, self.current = self.current, None
+        if publisher is not None:
+            publisher.close()
+
+
+def _publish_business_events(
+    factory: sessionmaker[Session], settings: Settings, kept: KeptPublisher
+) -> int:
+    # Be connected before claiming. An event that is claimed but cannot be sent waits out a
+    # backoff, so a broker outage would make it late and let newer events overtake it.
+    if kept.current is not None and not kept.current.connected():
+        kept.close()
+    if kept.current is None:
+        if not event_due(factory, now=datetime.now(UTC)):
+            return 0
+        kept.current = RedpandaPublisher(settings.REDPANDA_BROKERS)
+    published = 0
+    try:
+        while published < OUTBOX_DRAIN_CAP and publish_one(
+            factory, kept.current, now=datetime.now(UTC)
+        ):
+            published += 1
+    except Exception:
+        # The failed record may still sit in this producer, which must not send it later.
+        kept.close()
+        raise
+    return published
+
+
 def poll_once(
     settings: Settings,
     *,
     factory: sessionmaker[Session] | None = None,
     commerce_factory: sessionmaker[Session] | None = None,
     due: dict[str, float] | None = None,
+    publisher: KeptPublisher | None = None,
 ) -> dict[str, int]:
     """Run due batches independently and advance only their own deadlines.
 
-    Callers that pass a persistent factory avoid per-tick engine churn; standalone callers get
-    disposable engines. Ordinary batch failures are logged without starving later tasks.
+    Callers that pass persistent factories and a publisher avoid per-tick churn; standalone callers
+    get disposable ones. Ordinary batch failures are logged without starving later tasks.
     """
     owned_relay_engine: Engine | None = None
     owned_commerce_engine: Engine | None = None
@@ -177,7 +214,7 @@ def poll_once(
             application_name="relaypay-inbound-commerce",
         )
         commerce_factory = build_session_factory(owned_commerce_engine)
-    event_publisher: RedpandaPublisher | None = None
+    kept = publisher or KeptPublisher()
     try:
         now = time.monotonic()
         results: dict[str, int] = {}
@@ -196,17 +233,11 @@ def poll_once(
                     due[task] = time.monotonic() + SCHEDULE_SECONDS[task]
             maybe_crash("poller.between_tasks")
         with operations_metrics().worker_timer(PUBLISH_TASK):
-            event_publisher = RedpandaPublisher(settings.REDPANDA_BROKERS)
-            published = 0
-            while published < OUTBOX_DRAIN_CAP and int(
-                publish_one(factory, event_publisher, now=datetime.now(UTC))
-            ):
-                published += 1
-        results["published"] = published
+            results["published"] = _publish_business_events(factory, settings, kept)
         return results
     finally:
-        if event_publisher is not None:
-            event_publisher.close()
+        if publisher is None:
+            kept.close()
         if owned_relay_engine is not None:
             owned_relay_engine.dispose()
         if owned_commerce_engine is not None:
@@ -315,6 +346,7 @@ def main() -> None:
     factory = build_session_factory(engine)
     commerce_factory = build_session_factory(commerce_engine)
     next_due: dict[str, float] = {}
+    publisher = KeptPublisher()
     try:
         while True:
             try:
@@ -323,12 +355,14 @@ def main() -> None:
                     factory=factory,
                     commerce_factory=commerce_factory,
                     due=next_due,
+                    publisher=publisher,
                 )
             except Exception:
                 logger.exception("postgres_poller_iteration_failed")
             operations_metrics().poller_last_round.set_to_current_time()
             time.sleep(1)
     finally:
+        publisher.close()
         commerce_engine.dispose()
         engine.dispose()
 
