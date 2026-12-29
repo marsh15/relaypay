@@ -4,6 +4,7 @@ import hmac
 import httpx
 
 from relaypay.connectors.protocols import ConnectorError, ConnectorRequest
+from relaypay.outbound_tls import outbound_tls_context
 from relaypay.provider_operations.service_types import ProviderObservation
 from relaypay.signatures import constant_time_equal
 
@@ -34,6 +35,7 @@ class SignedHTTPConnectorAdapter:
             content=command.body,
             headers={"Content-Type": "application/json"},
             timeout=self.timeout_seconds,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 
@@ -41,6 +43,7 @@ class SignedHTTPConnectorAdapter:
         response = httpx.get(
             self.base_url + self.lookup_path.format(stable_key=stable_key),
             timeout=self.timeout_seconds,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 
@@ -48,6 +51,7 @@ class SignedHTTPConnectorAdapter:
         response = httpx.get(
             self.base_url + self.health_path,
             timeout=self.timeout_seconds,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 

@@ -32,6 +32,7 @@ from relaypay.ledger.service import account, add_balance_transaction, post_journ
 from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import derive_balances
 from relaypay.observability.metrics import operations_metrics
+from relaypay.outbound_tls import outbound_tls_context
 from relaypay.payouts.models import (
     Beneficiary,
     Payout,
@@ -66,6 +67,7 @@ class HTTPBankTransport:
             content=request_bytes,
             headers={"Content-Type": "application/json"},
             timeout=self._timeout,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 
@@ -74,6 +76,7 @@ class HTTPBankTransport:
             f"{self._base_url}/v1/transfers/{stable_key}",
             params={"account_id": account_id},
             timeout=self._timeout,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 

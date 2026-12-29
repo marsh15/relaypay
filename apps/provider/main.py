@@ -27,6 +27,7 @@ from relaypay.mock_provider.service import (
 from relaypay.mock_provider.webhooks import http_webhook_transport, push_webhook_batch
 from relaypay.observability.metrics import install_asgi_metrics
 from relaypay.observability.telemetry import instrument_fastapi
+from relaypay.outbound_tls import outbound_tls_context
 from relaypay.signatures import constant_time_equal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -326,7 +327,7 @@ async def _push_webhooks(factory: sessionmaker[Session], settings: Settings) -> 
     if url is None:
         return
     secret = settings.PROVIDER_WEBHOOK_SECRET.get_secret_value()
-    with httpx.Client(timeout=5.0) as client:
+    with httpx.Client(timeout=5.0, verify=outbound_tls_context()) as client:
         transport = http_webhook_transport(client)
         while True:
             try:

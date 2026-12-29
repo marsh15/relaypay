@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from relaypay.database import is_transient_database_error
 from relaypay.errors import RelayPayError
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.outbound_tls import outbound_tls_context
 from relaypay.payments.models import Authorization, Capture, Refund, Void
 from relaypay.proof.crashpoints import maybe_crash
 from relaypay.provider_operations.finalizer import (
@@ -55,6 +56,7 @@ class HTTPProviderTransport:
             content=request_bytes,
             headers={"Content-Type": "application/json"},
             timeout=self._timeout,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 
@@ -63,6 +65,7 @@ class HTTPProviderTransport:
             f"{self._base_url}/v1/effects/{stable_key}",
             params={"account_id": account_id},
             timeout=self._timeout,
+            verify=outbound_tls_context(),
         )
         return ProviderObservation(response.status_code, response.content, dict(response.headers))
 

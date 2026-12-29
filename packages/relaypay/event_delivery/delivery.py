@@ -22,6 +22,7 @@ from relaypay.event_delivery.models import (
 )
 from relaypay.ids import new_uuid
 from relaypay.observability.metrics import operations_metrics
+from relaypay.outbound_tls import outbound_tls_context
 
 MAX_ATTEMPTS = 8
 RETRY_BASE_SECONDS = 5
@@ -85,6 +86,7 @@ class HTTPWebhookTransport:
             content=body,
             headers=headers,
             timeout=self._timeout,
+            verify=outbound_tls_context(),
             follow_redirects=False,
         )
         return DeliveryResponse(status_code=response.status_code)
