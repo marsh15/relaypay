@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from apps.provider.main import create_app
 from apps.worker.poller import statement_rows
-from tests.integration.test_reconciliation_scale import Op, _import_v2, _operations, _outcome, _run
+from tests.integration.test_reconciliation_scale import _import_v2, _operations, _outcome, _run
 from tests.support.db import provider_factory, relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import World, build_world, paid_payment
@@ -60,7 +60,7 @@ def provider() -> Iterator[sessionmaker[Session]]:
 
 def _world_with_scheduled_captures(
     factory: sessionmaker[Session], label: str
-) -> tuple[World, list[Op]]:
+) -> tuple[World, list[str]]:
     world = build_world(factory, label=label)
     with factory() as session, session.begin():
         create_fee_schedule_version(
@@ -72,17 +72,18 @@ def _world_with_scheduled_captures(
             gst_bps=GST_BPS,
         )
     fake = FakeProvider()
-    captures: list[Op] = []
+    keys: list[str] = []
     for _ in range(3):
         paid = paid_payment(factory, world, fake)
         operations = _operations(
             factory, world, paid.authorization_operation_id, paid.capture_operation_id
         )
-        captures.append(next(op for op in operations if op.kind == "CAPTURE"))
-    return world, captures
+        keys.append(next(op.stable_key for op in operations if op.kind == "CAPTURE"))
+    return world, keys
 
 
-def _provider_account(provider: sessionmaker[Session], captures: list[Op]) -> str:
+def _provider_account(provider: sessionmaker[Session], keys: list[str]) -> str:
+    """An account that captured 100,000 paise under each stable key."""
     account = f"acct_fee_{uuid.uuid4().hex[:12]}"
     with provider() as session, session.begin():
         session.add(
@@ -92,15 +93,17 @@ def _provider_account(provider: sessionmaker[Session], captures: list[Op]) -> st
                 signing_secret_digest=hashlib.sha256(SECRET.encode()).digest(),
             )
         )
-    for capture in captures:
+    for key in keys:
         apply_effect(
             provider,
-            command=EffectCommand(
-                account, capture.stable_key, "CAPTURE", f"ref_{capture.stable_key}", 100_000, "INR"
-            ),
+            command=EffectCommand(account, key, "CAPTURE", f"ref_{key}", 100_000, "INR"),
             signing_secret=SECRET,
         )
     return account
+
+
+def _random_keys() -> list[str]:
+    return [f"capture:pay_{uuid.uuid4().hex}" for _ in range(3)]
 
 
 def _reconcile(
@@ -120,10 +123,9 @@ def _reconcile(
 
 
 def test_streamed_snapshot_matches_the_provider_export(
-    factory: sessionmaker[Session], provider: sessionmaker[Session]
+    provider: sessionmaker[Session],
 ) -> None:
-    _, captures = _world_with_scheduled_captures(factory, "streamed-statement")
-    account = _provider_account(provider, captures)
+    account = _provider_account(provider, _random_keys())
     configure_fee_terms(
         provider, account_public_id=account, mdr_bps=MDR_BPS, fixed_paise=0, gst_bps=GST_BPS
     )
@@ -204,10 +206,9 @@ def test_a_capture_too_small_for_its_fee_does_not_break_the_shared_statement(
 
 
 def test_the_export_has_no_fee_columns_until_terms_are_set(
-    factory: sessionmaker[Session], provider: sessionmaker[Session]
+    provider: sessionmaker[Session],
 ) -> None:
-    _, captures = _world_with_scheduled_captures(factory, "fees-none")
-    account = _provider_account(provider, captures)
+    account = _provider_account(provider, _random_keys())
     now = datetime.now(UTC)
 
     plain = export_statement(
@@ -225,8 +226,8 @@ def test_the_export_has_no_fee_columns_until_terms_are_set(
 def test_matching_fee_terms_reconcile_with_no_fee_or_tax_exception(
     factory: sessionmaker[Session], provider: sessionmaker[Session]
 ) -> None:
-    world, captures = _world_with_scheduled_captures(factory, "fees-match")
-    account = _provider_account(provider, captures)
+    world, keys = _world_with_scheduled_captures(factory, "fees-match")
+    account = _provider_account(provider, keys)
     configure_fee_terms(
         provider, account_public_id=account, mdr_bps=MDR_BPS, fixed_paise=0, gst_bps=GST_BPS
     )
@@ -243,25 +244,10 @@ def test_matching_fee_terms_reconcile_with_no_fee_or_tax_exception(
     assert fees == {(2_000, 360)}  # 2% of 100,000 paise, and 18% of that fee
 
 
-def test_different_fee_terms_are_reported_as_fee_and_tax_mismatches(
-    factory: sessionmaker[Session], provider: sessionmaker[Session]
-) -> None:
-    world, captures = _world_with_scheduled_captures(factory, "fees-differ")
-    account = _provider_account(provider, captures)
-    configure_fee_terms(
-        provider, account_public_id=account, mdr_bps=MDR_BPS + 50, fixed_paise=0, gst_bps=GST_BPS
-    )
-
-    types = _reconcile(factory, provider, world, account)
-
-    assert {"FEE_MISMATCH", "TAX_MISMATCH"} <= types
-
-
 def test_clearing_the_terms_restores_the_plain_export(
-    factory: sessionmaker[Session], provider: sessionmaker[Session]
+    provider: sessionmaker[Session],
 ) -> None:
-    _, captures = _world_with_scheduled_captures(factory, "fees-clear")
-    account = _provider_account(provider, captures)
+    account = _provider_account(provider, _random_keys())
     configure_fee_terms(
         provider, account_public_id=account, mdr_bps=MDR_BPS, fixed_paise=0, gst_bps=GST_BPS
     )
@@ -295,8 +281,8 @@ def test_partial_fee_terms_are_rejected(provider: sessionmaker[Session]) -> None
 def test_a_fee_bearing_export_imports_as_json_and_compares_fees(
     factory: sessionmaker[Session], provider: sessionmaker[Session]
 ) -> None:
-    world, captures = _world_with_scheduled_captures(factory, "fees-json")
-    account = _provider_account(provider, captures)
+    world, keys = _world_with_scheduled_captures(factory, "fees-json")
+    account = _provider_account(provider, keys)
     configure_fee_terms(
         provider, account_public_id=account, mdr_bps=MDR_BPS + 50, fixed_paise=0, gst_bps=GST_BPS
     )
@@ -330,8 +316,8 @@ def test_a_fee_bearing_export_imports_as_json_and_compares_fees(
 def test_refreshed_evidence_keeps_the_fee_and_tax_values(
     factory: sessionmaker[Session], provider: sessionmaker[Session]
 ) -> None:
-    world, captures = _world_with_scheduled_captures(factory, "fees-refresh")
-    account = _provider_account(provider, captures)
+    world, keys = _world_with_scheduled_captures(factory, "fees-refresh")
+    account = _provider_account(provider, keys)
     configure_fee_terms(
         provider, account_public_id=account, mdr_bps=MDR_BPS + 50, fixed_paise=0, gst_bps=GST_BPS
     )

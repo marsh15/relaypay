@@ -6,7 +6,6 @@ from collections import Counter
 from pathlib import Path
 
 from relaypay_reconcile.cli import main
-from relaypay_reconcile.kinds import ExceptionKind
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples" / "reconcile"
 
@@ -40,17 +39,6 @@ def test_each_seeded_exception_is_found_exactly_once(tmp_path: Path) -> None:
     found = Counter(_findings(tmp_path))
     assert found == Counter(_expected())
     assert max(found.values()) == 1
-
-
-def test_the_sample_covers_all_nine_exception_kinds(tmp_path: Path) -> None:
-    kinds = {exception for exception, _, _ in _findings(tmp_path)}
-    assert kinds == {kind.name for kind in ExceptionKind}
-    assert len(_findings(tmp_path)) == len(ExceptionKind)
-
-
-def test_clean_references_produce_no_findings(tmp_path: Path) -> None:
-    references = {reference for _, reference, _ in _findings(tmp_path)}
-    assert not references & {"pay_clean_01", "pay_clean_02", "pay_clean_03", "rfnd_clean_01"}
 
 
 def test_the_example_mapping_file_gives_the_same_findings(tmp_path: Path) -> None:

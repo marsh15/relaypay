@@ -19,11 +19,10 @@ from sqlalchemy.engine import Engine
 
 from apps.api.main import create_app
 from tests.support.db import (
-    provider_database_url,
-    receiver_database_url,
     relaypay_database_url,
     require_postgres,
 )
+from tests.support.operator_http import api_settings
 
 pytestmark = pytest.mark.integration
 
@@ -145,24 +144,6 @@ def test_prune_removes_only_long_lapsed_state(engine: Engine) -> None:
     assert remaining == {fresh}
 
 
-def _settings(**overrides: object) -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=DATABASE_URL,
-        PROVIDER_DATABASE_URL=provider_database_url(),
-        RECEIVER_DATABASE_URL=receiver_database_url(),
-        SESSION_SECRET="rate-limit-session-secret-at-least-32-bytes",
-        CSRF_SECRET="rate-limit-csrf-secret-at-least-32-bytes",
-        API_KEY_PEPPER="rate-limit-key-pepper-at-least-32-bytes",
-        IDEMPOTENCY_KEY_PEPPER="rate-limit-idempotency-pepper",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-rate-limit-tests",
-        PROVIDER_SIGNING_SECRET="provider-signing-test",
-        PROVIDER_CONTROL_SECRET="provider-control-test",
-        RECEIVER_WEBHOOK_SECRET="receiver-webhook-test",
-        **overrides,  # type: ignore[arg-type]
-    )
-
-
 def _merchant_key(
     settings: Settings, *, rate_limit_rps: int | None = None, rate_limit_burst: int | None = None
 ) -> str:
@@ -232,7 +213,7 @@ def _spend_a_minute(engine: Engine, api_key: str) -> None:
 
 
 def test_http_requests_for_an_exhausted_key_get_429_with_retry_after(engine: Engine) -> None:
-    settings = _settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=3)
+    settings = api_settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=3)
     noisy, quiet = _merchant_key(settings), _merchant_key(settings)
     _spend_a_minute(engine, noisy)
     with TestClient(create_app(settings)) as client:
@@ -249,7 +230,7 @@ def test_http_requests_for_an_exhausted_key_get_429_with_retry_after(engine: Eng
 
 def test_a_key_override_beats_the_deployment_default(engine: Engine) -> None:
     # The default lets a key run 99 seconds ahead of its schedule; the override, no time at all.
-    settings = _settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=100)
+    settings = api_settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=100)
     default = _merchant_key(settings)
     strict = _merchant_key(settings, rate_limit_rps=1, rate_limit_burst=1)
     for key in (default, strict):
@@ -259,14 +240,16 @@ def test_a_key_override_beats_the_deployment_default(engine: Engine) -> None:
 
 
 def test_a_bad_credential_is_refused_before_it_can_spend_anyone_s_budget() -> None:
-    settings = _settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=1)
+    settings = api_settings(API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=1)
     with TestClient(create_app(settings)) as client:
         statuses = [_list(client, f"rpk_test_nope.{uuid.uuid4().hex}") for _ in range(3)]
     assert statuses == [401, 401, 401]
 
 
 def test_the_limit_can_be_switched_off() -> None:
-    settings = _settings(API_RATE_LIMIT_ENABLED=False, API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=1)
+    settings = api_settings(
+        API_RATE_LIMIT_ENABLED=False, API_RATE_LIMIT_RPS=1, API_RATE_LIMIT_BURST=1
+    )
     key = _merchant_key(settings)
     with TestClient(create_app(settings)) as client:
         assert [_list(client, key) for _ in range(4)] == [200] * 4

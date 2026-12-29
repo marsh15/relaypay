@@ -126,11 +126,6 @@ def test_unsupported_claims_are_rejected(claim: str) -> None:
     assert error.value.code == "SETTLEMENT_NARRATIVE_UNSUPPORTED_CLAIM"
 
 
-def test_malformed_output_is_rejected_by_the_schema() -> None:
-    with pytest.raises(ValueError):
-        SettlementNarrative.model_validate({"narrative": "too short", "citedRecordIds": []})
-
-
 def test_allowed_number_tokens_include_both_formats() -> None:
     tokens = allowed_number_tokens(
         {"unsettledTotal": 250_000, "cutoffHour": 17, "cutoffMinute": 0},

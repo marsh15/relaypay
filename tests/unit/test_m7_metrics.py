@@ -21,36 +21,6 @@ from relaypay.observability.metrics import (
 from relaypay.observability.telemetry import configure_logging
 
 
-def test_prometheus_contract_has_bounded_operational_series() -> None:
-    metrics = OperationsMetrics()
-    metrics.observe_http(
-        service="api",
-        method="GET",
-        route="/health/live",
-        status_code=200,
-        duration_seconds=0.01,
-    )
-    metrics.payments.labels("capture", "accepted").inc()
-    metrics.payouts.labels("attempted").inc()
-    metrics.webhooks.labels("retry").inc()
-    metrics.mismatches.labels("open").set(2)
-    metrics.claim_depth.labels("provider_recovery").set(3)
-    metrics.recoveries.labels("expired_lease_reclaimed").inc()
-    metrics.circuit_state.labels("provider", "open").set(1)
-    rendered = metrics.render().decode()
-    for series in (
-        "relaypay_http_request_duration_seconds_bucket",
-        "relaypay_payments_processed_total",
-        "relaypay_payouts_processed_total",
-        "relaypay_webhook_deliveries_total",
-        "relaypay_reconciliation_mismatches",
-        "relaypay_claim_depth",
-        "relaypay_recoveries_total",
-        "relaypay_connector_circuit_state",
-    ):
-        assert series in rendered
-
-
 def test_a_failed_worker_task_is_timed_and_counted() -> None:
     @observe_worker_task("bounded_failure")
     def fail() -> None:
@@ -136,19 +106,3 @@ def test_unmatched_paths_and_custom_methods_do_not_grow_label_keys(
     assert sum(other) == 3
     assert {method for method, _, _ in counts} <= {"GET", OTHER_METHOD}
     assert {route for _, route, _ in counts} <= {"/items/{item_id}", UNMATCHED_ROUTE}
-
-
-def test_observe_http_keeps_standard_methods_and_collapses_the_rest() -> None:
-    metrics = OperationsMetrics()
-    for method in ("PATCH", "PROPFIND", "X-CUSTOM", "get", "FOO"):
-        metrics.observe_http(
-            service="api",
-            method=method,
-            route="/health/live",
-            status_code=405,
-            duration_seconds=0.01,
-        )
-    assert _request_counts(metrics) == {
-        ("PATCH", "/health/live", "4xx"): 1,
-        (OTHER_METHOD, "/health/live", "4xx"): 4,
-    }

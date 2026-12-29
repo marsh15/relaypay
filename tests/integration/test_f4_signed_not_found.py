@@ -111,25 +111,6 @@ def _operation(factory: sessionmaker[Session], world: World, operation: str) -> 
         return row
 
 
-def test_signed_not_found_within_grace_keeps_polling_without_review(
-    factory: sessionmaker[Session],
-) -> None:
-    world = build_world(factory, label="f4-within-grace")
-    payment = create_payment(factory, world)
-    operation = authorize(factory, world, payment)
-    _crash_before_send(factory, world, operation)
-    provider = FakeProvider()
-
-    for _ in range(8):  # beyond the 5-lookup indeterminate limit
-        _lookup(factory, world, operation, provider, grace=GRACE)
-
-    row = _operation(factory, world, operation)
-    assert row.status == "PROCESSING"
-    assert row.last_sent_at is not None and row.next_lookup_at is not None
-    assert row.next_lookup_at <= row.last_sent_at + timedelta(seconds=GRACE)
-    assert provider.mutation_count() == 0
-
-
 def test_signed_not_found_after_grace_fails_the_operation(factory: sessionmaker[Session]) -> None:
     world = build_world(factory, label="f4-after-grace")
     payment = create_payment(factory, world)
@@ -215,15 +196,6 @@ def test_refund_never_sent_fails_and_frees_the_refundable_amount(
     # The whole capture is refundable again.
     second = refund(factory, world, paid.payment_id, 100_000, provider)
     assert operation_status(factory, world, second) == "SUCCEEDED"
-
-
-def test_existing_effect_always_wins_over_not_found(factory: sessionmaker[Session]) -> None:
-    world = build_world(factory, label="f4-effect-wins")
-    payment = create_payment(factory, world)
-    provider = FakeProvider()
-    operation = authorize(factory, world, payment, provider)  # effect applied
-    assert operation_status(factory, world, operation) == "SUCCEEDED"
-    provider.assert_exactly_once()
 
 
 def test_simulator_answers_unknown_effects_with_signed_not_found() -> None:
@@ -331,8 +303,12 @@ def test_one_unanswered_lookup_after_grace_not_founds_does_not_force_review(
     operation = authorize(factory, world, payment)
     _crash_before_send(factory, world, operation)
     provider = FakeProvider()
-    for _ in range(8):
+    for _ in range(8):  # beyond the 5-lookup indeterminate limit
         _lookup(factory, world, operation, provider, grace=GRACE)
+    row = _operation(factory, world, operation)
+    assert row.last_sent_at is not None and row.next_lookup_at is not None
+    assert row.next_lookup_at <= row.last_sent_at + timedelta(seconds=GRACE)
+    assert provider.mutation_count() == 0
 
     unverifiable = FakeProvider(signing_secret="not-the-provider-secret")
     for expected in ("PROCESSING", "PROCESSING", "PROCESSING", "PROCESSING", "REQUIRES_REVIEW"):

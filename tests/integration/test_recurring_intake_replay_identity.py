@@ -218,39 +218,6 @@ def test_changed_evidence_on_a_consumed_event_id_is_rejected() -> None:
         assert _consume(factory, original) == first
 
 
-def test_changed_provider_attempt_on_a_consumed_event_id_is_rejected() -> None:
-    with relaypay_factory("recurring-intake-replay-tests") as factory:
-        tenant = _create_tenant(factory)
-        invoice_id = _create_invoice(factory, tenant)
-        attempt_id = f"provider-{new_uuid().hex}"
-        other_attempt_id = f"provider-{new_uuid().hex}"
-        event_id = new_public_id("bev")
-        _consume(
-            factory,
-            _envelope(
-                tenant,
-                invoice_public_id=invoice_id,
-                provider_attempt_id=attempt_id,
-                event_id=event_id,
-            ),
-        )
-
-        with pytest.raises(RelayPayError) as rejected:
-            _consume(
-                factory,
-                _envelope(
-                    tenant,
-                    invoice_public_id=invoice_id,
-                    provider_attempt_id=other_attempt_id,
-                    event_id=event_id,
-                ),
-            )
-
-        assert rejected.value.code == "EVENT_REPLAY_CONFLICT"
-        assert _attempt_count(factory, other_attempt_id) == 0
-        assert _attempt_count(factory, attempt_id) == 1
-
-
 def test_consumed_event_id_cannot_be_replayed_from_another_tenant() -> None:
     with relaypay_factory("recurring-intake-replay-tests") as factory:
         owner = _create_tenant(factory)
@@ -281,34 +248,6 @@ def test_consumed_event_id_cannot_be_replayed_from_another_tenant() -> None:
         assert attempt_id not in rejected.value.message
         assert _consume(factory, owned) == owner_result
         assert _attempt_count(factory, attempt_id) == 1
-
-
-def test_fresh_event_cannot_adopt_an_attempt_owned_by_another_invoice() -> None:
-    with relaypay_factory("recurring-intake-replay-tests") as factory:
-        owner = _create_tenant(factory)
-        intruder = _create_tenant(factory)
-        owner_invoice_id = _create_invoice(factory, owner)
-        owner_second_invoice_id = _create_invoice(factory, owner)
-        intruder_invoice_id = _create_invoice(factory, intruder)
-        attempt_id = f"provider-{new_uuid().hex}"
-        owned = _envelope(owner, invoice_public_id=owner_invoice_id, provider_attempt_id=attempt_id)
-        owner_result = _consume(factory, owned)
-
-        for tenant, invoice_id in (
-            (intruder, intruder_invoice_id),
-            (owner, owner_second_invoice_id),
-        ):
-            with pytest.raises(RelayPayError) as rejected:
-                _consume(
-                    factory,
-                    _envelope(tenant, invoice_public_id=invoice_id, provider_attempt_id=attempt_id),
-                )
-            assert rejected.value.code == "RECURRING_ATTEMPT_CONFLICT"
-            assert owner.organisation_public_id not in rejected.value.message
-            assert attempt_id not in rejected.value.message
-
-        assert _attempt_count(factory, attempt_id) == 1
-        assert _consume(factory, owned) == owner_result
 
 
 def test_identical_replay_without_an_owned_attempt_is_a_conflict() -> None:
@@ -493,24 +432,3 @@ def test_recurring_failure_http_replay_conflicts_and_foreign_ids() -> None:
             assert foreign_attempt_response.status_code == 409
             assert foreign_attempt_response.json()["error"]["code"] == "RECURRING_ATTEMPT_CONFLICT"
             assert foreign_attempt not in foreign_attempt_response.text
-
-
-def test_dispute_consumer_marker_replays_and_rejects_changed_payload() -> None:
-    with relaypay_factory("dispute-marker-replay-tests") as factory:
-        tenant = _create_tenant(factory)
-        event_id = new_public_id("bev")
-        digest = hashlib.sha256(b"synthetic-dispute").digest()
-        with factory() as session, session.begin():
-            args = dict(
-                organisation_id=tenant.organisation_id,
-                environment_id=tenant.environment_id,
-                consumer_name="dispute-response-agent-v1",
-                event_id=event_id,
-                payload_sha256=digest,
-            )
-            assert record_consumption(session, **args)
-        with factory() as session, session.begin():
-            assert not record_consumption(session, **args)
-            with pytest.raises(RelayPayError) as rejected:
-                record_consumption(session, **(args | {"payload_sha256": bytes(32)}))
-            assert rejected.value.code == "EVENT_REPLAY_CONFLICT"

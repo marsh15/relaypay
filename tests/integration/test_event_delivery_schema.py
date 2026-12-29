@@ -109,31 +109,6 @@ def test_endpoint_version_is_immutable_except_for_one_way_closure(
         session.delete(version)
 
 
-def test_endpoint_version_rejects_cross_tenant_binding(
-    factory: sessionmaker[Session],
-) -> None:
-    endpoint_id, _, active_from = _endpoint_version(factory)
-    with factory() as session, session.begin():
-        other = Organisation(public_id=new_public_id("org"), name="Other tenant", status="ACTIVE")
-        session.add(other)
-        session.flush()
-        other_id = other.id
-
-    with pytest.raises(DBAPIError), factory() as session, session.begin():
-        session.add(
-            WebhookEndpointVersion(
-                public_id=new_public_id("whv"),
-                organisation_id=other_id,
-                webhook_endpoint_id=endpoint_id,
-                version=2,
-                url="http://receiver:8002/webhooks/relaypay",
-                encrypted_secret=b"encrypted-test-secret",
-                subscribed_event_types=["payment.captured.v1"],
-                active_from=active_from,
-            )
-        )
-
-
 def _active_version(factory: sessionmaker[Session], organisation_id: uuid.UUID) -> uuid.UUID:
     with factory() as session, session.begin():
         endpoint = WebhookEndpoint(

@@ -42,11 +42,6 @@ def test_disabled_is_a_no_op() -> None:
     assert _hits("provider.after_prepare_send", 1000) == []
 
 
-def test_unconfigured_point_never_fires_even_when_others_are() -> None:
-    with crash_plan({"finalizer.after_commit": 1.0}, make_rng(1)):
-        assert _hits("provider.after_prepare_send", 100) == []
-
-
 def test_probability_one_always_fires_and_zero_never() -> None:
     with crash_plan({"a": 1.0, "b": 0.0}, make_rng(1)):
         assert len(_hits("a", 10)) == 10

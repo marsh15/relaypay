@@ -22,12 +22,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from apps.api.main import create_app as create_api
 from apps.provider.main import create_app as create_provider
 from tests.support.db import (
-    provider_database_url,
     receiver_database_url,
-    relaypay_database_url,
     relaypay_factory,
     require_postgres,
 )
+from tests.support.operator_http import api_settings
 from tests.support.psp import WEBHOOK_SECRET
 
 pytestmark = [pytest.mark.integration]
@@ -37,22 +36,11 @@ INBOX_URL = "http://relaypay.test/api/inbound/v1/psp/simulator"
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=relaypay_database_url(),
-        PROVIDER_DATABASE_URL=provider_database_url(),
+    return api_settings(
         RECEIVER_DATABASE_URL=receiver_database_url(),
-        SESSION_SECRET="provider-chaos-session-secret-at-least-32-bytes",
-        CSRF_SECRET="provider-chaos-csrf-secret-at-least-32-bytes",
-        API_KEY_PEPPER="provider-chaos-api-key-pepper-at-least-32-bytes",
-        IDEMPOTENCY_KEY_PEPPER="provider-chaos-idem",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-provider-tests",
         PROVIDER_ACCOUNT_ID=f"acct_chaos_{uuid.uuid4().hex}",
-        PROVIDER_SIGNING_SECRET="provider-signing-secret-for-tests",
-        PROVIDER_CONTROL_SECRET="provider-control-secret-for-tests",
         PROVIDER_WEBHOOK_SECRET=WEBHOOK_SECRET,
         PROVIDER_WEBHOOK_URL=INBOX_URL,
-        RECEIVER_WEBHOOK_SECRET="receiver-webhook-test",
     )
 
 

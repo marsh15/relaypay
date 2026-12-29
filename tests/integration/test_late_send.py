@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from relaypay.errors import RelayPayError
 from relaypay.mock_bank.models import BankEffect
+from relaypay.payments.models import Authorization
 from relaypay.payouts import service as payouts
 from relaypay.payouts.models import Payout, PayoutAttempt, PayoutAttemptEvidence
 from relaypay.proof.invariants import check_invariants
@@ -382,15 +383,18 @@ def test_a_success_that_loses_the_race_to_finish_the_operation_is_reported(
 @pytest.mark.parametrize(
     ("fault", "after_three_tries"),
     [
-        (psycopg.errors.DeadlockDetected("deadlock"), ("PROCESSING", None, 0)),
-        (psycopg.errors.CheckViolation("no"), ("REQUIRES_REVIEW", "APPLY_FAILURE", 3)),
+        (psycopg.errors.DeadlockDetected("deadlock"), ("PROCESSING", None, 0, "PROCESSING")),
+        (
+            psycopg.errors.CheckViolation("no"),
+            ("REQUIRES_REVIEW", "APPLY_FAILURE", 3, "REQUIRES_REVIEW"),
+        ),
     ],
 )
 def test_only_the_operation_s_own_failures_send_it_to_review(
     factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     fault: psycopg.Error,
-    after_three_tries: tuple[str, str | None, int],
+    after_three_tries: tuple[str, str | None, int, str],
 ) -> None:
     """The answer is recorded each time; what fails is writing its consequences."""
     world, provider = build_world(factory, label="apply-failures"), FakeProvider()
@@ -410,7 +414,10 @@ def test_only_the_operation_s_own_failures_send_it_to_review(
                 ProviderOperation.status,
                 ProviderOperation.review_reason,
                 ProviderOperation.apply_failure_count,
-            ).where(ProviderOperation.public_id == operation)
+                Authorization.status,
+            )
+            .join(Authorization, Authorization.provider_operation_id == ProviderOperation.id)
+            .where(ProviderOperation.public_id == operation)
         ).one()
     assert tuple(state) == after_three_tries
 

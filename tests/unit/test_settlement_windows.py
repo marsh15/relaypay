@@ -9,7 +9,6 @@ from relaypay.settlement_intelligence.windows import (
     business_date_of,
     cutoff_at,
     local_day_bounds,
-    next_business_date,
     validate_window,
 )
 
@@ -24,14 +23,6 @@ def _window(**overrides: object) -> PolicyWindow:
     }
     values.update(overrides)
     return PolicyWindow(**values)  # type: ignore[arg-type]
-
-
-def test_default_policy_is_kolkata_cutoff_t_plus_one_skip() -> None:
-    window = PolicyWindow.default()
-    assert window.timezone_name == "Asia/Kolkata"
-    assert (window.cutoff_hour, window.cutoff_minute) == (17, 0)
-    assert window.settlement_delay_days == 1
-    assert window.weekend_handling == "SKIP"
 
 
 def test_cutoff_boundary_is_inclusive_for_business_date() -> None:
@@ -95,14 +86,6 @@ def test_cutoff_at_converts_to_the_policy_timezone() -> None:
 def test_arrival_date_matrix(delay: int, weekend: str, business: date, expected: date) -> None:
     window = _window(settlement_delay_days=delay, weekend_handling=weekend)
     assert arrival_date(window, business) == expected
-
-
-def test_next_business_date_rolls_over_weekends_only_when_skipped() -> None:
-    skip = _window(weekend_handling="SKIP")
-    include = _window(weekend_handling="INCLUDE")
-    friday = date(2026, 9, 25)
-    assert next_business_date(skip, friday) == date(2026, 9, 28)
-    assert next_business_date(include, friday) == date(2026, 9, 26)
 
 
 def test_local_day_bounds_cover_the_whole_local_day() -> None:

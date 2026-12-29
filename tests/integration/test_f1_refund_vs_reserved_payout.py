@@ -7,33 +7,27 @@ Scenario: capture -> settle (value moves to AVAILABLE) -> reserve a payout for a
 while ``merchant_balances.service.derive_balances`` subtracts payout reservations to get
 ``payout_eligible``. The correct behaviour asserted here: AVAILABLE never goes negative,
 reserved never exceeds AVAILABLE, and the refund is funded from the merchant receivable rather
-than from the reserved funds. See ``docs/plans/v2.0-never-loses-a-paisa.md`` (M15, F1).
+than from the reserved funds. See ``docs/history/plans/v2.0-never-loses-a-paisa.md`` (M15, F1).
 """
 
-import hashlib
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
-from relaypay.database import build_engine
 from relaypay.errors import RelayPayError
 from relaypay.merchant_balances.models import BalanceTransaction
 from relaypay.merchant_balances.service import MerchantBalances
-from relaypay.mock_bank.models import BankAccount
 from relaypay.mock_bank.service import (
-    apply_transfer,
     configure_fault,
-    lookup_transfer,
-    parse_command,
 )
 from relaypay.payouts.models import Payout
 from relaypay.payouts.service import dispatch_payout_attempt
-from relaypay.provider_operations.service_types import ProviderObservation
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.support.db import bank_database_url, relaypay_factory, require_postgres
+from scripts.chaos.driver import BANK_ACCOUNT, BANK_SECRET, LocalBankTransport, bank_factory
+from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.world import (
     World,
@@ -50,32 +44,7 @@ from tests.support.world import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
-BANK_DATABASE_URL = bank_database_url()
-BANK_ACCOUNT = "bank_f1_test"
-BANK_SECRET = "f1-synthetic-bank-secret"
 AMOUNT = 100_000
-
-
-class LocalBankTransport:
-    """In-process ``BankTransport``: the real signed bank simulator, no HTTP hop."""
-
-    def __init__(self, factory: sessionmaker[Session]) -> None:
-        self.factory = factory
-
-    def mutate(self, request_bytes: bytes) -> ProviderObservation:
-        reply = apply_transfer(
-            self.factory, command=parse_command(request_bytes), signing_secret=BANK_SECRET
-        )
-        return ProviderObservation(reply.status_code, reply.body, reply.headers)
-
-    def lookup(self, *, account_id: str, stable_key: str) -> ProviderObservation:
-        reply = lookup_transfer(
-            self.factory,
-            account_public_id=account_id,
-            stable_key=stable_key,
-            signing_secret=BANK_SECRET,
-        )
-        return ProviderObservation(reply.status_code, reply.body, reply.headers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,25 +76,9 @@ def factory() -> Iterator[sessionmaker[Session]]:
 
 
 @pytest.fixture
-def bank_factory() -> Iterator[sessionmaker[Session]]:
-    engine = build_engine(BANK_DATABASE_URL, application_name="f1-payout-bank-test")
-    bank_sessions = sessionmaker(bind=engine, expire_on_commit=False, autobegin=False)
-    try:
-        with bank_sessions() as session, session.begin():
-            if (
-                session.scalar(select(BankAccount).where(BankAccount.public_id == BANK_ACCOUNT))
-                is None
-            ):
-                session.add(
-                    BankAccount(
-                        public_id=BANK_ACCOUNT,
-                        name="F1 synthetic account",
-                        signing_secret_digest=hashlib.sha256(BANK_SECRET.encode()).digest(),
-                    )
-                )
-        yield bank_sessions
-    finally:
-        engine.dispose()
+def bank() -> Iterator[sessionmaker[Session]]:
+    with bank_factory() as session_factory:
+        yield session_factory
 
 
 def _payout_status(factory: sessionmaker[Session], world: World, payout_id: str) -> str:
@@ -139,29 +92,9 @@ def _payout_status(factory: sessionmaker[Session], world: World, payout_id: str)
     return str(status)
 
 
-def test_control_refund_without_a_payout_draws_on_available(
-    factory: sessionmaker[Session],
-) -> None:
-    """Sanity check for the drivers: with nothing reserved, AVAILABLE funds the refund."""
-    world = build_world(factory, label="f1-control")
-    provider = FakeProvider()
-    flow = fund_available(factory, world, provider, AMOUNT)
-    assert balances(factory, world).available == AMOUNT
-
-    refund_op = refund(factory, world, flow.payment_id, AMOUNT, provider)
-
-    assert operation_status(factory, world, refund_op) == "SUCCEEDED"
-    after = balances(factory, world)
-    assert (after.available, after.receivable, after.reserved) == (0, 0, 0)
-
-
 def test_refund_does_not_consume_funds_reserved_for_an_inflight_payout(
-    factory: sessionmaker[Session], bank_factory: sessionmaker[Session]
+    factory: sessionmaker[Session], bank: sessionmaker[Session]
 ) -> None:
-    # Observed on current code (paise): settled available=100000; payout reserved
-    # available=100000 reserved=100000; refund SUCCEEDED -> available=0 reserved=100000
-    # receivable=0; payout then SUCCEEDED through the bank path -> available=-100000.
-    # The customer is refunded 100000 and the merchant is also paid out 100000.
     world = build_world(factory, label="f1-refund-vs-payout")
     provider = FakeProvider()
     trace: list[Stage] = []
@@ -197,7 +130,7 @@ def test_refund_does_not_consume_funds_reserved_for_an_inflight_payout(
         payout_public_id=payout_id,
         bank_account_id=BANK_ACCOUNT,
         bank_signing_secret=BANK_SECRET,
-        transport=LocalBankTransport(bank_factory),
+        transport=LocalBankTransport(bank),
     )
     assert _payout_status(factory, world, payout_id) == "SUCCEEDED"
     finished = observe("payout finalized")
@@ -205,7 +138,7 @@ def test_refund_does_not_consume_funds_reserved_for_an_inflight_payout(
 
 
 def test_partial_reservation_refund_splits_between_available_and_receivable(
-    factory: sessionmaker[Session], bank_factory: sessionmaker[Session]
+    factory: sessionmaker[Session], bank: sessionmaker[Session]
 ) -> None:
     """Reserve 60000 of 100000, refund 100000: only the unreserved 40000 comes from AVAILABLE."""
     world = build_world(factory, label="f1-partial-reservation")
@@ -252,7 +185,7 @@ def test_partial_reservation_refund_splits_between_available_and_receivable(
         payout_public_id=payout_id,
         bank_account_id=BANK_ACCOUNT,
         bank_signing_secret=BANK_SECRET,
-        transport=LocalBankTransport(bank_factory),
+        transport=LocalBankTransport(bank),
     )
     assert _payout_status(factory, world, payout_id) == "SUCCEEDED"
     finished = observe("payout finalized")
@@ -266,24 +199,24 @@ def test_partial_reservation_refund_splits_between_available_and_receivable(
 def test_settlement_after_refund_leaves_reservation_covered(
     factory: sessionmaker[Session],
 ) -> None:
-    """Second capture settles after the refund: AVAILABLE stays at or above what is reserved."""
+    """A capture settled after the refund first pays off the receivable, then nothing is owed."""
     world = build_world(factory, label="f1-second-capture")
     provider = FakeProvider()
     first = fund_available(factory, world, provider, AMOUNT)
     beneficiary = make_beneficiary(factory, world)
     request_payout(factory, world, beneficiary, AMOUNT)
+    refund(factory, world, first.payment_id, AMOUNT, provider)
+    refunded = balances(factory, world)
+    assert (refunded.available, refunded.reserved, refunded.receivable) == (AMOUNT, AMOUNT, AMOUNT)
+
     paid_payment(factory, world, provider, amount=AMOUNT)
     settle(factory, world)
-    refund(factory, world, first.payment_id, AMOUNT, provider)
-
     after = balances(factory, world)
-    assert after.reserved == AMOUNT
-    # The refund is funded from the second capture's settled value, not from reserved funds.
-    assert after.available >= after.reserved
+    assert (after.available, after.reserved, after.receivable) == (AMOUNT, AMOUNT, 0)
 
 
 def test_funds_released_by_a_failed_payout_first_cover_the_receivable(
-    factory: sessionmaker[Session], bank_factory: sessionmaker[Session]
+    factory: sessionmaker[Session], bank: sessionmaker[Session]
 ) -> None:
     """Refund 50000 while 100000 is reserved, then the bank declines: only 50000 is payable."""
     world = build_world(factory, label="f1-declined-payout")
@@ -293,7 +226,7 @@ def test_funds_released_by_a_failed_payout_first_cover_the_receivable(
     payout_id = str(json.loads(request_payout(factory, world, beneficiary, AMOUNT).body)["id"])
     refund(factory, world, flow.payment_id, AMOUNT // 2, provider)
     configure_fault(
-        bank_factory,
+        bank,
         account_public_id=BANK_ACCOUNT,
         stable_key=f"payout:{payout_id}:attempt:1",
         fault_type="DECLINE",
@@ -303,7 +236,7 @@ def test_funds_released_by_a_failed_payout_first_cover_the_receivable(
         payout_public_id=payout_id,
         bank_account_id=BANK_ACCOUNT,
         bank_signing_secret=BANK_SECRET,
-        transport=LocalBankTransport(bank_factory),
+        transport=LocalBankTransport(bank),
     )
     assert _payout_status(factory, world, payout_id) == "FAILED"
 

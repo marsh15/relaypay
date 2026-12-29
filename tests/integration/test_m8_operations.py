@@ -77,7 +77,7 @@ def _scope(label: str) -> tuple[Principal, Environment]:
 
 def test_operations_pages_are_cursor_bound_and_tenant_isolated() -> None:
     first_principal, first_environment = _scope("first")
-    second_principal, second_environment = _scope("second")
+    second_principal, _ = _scope("second")
     engine = build_engine(DATABASE_URL, application_name="m8-operations-read")
     factory = build_session_factory(engine)
     with factory() as session, session.begin():
@@ -130,5 +130,3 @@ def test_operations_pages_are_cursor_bound_and_tenant_isolated() -> None:
             )
         assert rebound_cursor.value.code == "INVALID_CURSOR"
     engine.dispose()
-
-    assert second_environment.public_id != first_environment.public_id

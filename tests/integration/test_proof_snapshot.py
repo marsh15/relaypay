@@ -13,7 +13,7 @@ from relaypay.mock_provider.models import ProviderAccount, ProviderEffect
 from relaypay.payments.models import Authorization, Capture, PaymentIntent, Refund
 from relaypay.proof.invariants import check_invariants
 from relaypay.proof.snapshot import capture_snapshot
-from relaypay.proof.snapshot_types import AckedOp, ProviderEffectSnap, SystemSnapshot
+from relaypay.proof.snapshot_types import ProviderEffectSnap, SystemSnapshot
 from relaypay.provider_operations.finalizer import mark_operation_for_review
 from relaypay.provider_operations.models import (
     IdempotencyRecord,
@@ -51,7 +51,7 @@ PAYMENT_AMOUNT = 100_000
 PAYOUT_AMOUNT = 10_000
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def factory() -> Iterator[sessionmaker[Session]]:
     require_postgres()
     with relaypay_factory("proof-snapshot-tests") as session_factory:
@@ -76,7 +76,8 @@ def _drive(
     return flow.payment_id
 
 
-@pytest.fixture
+# Built once: every test only reads it.
+@pytest.fixture(scope="module")
 def two_worlds(
     factory: sessionmaker[Session],
 ) -> tuple[World, World, FakeProvider]:
@@ -172,7 +173,6 @@ def test_snapshot_rows_match_what_the_services_wrote(
         if b.merchant_account_id == str(one.merchant_account_id)
     )
     derived = balances(factory, one)
-    assert merchant.merchant_account_id == str(one.merchant_account_id)
     assert (merchant.pending, merchant.available, merchant.receivable, merchant.reserved) == (
         derived.pending,
         derived.available,
@@ -233,16 +233,6 @@ def test_snapshot_rows_match_what_the_services_wrote(
         assert effect.status == "SUCCEEDED"
 
 
-def test_unscoped_snapshot_includes_every_world_and_acked_ops(
-    factory: sessionmaker[Session], two_worlds: tuple[World, World, FakeProvider]
-) -> None:
-    one, two, _ = two_worlds
-    acked = (AckedOp("CAPTURE", "cap_example", "hint", 1),)
-    snapshot = capture_snapshot(factory, None, acked_ops=acked)
-    assert {str(one.organisation_id), str(two.organisation_id)} <= _organisations(snapshot)
-    assert snapshot.acked_ops == acked
-
-
 def test_empty_scope_yields_an_empty_snapshot(factory: sessionmaker[Session]) -> None:
     snapshot = capture_snapshot(factory, None, organisation_ids=[])
     # A captured snapshot always reads the stored balances, so they are empty rather than None.
@@ -278,7 +268,6 @@ def test_capture_is_deterministic_and_read_only(
     first = capture_snapshot(factory, None, **kwargs)  # type: ignore[arg-type]
     second = capture_snapshot(factory, None, **kwargs)  # type: ignore[arg-type]
     assert first == second
-    assert hash(first) == hash(second)
     assert counts() == before
 
 

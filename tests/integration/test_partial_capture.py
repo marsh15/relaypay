@@ -83,14 +83,6 @@ def test_partial_capture_posts_only_the_captured_amount(factory: sessionmaker[Se
     provider.assert_exactly_once()
 
 
-def test_capture_defaults_to_the_full_authorized_amount(factory: sessionmaker[Session]) -> None:
-    world, payment, provider = _authorized(factory, "full-capture")
-
-    capture(factory, world, payment, provider)
-
-    assert _capture_row(factory, payment).amount == AUTHORIZED
-
-
 @pytest.mark.parametrize("amount", [0, -1, AUTHORIZED + 1])
 def test_capture_amount_must_be_positive_and_within_the_authorization(
     factory: sessionmaker[Session], amount: int

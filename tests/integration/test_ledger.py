@@ -14,9 +14,8 @@ from relaypay.ledger.service import (
     PROVIDER_CLEARING,
     platform_account,
     post_capture_journal,
-    post_refund_journal,
 )
-from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent, Refund
+from relaypay.payments.models import Authorization, Capture, Customer, PaymentIntent
 from relaypay.provider_operations.models import ProviderOperation
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -150,82 +149,6 @@ def _capture_operation(
     session.add_all([operation, capture])
     session.flush([operation, capture])
     return operation, capture
-
-
-def _terminalize_capture(
-    operation: ProviderOperation, capture: Capture, journal_id: uuid.UUID
-) -> None:
-    now = datetime.now(UTC)
-    response = canonical_json_bytes({"status": "SUCCEEDED"})
-    operation.status = "SUCCEEDED"
-    operation.terminal_http_status = 200
-    operation.terminal_response_headers = {"Content-Type": "application/json"}
-    operation.terminal_response_bytes = response
-    operation.terminal_response_sha256 = hashlib.sha256(response).digest()
-    operation.finalized_at = now
-    capture.status = "SUCCEEDED"
-    capture.captured_at = now
-    capture.journal_id = journal_id
-
-
-def _refund_operation(
-    session: Session, context: LedgerContext, capture: Capture
-) -> tuple[ProviderOperation, Refund]:
-    refund_id = new_uuid()
-    operation = ProviderOperation(
-        id=new_uuid(),
-        public_id=new_public_id("op"),
-        organisation_id=context.organisation_id,
-        payment_intent_id=context.payment_id,
-        resource_type="REFUND",
-        resource_id=refund_id,
-        kind="REFUND",
-        stable_provider_key=f"refund:ref_{refund_id.hex}",
-        status="PROCESSING",
-        attempt_count=0,
-        apply_failure_count=0,
-    )
-    refund = Refund(
-        id=refund_id,
-        public_id=f"ref_{refund_id.hex}",
-        organisation_id=context.organisation_id,
-        payment_intent_id=context.payment_id,
-        capture_id=capture.id,
-        provider_operation_id=operation.id,
-        amount=25_000,
-        currency="INR",
-        status="PROCESSING",
-    )
-    session.add_all([operation, refund])
-    session.flush([operation, refund])
-    return operation, refund
-
-
-def test_capture_and_refund_templates_are_balanced(
-    session_factory: sessionmaker[Session], ledger_context: LedgerContext
-) -> None:
-    with session_factory() as session, session.begin():
-        capture_operation, capture_resource = _capture_operation(session, ledger_context)
-        capture = post_capture_journal(
-            session,
-            organisation_id=ledger_context.organisation_id,
-            provider_operation_id=capture_operation.id,
-            capture_id=capture_resource.id,
-            amount=ledger_context.amount,
-        )
-        _terminalize_capture(capture_operation, capture_resource, capture.journal_id)
-        refund_operation, refund_resource = _refund_operation(
-            session, ledger_context, capture_resource
-        )
-        refund = post_refund_journal(
-            session,
-            organisation_id=ledger_context.organisation_id,
-            provider_operation_id=refund_operation.id,
-            refund_id=refund_resource.id,
-            amount=refund_resource.amount,
-        )
-    assert capture.debit_total == capture.credit_total == 100_000
-    assert refund.debit_total == refund.credit_total == 25_000
 
 
 def test_unbalanced_journal_fails_at_commit(

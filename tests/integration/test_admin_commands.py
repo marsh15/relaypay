@@ -247,16 +247,6 @@ def test_operations_awaiting_review_can_be_found_and_cleared(
     assert unknown.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-def test_the_audit_log_shows_what_happened_to_the_organisation_itself(
-    admin: TestClient, world: World
-) -> None:
-    """Sign-ins and membership changes were stored where no list could read them."""
-    entries = admin.get(_url(world, "/operations/audit-logs")).json()["data"]
-    assert ("SESSION_LOGIN", "ORGANISATION") in {
-        (item["action"], item["scope"]) for item in entries
-    }
-
-
 def test_lists_name_records_by_the_ids_their_pages_use(
     admin: TestClient, world: World, factory: sessionmaker[Session]
 ) -> None:

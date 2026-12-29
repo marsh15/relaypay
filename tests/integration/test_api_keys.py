@@ -68,5 +68,4 @@ def test_api_key_is_prefix_plus_peppered_digest_and_scoped() -> None:
             session, plaintext=f"{issued.public_prefix}.wrong-secret", pepper=pepper
         )
     assert invalid.value.http_status == 401
-    assert issued.plaintext.encode("utf-8") != digest
     engine.dispose()

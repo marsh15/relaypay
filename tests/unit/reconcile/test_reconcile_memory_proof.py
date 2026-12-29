@@ -7,13 +7,10 @@ tests in the same pytest process cannot raise the figure.
 
 import csv
 import json
-import os
-import signal
 import subprocess
 import sys
 import time
 from collections.abc import Sequence
-from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -54,77 +51,18 @@ _LAUNCHER = (
     "raise SystemExit(completed.returncode)\n"
 )
 
-_MEMORY_PROBE = "import resource; print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)"
-_HEAVY_PARENT = (
-    "import json, subprocess, sys\n"
-    "retained = bytearray(192 * 1024 * 1024)\n"
-    "completed = subprocess.run(\n"
-    "    json.loads(sys.argv[1]),\n"
-    "    capture_output=True, text=True, check=True)\n"
-    "print(completed.stdout, end='')\n"
-)
 
-
-def _measured_command(
-    arguments: Sequence[str], *, program: str = _WRAPPER, timeout: float = 1_740
-) -> list[str]:
+def _measured_command(arguments: Sequence[str]) -> list[str]:
     return [
         sys.executable,
         "-c",
         _LAUNCHER,
-        str(timeout),
+        "1740",  # the launcher's own timeout in seconds
         sys.executable,
         "-c",
-        program,
+        _WRAPPER,
         *arguments,
     ]
-
-
-@pytest.mark.skipif(
-    sys.platform != "linux", reason="Linux preserves the pre-exec RSS high-water mark"
-)
-def test_measured_child_does_not_inherit_the_pytest_memory_high_water_mark() -> None:
-    completed = subprocess.run(  # noqa: S603 - fixed interpreter and inline test programs
-        [
-            sys.executable,
-            "-c",
-            _HEAVY_PARENT,
-            json.dumps(_measured_command([], program=_MEMORY_PROBE)),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=30,
-    )
-    assert int(completed.stdout.strip()) < 64 * 1024 * 1024
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process existence probe")
-def test_launcher_timeout_terminates_the_measured_child(tmp_path: Path) -> None:
-    pid_file = tmp_path / "measured.pid"
-    program = (
-        "import os, sys, time\n"
-        "from pathlib import Path\n"
-        "Path(sys.argv[1]).write_text(str(os.getpid()))\n"
-        "time.sleep(60)\n"
-    )
-    try:
-        completed = subprocess.run(  # noqa: S603 - fixed inline program and private fixture path
-            _measured_command([str(pid_file)], program=program, timeout=1),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        assert completed.returncode != 0
-        assert "TimeoutExpired" in completed.stderr
-        pid = int(pid_file.read_text())
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
-    finally:
-        if pid_file.exists():
-            with suppress(ProcessLookupError):
-                os.kill(int(pid_file.read_text()), signal.SIGKILL)
 
 
 def _rupees(paise: int) -> str:

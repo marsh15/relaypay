@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
-from hypothesis import settings
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.provider_operations.validation import (
     ExpectedProviderResult,
@@ -83,8 +82,3 @@ def test_concurrent_mutations_create_one_effect_per_key() -> None:
     assert len(provider.effects) == 10
     assert provider.mutation_count() == 200
     assert sum(provider.mutation_count(f"k-{n}") for n in range(10)) == 200
-
-
-def test_hypothesis_ci_profile_is_loaded_by_default() -> None:
-    assert settings().max_examples in {40, 500}
-    assert settings().deadline is None

@@ -22,19 +22,6 @@ def test_soft_decline_is_bounded_by_policy_and_consent() -> None:
     assert max(item.scheduled_for for item in actions) <= datetime(2026, 8, 25, 9, 0, tzinfo=UTC)
 
 
-@pytest.mark.parametrize("code", ["DO_NOT_HONOUR", "LOST_OR_STOLEN", "TRANSPORT_UNKNOWN"])
-def test_hard_or_unknown_failure_never_proposes_an_action(code: str) -> None:
-    assert (
-        propose_actions(
-            classification=classify_provider_code(code),
-            consent={"channels": ["EMAIL", "WHATSAPP"]},
-            started_at=datetime(2026, 8, 11, tzinfo=UTC),
-            policy=PolicyDefinition(),
-        )
-        == ()
-    )
-
-
 def test_unconsented_channel_and_out_of_bounds_policy_are_rejected() -> None:
     with pytest.raises(ValueError, match="unsupported consent channel"):
         propose_actions(

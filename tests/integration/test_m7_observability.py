@@ -131,10 +131,11 @@ def test_reused_request_id_does_not_drop_another_requests_record(
         engine.dispose()
 
 
-def test_request_metadata_is_bounded_and_rolls_up_without_sensitive_material(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(("prune_probability", "kept"), [(1.0, 2), (0.0, 3)])
+def test_requests_are_rolled_up_and_pruned_only_when_the_draw_says_so(
+    monkeypatch: pytest.MonkeyPatch, prune_probability: float, kept: int
 ) -> None:
-    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 1.0)
+    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", prune_probability)
     settings = get_settings()
     engine = build_engine(
         settings.RELAYPAY_DATABASE_URL.get_secret_value(),
@@ -158,49 +159,11 @@ def test_request_metadata_is_bounded_and_rolls_up_without_sensitive_material(
         with factory() as session, session.begin():
             logs = list(session.scalars(select(RequestLog).where(RequestLog.route == route)))
             rollup = session.scalar(select(UsageRollup).where(UsageRollup.route == route))
-            assert len(logs) == 2
+            assert len(logs) == kept
             assert rollup is not None
             assert rollup.request_count == 3
             assert rollup.duration_ms_total == 6
             assert rollup.duration_ms_max == 3
-            columns = set(RequestLog.__table__.columns.keys())
-            assert not columns.intersection(
-                {"authorization", "headers", "cookies", "body", "api_key", "secret"}
-            )
-            session.execute(delete(RequestLog).where(RequestLog.route == route))
-            session.execute(delete(UsageRollup).where(UsageRollup.route == route))
-            assert session.scalar(select(func.count()).select_from(RequestLog)) is not None
-    finally:
-        engine.dispose()
-
-
-def test_retention_prune_runs_probabilistically(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 0.0)
-    settings = get_settings()
-    engine = build_engine(
-        settings.RELAYPAY_DATABASE_URL.get_secret_value(),
-        application_name="relaypay-m7-observability-test",
-    )
-    factory = build_session_factory(engine)
-    route = f"/m7-prune-proof/{uuid.uuid4().hex}"
-    try:
-        for index in range(4):
-            record_request(
-                factory,
-                request_id=f"req_m7_{uuid.uuid4().hex}",
-                organisation_id=None,
-                environment_id=None,
-                method="POST",
-                route=route,
-                status_code=200,
-                duration_ms=index + 1,
-                retention=2,
-            )
-        with factory() as session, session.begin():
-            logs = list(session.scalars(select(RequestLog).where(RequestLog.route == route)))
-            assert len(logs) == 4
             session.execute(delete(RequestLog).where(RequestLog.route == route))
             session.execute(delete(UsageRollup).where(UsageRollup.route == route))
     finally:

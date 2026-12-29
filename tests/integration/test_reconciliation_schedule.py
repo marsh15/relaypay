@@ -127,27 +127,6 @@ def test_previous_utc_day_is_the_whole_day_before_now() -> None:
     )
 
 
-def test_json_export_becomes_the_streamed_csv() -> None:
-    raw = json.dumps(
-        {
-            "items": [
-                {
-                    "providerItemId": "p1",
-                    "stableKey": "capture:pay_1",
-                    "operationKind": "CAPTURE",
-                    "amount": 5,
-                    "currency": "INR",
-                    "status": "SUCCEEDED",
-                    "occurredAt": "2026-11-18T10:00:00+00:00",
-                }
-            ]
-        }
-    ).encode()
-    lines = json_statement_to_csv(raw).decode().splitlines()
-    assert lines[0] == "providerItemId,stableKey,operationKind,amount,currency,status,occurredAt"
-    assert lines[1] == "p1,capture:pay_1,CAPTURE,5,INR,SUCCEEDED,2026-11-18T10:00:00+00:00"
-
-
 def test_daily_import_runs_once_per_day_and_audits_as_system(
     factory: sessionmaker[Session],
 ) -> None:

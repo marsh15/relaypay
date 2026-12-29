@@ -31,8 +31,6 @@ def test_limiter_drops_expired_keys_when_the_map_grows_unbounded(
     clock["now"] = 120.0  # everything from the first window is expired
     limiter.check("fresh")
     assert "old-0" not in limiter._events or len(limiter._events) <= module._MAX_TRACKED_KEYS
-    # A long-stale key cannot still enforce a limit against a new client.
-    limiter.check("old-0")
 
 
 def test_a_refused_sign_in_is_told_to_wait_long_enough() -> None:

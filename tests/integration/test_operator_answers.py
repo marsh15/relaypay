@@ -174,11 +174,11 @@ def test_the_audit_log_says_who_did_it(
     fund_available(factory, world, FakeProvider(), 100_000)
     request_payout(factory, world, make_beneficiary(factory, world), 10_000)
     people = {
-        row["action"]: (row["actorType"], row["actorName"])
+        row["action"]: (row["actorType"], row["actorName"], row["scope"])
         for row in _list(analyst, world, "audit-logs")
     }
-    assert people["PAYOUT_CREATED"] == ("USER", "answers admin")
-    assert people["SESSION_LOGIN"] == ("USER", "OPERATIONS_ANALYST")
+    assert people["PAYOUT_CREATED"] == ("USER", "answers admin", "ENVIRONMENT")
+    assert people["SESSION_LOGIN"] == ("USER", "OPERATIONS_ANALYST", "ORGANISATION")
 
 
 class _Unavailable:
@@ -408,7 +408,18 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         assert approved.status_code == 201, approved.text
         assert maker.post(f"{base}/dispute-packages/{package['id']}/submit").status_code == 202
         view = checker.get(case).json()
+        newest = maker.get(f"{base}/workflow-runs").json()[0]["id"]
+        run = maker.get(f"{base}/workflow-runs/{newest}").json()
 
+    # The run shows the package's manifest and an approval of exactly the bytes that were sent.
+    assert [item["type"] for item in run["artifacts"]] == ["DISPUTE_PACKAGE_MANIFEST"]
+    assert run["approvals"] == [
+        {
+            "id": package["approvalRequestId"],
+            "artifactSha256": package["sha256"],
+            "status": "APPROVED",
+        }
+    ]
     with factory() as session, session.begin():
         signed = session.scalars(
             select(ProviderAttempt.response_sha256).where(
@@ -422,6 +433,10 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         digest.hex() for digest in signed if digest is not None
     }
     assert view["payment"]["id"] == paid.payment_id
+    [draft] = view["drafts"]
+    [citation] = draft["selectedEvidence"]
+    assert citation["fieldPaths"] == ["paymentId", "deliveryStatus", "deliveryProof"]
+    assert draft["missingEvidence"] == []
     [sent] = view["packages"]
     assert sent["draftId"] == view["drafts"][0]["id"]
     assert (sent["preparedBy"], sent["decision"]["by"]) == ("OPERATIONS_ANALYST", "APPROVER")

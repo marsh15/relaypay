@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
-import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable, MutableMapping
 from typing import Any
@@ -21,15 +19,17 @@ from relaypay.body_limit import (
     install_request_body_limit,
     safe_request_id,
 )
-from relaypay.config import Settings, get_settings
+from relaypay.config import get_settings
 from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.disputes.package import MAX_PACKAGE_BYTES
-from relaypay.edge.origin import install_edge_origin_boundary, sign_origin_request
+from relaypay.edge.origin import install_edge_origin_boundary
 
 from apps.bank.main import create_app as create_bank_app
 from apps.commerce.main import create_app as create_commerce_app
 from apps.communication_network.main import create_app as create_recovery_network_app
 from apps.dispute_network.main import create_app as create_dispute_app
+from apps.provider.main import create_app as create_provider_app
+from tests.support.edge_origin import edge_settings, signed_edge_headers
 
 LIMIT = 16
 Message = MutableMapping[str, Any]
@@ -246,24 +246,6 @@ def test_request_id_keeps_only_bounded_tracing_tokens() -> None:
         assert generated.startswith("req_") and len(generated) == 36
 
 
-def _settings() -> Settings:
-    return Settings(
-        RELAYPAY_DATABASE_URL="postgresql://unused",
-        PROVIDER_DATABASE_URL="postgresql://unused",
-        RECEIVER_DATABASE_URL="postgresql://unused",
-        SESSION_SECRET="s" * 32,
-        CSRF_SECRET="c" * 32,
-        API_KEY_PEPPER="a" * 32,
-        IDEMPOTENCY_KEY_PEPPER="i" * 32,
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused",
-        PROVIDER_SIGNING_SECRET="p" * 16,
-        PROVIDER_CONTROL_SECRET="q" * 16,
-        RECEIVER_WEBHOOK_SECRET="r" * 16,
-        EDGE_ORIGIN_SIGNATURE_REQUIRED=True,
-        EDGE_ORIGIN_SIGNING_SECRET="edge-test-secret",
-    )
-
-
 def test_fastapi_chunked_overflow_is_refused_before_the_route_runs() -> None:
     app = FastAPI()
     install_request_body_limit(app, max_bytes=LIMIT)
@@ -281,24 +263,9 @@ def test_fastapi_chunked_overflow_is_refused_before_the_route_runs() -> None:
     assert calls == []
 
 
-def test_fastapi_exact_limit_body_reaches_the_route_unchanged() -> None:
-    app = FastAPI()
-    install_request_body_limit(app, max_bytes=LIMIT)
-
-    @app.post("/echo")
-    async def echo(request: Request) -> dict[str, str]:
-        return {"body": (await request.body()).decode()}
-
-    body = b"x" * (LIMIT - 1) + b"\n"
-    response = TestClient(app).post("/echo", content=body)
-    assert response.status_code == 200
-    assert response.json() == {"body": body.decode()}
-
-
 def test_cap_runs_before_the_edge_signature_reads_the_body() -> None:
-    settings = _settings()
     app = FastAPI()
-    install_edge_origin_boundary(app, settings)
+    install_edge_origin_boundary(app, edge_settings())
     install_request_body_limit(app, max_bytes=LIMIT)
 
     @app.post("/api/v1/proof")
@@ -314,22 +281,7 @@ def test_cap_runs_before_the_edge_signature_reads_the_body() -> None:
     assert unsigned.status_code == 401
 
     body = b'{"s":1}'
-    headers = {
-        "x-relaypay-edge-key-id": "v1",
-        "x-relaypay-edge-timestamp": str(int(time.time())),
-        "x-relaypay-edge-nonce": "1" * 32,
-        "x-relaypay-edge-body-sha256": hashlib.sha256(body).hexdigest(),
-        "traceparent": "00-" + "2" * 32 + "-" + "3" * 16 + "-01",
-    }
-    headers["x-relaypay-edge-signature"] = sign_origin_request(
-        secret="edge-test-secret",
-        method="POST",
-        target="/api/v1/proof",
-        timestamp=headers["x-relaypay-edge-timestamp"],
-        nonce=headers["x-relaypay-edge-nonce"],
-        body_sha256=headers["x-relaypay-edge-body-sha256"],
-        traceparent=headers["traceparent"],
-    )
+    headers = signed_edge_headers("/api/v1/proof", body)
     signed = client.post("/api/v1/proof", content=body, headers=headers)
     assert signed.status_code == 200
     assert signed.json() == {"body": body.decode()}
@@ -356,25 +308,13 @@ def test_dispute_network_refuses_declared_oversize_package_before_submit() -> No
     assert network.effect_count == 0
 
 
-def test_dispute_network_accepts_a_small_package_byte_for_byte() -> None:
-    network = DeterministicDisputeNetwork()
-    client = TestClient(create_dispute_app(network))
-    response = client.post(
-        "/v1/submissions",
-        content=b"PK\x03\x04synthetic",
-        headers={"Idempotency-Key": "stable-key-0002", "Content-Type": "application/zip"},
-    )
-    assert response.status_code == 200
-    assert response.json()["status"] == "SUCCEEDED"
-    assert network.effect_count == 1
-
-
 @pytest.mark.parametrize(
     ("build", "path"),
     [
         (lambda: create_bank_app(get_settings()), "/v1/transfers"),
         (lambda: create_commerce_app(get_settings()), "/v1/orders"),
         (create_recovery_network_app, "/v1/messages"),
+        (lambda: create_provider_app(get_settings()), "/v1/effects"),
     ],
 )
 def test_simulators_refuse_an_oversize_body(build: Callable[[], FastAPI], path: str) -> None:

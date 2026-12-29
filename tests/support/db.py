@@ -36,10 +36,6 @@ def receiver_database_url() -> str:
     return _database_url("RECEIVER_DATABASE_URL", "receiver_app", "relaypay")
 
 
-def bank_database_url() -> str:
-    return _database_url("BANK_DATABASE_URL", "bank_app", "bank")
-
-
 def commerce_database_url() -> str:
     return _database_url("COMMERCE_DATABASE_URL", "commerce_app", "commerce")
 
