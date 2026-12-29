@@ -4,11 +4,11 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select, text
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
+from relaypay.ids import new_uuid
 from relaypay.observability.metrics import OperationsMetrics, http_method_label
-from relaypay.observability.models import RequestLog, UsageRollup
+from relaypay.observability.models import RequestLog
 
 logger = logging.getLogger("relaypay.operations")
 
@@ -16,6 +16,31 @@ logger = logging.getLogger("relaypay.operations")
 # probabilistically instead of on every write; the retention bound stays soft
 # by at most the rows accrued between prunes.
 _PRUNE_PROBABILITY = 0.01
+
+# This runs on every API request. SQLAlchemy never caches a PostgreSQL ``insert()`` (it sets
+# ``inherit_cache = False`` because of ON CONFLICT), so it would compile the upsert each time.
+_RECORD_REQUEST = text("""
+WITH rollup AS (
+    INSERT INTO usage_rollups AS r (
+        id, bucket_start, scope_key, method, route, status_class,
+        request_count, duration_ms_total, duration_ms_max
+    ) VALUES (
+        :rollup_id, :bucket_start, :scope_key, :method, :route, :status_class,
+        1, :duration_ms, :duration_ms
+    )
+    ON CONFLICT (bucket_start, scope_key, method, route, status_class) DO UPDATE SET
+        request_count = r.request_count + 1,
+        duration_ms_total = r.duration_ms_total + excluded.duration_ms_total,
+        duration_ms_max = greatest(r.duration_ms_max, excluded.duration_ms_max),
+        updated_at = :recorded_at
+)
+INSERT INTO request_logs (
+    id, request_id, organisation_id, environment_id, method, route, status_code, duration_ms
+) VALUES (
+    :log_id, :request_id, :organisation_id, :environment_id, :method, :route, :status_code,
+    :duration_ms
+)
+""")
 
 
 def _hour_bucket(now: datetime) -> datetime:
@@ -38,51 +63,24 @@ def record_request(
     """Persist bounded metadata and a durable rollup after the response is produced."""
 
     now = recorded_at or datetime.now(UTC)
-    method = http_method_label(method)
-    scope_key = f"{organisation_id or 'anonymous'}:{environment_id or 'none'}"
-    status_class = f"{status_code // 100}xx"
     with factory() as session, session.begin():
-        session.add(
-            RequestLog(
-                request_id=request_id[:96],
-                organisation_id=organisation_id,
-                environment_id=environment_id,
-                method=method[:12],
-                route=route[:256],
-                status_code=status_code,
-                duration_ms=max(0, duration_ms),
-            )
-        )
-        statement = insert(UsageRollup).values(
-            bucket_start=_hour_bucket(now),
-            scope_key=scope_key,
-            method=method[:12],
-            route=route[:256],
-            status_class=status_class,
-            request_count=1,
-            duration_ms_total=max(0, duration_ms),
-            duration_ms_max=max(0, duration_ms),
-        )
         session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    UsageRollup.bucket_start,
-                    UsageRollup.scope_key,
-                    UsageRollup.method,
-                    UsageRollup.route,
-                    UsageRollup.status_class,
-                ],
-                set_={
-                    "request_count": UsageRollup.request_count + 1,
-                    "duration_ms_total": UsageRollup.duration_ms_total
-                    + statement.excluded.duration_ms_total,
-                    "duration_ms_max": func.greatest(
-                        UsageRollup.duration_ms_max,
-                        statement.excluded.duration_ms_max,
-                    ),
-                    "updated_at": now,
-                },
-            )
+            _RECORD_REQUEST,
+            {
+                "log_id": new_uuid(),
+                "rollup_id": new_uuid(),
+                "request_id": request_id[:96],
+                "organisation_id": organisation_id,
+                "environment_id": environment_id,
+                "scope_key": f"{organisation_id or 'anonymous'}:{environment_id or 'none'}",
+                "method": http_method_label(method)[:12],
+                "route": route[:256],
+                "status_code": status_code,
+                "status_class": f"{status_code // 100}xx",
+                "duration_ms": max(0, duration_ms),
+                "bucket_start": _hour_bucket(now),
+                "recorded_at": now,
+            },
         )
         if random.random() < _PRUNE_PROBABILITY:  # noqa: S311 -- retention coin flip, not crypto
             oldest_to_keep = (
