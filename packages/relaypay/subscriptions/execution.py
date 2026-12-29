@@ -42,8 +42,8 @@ IN_FLIGHT_ACTION_STATES = ("EXECUTING", "AMBIGUOUS")
 # Nothing is sent once a case closes. A "not found" this long after closing therefore means the
 # last send never took effect (the same window as ADR-011 for provider operations).
 CLOSED_CASE_NOT_FOUND_GRACE = timedelta(minutes=10)
-# An unknown action is looked up again after half as long as it had waited at the last try, so the
-# gap grows from one lookup to the next, up to the same minute as for provider operations and payouts.
+# An unknown action is looked up again after half as long as it had waited at the last try. The gap
+# grows that way up to a minute, the same limit as for provider operations and payouts.
 SHORTEST_LOOKUP_GAP = timedelta(seconds=1)
 LONGEST_LOOKUP_GAP = timedelta(seconds=60)
 # One worker tick's share for this batch, like webhook deliveries: the poller runs every task in
