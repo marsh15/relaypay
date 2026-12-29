@@ -13,19 +13,12 @@ from fastapi.testclient import TestClient
 from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse, claim_delivery, deliver_claim
-<<<<<<< dd48899c68cc8ac550f628961c59f53bfa5c8a51
-from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
-||||||| 10b63f1
-from relaypay.event_delivery.materializer import materialize_deliveries
-from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
-=======
 from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.event_delivery.models import (
     WebhookDelivery,
     WebhookEndpoint,
     WebhookEndpointVersion,
 )
->>>>>>> origin/perf/n1-list-indexes
 from relaypay.identity.models import Environment
 from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id
