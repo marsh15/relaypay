@@ -174,11 +174,11 @@ def test_the_audit_log_says_who_did_it(
     fund_available(factory, world, FakeProvider(), 100_000)
     request_payout(factory, world, make_beneficiary(factory, world), 10_000)
     people = {
-        row["action"]: (row["actorType"], row["actorName"])
+        row["action"]: (row["actorType"], row["actorName"], row["scope"])
         for row in _list(analyst, world, "audit-logs")
     }
-    assert people["PAYOUT_CREATED"] == ("USER", "answers admin")
-    assert people["SESSION_LOGIN"] == ("USER", "OPERATIONS_ANALYST")
+    assert people["PAYOUT_CREATED"] == ("USER", "answers admin", "ENVIRONMENT")
+    assert people["SESSION_LOGIN"] == ("USER", "OPERATIONS_ANALYST", "ORGANISATION")
 
 
 class _Unavailable:
@@ -422,6 +422,9 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
         digest.hex() for digest in signed if digest is not None
     }
     assert view["payment"]["id"] == paid.payment_id
+    [draft] = view["drafts"]
+    assert draft["selectedEvidence"] == ["paymentId", "deliveryStatus", "deliveryProof"]
+    assert draft["missingEvidence"] == []
     [sent] = view["packages"]
     assert sent["draftId"] == view["drafts"][0]["id"]
     assert (sent["preparedBy"], sent["decision"]["by"]) == ("OPERATIONS_ANALYST", "APPROVER")

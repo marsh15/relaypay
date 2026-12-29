@@ -5,9 +5,7 @@ response was lost was never looked up and the invoice stayed unpaid. A send also
 case, so it could go out after an opt-out had started.
 """
 
-import threading
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -42,15 +40,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tests.integration.test_m12_subscription_recovery import _open_case
 from tests.support.db import relaypay_factory, require_postgres
+from tests.support.overlap import overlapping
 from tests.support.world import contradiction_count
 
 pytestmark = pytest.mark.integration
+
+APPLICATION = "recovery-closed-case-tests"
 
 
 @pytest.fixture
 def factory() -> Iterator[sessionmaker[Session]]:
     require_postgres()
-    with relaypay_factory("recovery-closed-case-tests", pool_size=6) as session_factory:
+    with relaypay_factory(APPLICATION, pool_size=6) as session_factory:
         yield session_factory
 
 
@@ -198,7 +199,11 @@ def test_an_uncommitted_opt_out_holds_back_the_send(factory: sessionmaker[Sessio
     """The send waits for the opt-out's case lock, then sees the closed case."""
     recovery = Recovery(factory, "Opt-out before send")
     network = DeterministicCommunicationNetwork()
-    finished = threading.Event()
+
+    def opt_out(session: Session) -> None:
+        # The opt-out holds the case lock, as the API route does.
+        session.get(RecoveryCase, recovery.case_id, with_for_update=True)
+        recovery.opt_out_in(session, recovery.message_due)
 
     def send() -> str:
         try:
@@ -211,17 +216,8 @@ def test_an_uncommitted_opt_out_holds_back_the_send(factory: sessionmaker[Sessio
             return "SENT"
         except RelayPayError as error:
             return error.code
-        finally:
-            finished.set()
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with factory() as session, session.begin():
-            # The opt-out holds the case lock, as the API route does, but has not closed it yet.
-            session.get(RecoveryCase, recovery.case_id, with_for_update=True)
-            result = pool.submit(send)
-            assert not finished.wait(0.5)
-            recovery.opt_out_in(session, recovery.message_due)
-        assert result.result(timeout=10) == "RECOVERY_CASE_TERMINAL"
+    assert overlapping(factory, APPLICATION, opt_out, send) == "RECOVERY_CASE_TERMINAL"
     assert network.effect_count == 0
 
 

@@ -1,7 +1,7 @@
-"""Property proof: partial refunds never exceed what was captured.
+"""Property proof: concurrent partial refunds never exceed what was captured.
 
 For every generated capture amount and list of refund requests (many deliberately larger than
-what remains), applied one by one and from 8 concurrent workers:
+what remains), applied from 8 concurrent workers (one by one: test_stateful_payments.py):
 
 * the sum of refunds that RelayPay accepted never exceeds the captured amount,
 * every rejection is ``REFUND_AMOUNT_EXCEEDS_AVAILABLE`` (HTTP 409),

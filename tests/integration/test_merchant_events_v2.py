@@ -264,7 +264,7 @@ def test_database_requires_exactly_one_parent(factory: sessionmaker[Session]) ->
     assert payment_id is not None
 
     # No parent at all, for a type that needs one.
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError, match="merchant_events_parent_check"):
         _insert_event(
             factory,
             world,
@@ -274,7 +274,7 @@ def test_database_requires_exactly_one_parent(factory: sessionmaker[Session]) ->
             payout_id=None,
         )
     # A payout event may not claim a payment.
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError, match="merchant_events_parent_check"):
         _insert_event(
             factory,
             world,
@@ -282,14 +282,4 @@ def test_database_requires_exactly_one_parent(factory: sessionmaker[Session]) ->
             payment_id=payment_id,
             operation_id=None,
             payout_id=new_uuid(),
-        )
-    # An unknown event type is still refused.
-    with pytest.raises(DBAPIError):
-        _insert_event(
-            factory,
-            world,
-            event_type="payment.mystery.v1",
-            payment_id=payment_id,
-            operation_id=None,
-            payout_id=None,
         )

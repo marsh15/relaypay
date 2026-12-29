@@ -436,6 +436,10 @@ def test_console_freeze_replays_and_names_the_maker(
 
         assert shown(making) is True
         assert shown(approving) is False
+        # The case has no proof of delivery, and the draft says so to the operator who decides.
+        [draft] = making.get(f"{base}/disputes/{dispute.case_public_id}").json()["drafts"]
+        assert draft["selectedEvidence"] == ["paymentId", "deliveryStatus"]
+        assert draft["missingEvidence"] == ["deliveryProof"]
 
         decision = approving.post(
             f"{base}/approval-requests/{frozen.json()['approvalRequestId']}/decisions",

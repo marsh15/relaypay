@@ -20,7 +20,6 @@ from dataclasses import dataclass
 import httpx
 import pytest
 import uvicorn
-from relaypay.config import Settings
 from relaypay.idempotency import canonical_json_bytes
 from relaypay.payments.models import PaymentIntent
 from sqlalchemy import func, select
@@ -28,14 +27,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
 from tests.support.db import (
-    provider_database_url,
-    relaypay_database_url,
     relaypay_factory,
     require_postgres,
     run_in_transaction,
 )
-from tests.support.fake_provider import ACCOUNT_ID, SIGNING_SECRET, FakeProvider
-from tests.support.world import World, _api_key_pepper, authorize, build_world, create_payment
+from tests.support.fake_provider import FakeProvider
+from tests.support.operator_http import api_settings
+from tests.support.world import World, authorize, build_world, create_payment
 
 pytestmark = [pytest.mark.integration, pytest.mark.proof, pytest.mark.concurrency]
 
@@ -56,29 +54,11 @@ class Server:
     provider: FakeProvider
 
 
-def _settings() -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=relaypay_database_url(),
-        PROVIDER_DATABASE_URL=provider_database_url(),
-        RECEIVER_DATABASE_URL=relaypay_database_url(),
-        SESSION_SECRET="http-duplicate-session-secret-at-least-32-bytes",
-        CSRF_SECRET="http-duplicate-csrf-secret-at-least-32-bytes",
-        API_KEY_PEPPER=_api_key_pepper(),  # the pepper build_world issued its key with
-        IDEMPOTENCY_KEY_PEPPER="http-duplicate-idempotency-pepper",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-http-duplicate-tests",
-        PROVIDER_ACCOUNT_ID=ACCOUNT_ID,
-        PROVIDER_SIGNING_SECRET=SIGNING_SECRET,
-        PROVIDER_CONTROL_SECRET="http-duplicate-provider-control",
-        RECEIVER_WEBHOOK_SECRET="http-duplicate-receiver-webhook",
-    )
-
-
 @pytest.fixture(scope="module")
 def server() -> Iterator[Server]:
     require_postgres()
     provider = FakeProvider()
-    app = create_app(_settings(), provider_transport=provider)
+    app = create_app(api_settings(), provider_transport=provider)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]

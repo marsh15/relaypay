@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr, ValidationError
 from relaypay.config import Settings
+from relaypay.event_delivery.models import MerchantEvent
 from relaypay.mock_provider.models import (
     ProviderAccount,
     ProviderEffect,
@@ -171,6 +172,13 @@ def test_an_ambiguous_pending_without_a_next_action_still_hits_the_review_budget
     assert operation_status(factory, world, operation_id) == "REQUIRES_REVIEW"
     assert _operation(factory, operation_id).review_reason == "PROVIDER_INDETERMINATE"
     assert _payment_status(factory, payment) == "created"
+    with factory() as session, session.begin():
+        events = session.scalar(
+            select(func.count())
+            .select_from(MerchantEvent)
+            .where(MerchantEvent.organisation_id == world.organisation_id)
+        )
+    assert events == 0  # the merchant hears of an outcome, never of a doubt
 
 
 def test_the_customer_approving_authorizes_and_clears_the_next_action(

@@ -118,11 +118,11 @@ def test_payments_made_during_an_outage_settle_themselves_when_it_ends(
 
 
 def test_a_slow_provider_gets_only_its_share_of_a_round(factory: sessionmaker[Session]) -> None:
-    world, slow = build_world(factory, label="slow-provider"), Unreachable(seconds=0.2)
+    world, slow = build_world(factory, label="slow-provider"), Unreachable()
     for _ in range(4):
         authorize(factory, world, create_payment(factory, world), slow)
     _make_due(factory, world)
-    slow.requests = 0
+    slow.requests, slow.seconds = 0, 0.2
 
     _tick(factory, world, slow, time_budget_seconds=0.1)
     assert slow.requests == 1  # at least one, so every operation has its turn on a later round
