@@ -15,12 +15,12 @@ from relaypay.event_delivery.models import (
     WebhookEndpoint,
     WebhookEndpointVersion,
 )
-from relaypay.event_delivery.service import _store_event
+from relaypay.event_delivery.service import _store_event, append_merchant_event
 from relaypay.identity.models import Environment, Organisation
 from relaypay.ids import new_public_id
 from relaypay.payments.models import PaymentIntent
 from relaypay.provider_operations.models import ProviderOperation
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -219,55 +219,175 @@ def test_event_only_snapshots_endpoints_in_its_environment(factory: sessionmaker
         )
 
 
-def test_finalizer_snapshots_recipient_and_materializer_is_crash_safe(
-    factory: sessionmaker[Session],
-) -> None:
+def _initial_deliveries(factory: sessionmaker[Session], recipient_id: uuid.UUID) -> list[str]:
+    with factory() as session, session.begin():
+        return list(
+            session.scalars(
+                select(WebhookDelivery.status).where(
+                    WebhookDelivery.event_recipient_id == recipient_id,
+                    WebhookDelivery.replay_of_delivery_id.is_(None),
+                )
+            )
+        )
+
+
+def _finalized_recipient(factory: sessionmaker[Session]) -> tuple[uuid.UUID, uuid.UUID]:
+    """An organisation and the one recipient of its finalized authorization."""
     organisation_id, payment_id = _new_payment(factory)
     endpoint_version_id = _active_version(factory, organisation_id)
     operation_id = _authorize(factory, organisation_id, payment_id)
     _dispatch(factory, organisation_id, operation_id, DeterministicTransport())
-
     with factory() as session, session.begin():
-        operation_event = session.scalar(
-            select(MerchantEvent).where(MerchantEvent.organisation_id == organisation_id)
-        )
-        assert operation_event is not None
-        recipient = session.scalar(
-            select(EventRecipient).where(EventRecipient.merchant_event_id == operation_event.id)
-        )
-        assert recipient is not None
+        recipient = session.scalars(
+            select(EventRecipient).where(EventRecipient.organisation_id == organisation_id)
+        ).one()
         assert recipient.endpoint_version_id == endpoint_version_id
-        recipient_id = recipient.id
+        return organisation_id, recipient.id
+
+
+def _as_older_code_left_it(factory: sessionmaker[Session], recipient_id: uuid.UUID) -> None:
+    """Older code stored a recipient without a delivery and left that to the materializer."""
+    with factory() as session, session.begin():
+        session.execute(
+            delete(WebhookDelivery).where(WebhookDelivery.event_recipient_id == recipient_id)
+        )
+
+
+def test_finalizer_snapshots_recipient_with_its_first_delivery(
+    factory: sessionmaker[Session],
+) -> None:
+    organisation_id, recipient_id = _finalized_recipient(factory)
+    assert _initial_deliveries(factory, recipient_id) == ["PENDING"]
 
     _active_version(factory, organisation_id)
+    assert materialize_deliveries(factory, organisation_id=organisation_id) == 0
     with factory() as session, session.begin():
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(EventRecipient)
-                .where(EventRecipient.merchant_event_id == operation_event.id)
-            )
-            == 1
-        )
-
-    with pytest.raises(RuntimeError), factory() as session, session.begin():
-        assert materialize_delivery_batch(session) == 1
-        raise RuntimeError("simulated crash before materializer commit")
-
-    with factory() as session, session.begin():
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(WebhookDelivery)
-                .where(WebhookDelivery.event_recipient_id == recipient_id)
-            )
-            == 0
-        )
-
-    assert materialize_deliveries(factory) == 1
-    assert materialize_deliveries(factory) == 0
+        recipients = session.scalars(
+            select(EventRecipient.id).where(EventRecipient.organisation_id == organisation_id)
+        ).all()
+    assert recipients == [recipient_id]
 
     with pytest.raises(DBAPIError), factory() as session, session.begin():
         recipient = session.get(EventRecipient, recipient_id)
         assert recipient is not None
         session.delete(recipient)
+
+
+def test_a_rolled_back_event_leaves_neither_a_recipient_nor_a_delivery(
+    factory: sessionmaker[Session],
+) -> None:
+    organisation_id, payment_id = _new_payment(factory)
+    _active_version(factory, organisation_id)
+    operation_id = _authorize(factory, organisation_id, payment_id)
+
+    def rows(session: Session) -> list[int]:
+        return [
+            session.scalar(
+                select(func.count())
+                .select_from(model)
+                .where(model.organisation_id == organisation_id)
+            )
+            or 0
+            for model in (MerchantEvent, EventRecipient, WebhookDelivery)
+        ]
+
+    with pytest.raises(RuntimeError), factory() as session, session.begin():
+        payment = session.scalars(
+            select(PaymentIntent).where(PaymentIntent.organisation_id == organisation_id)
+        ).one()
+        operation = session.scalars(
+            select(ProviderOperation).where(ProviderOperation.organisation_id == organisation_id)
+        ).one()
+        append_merchant_event(
+            session,
+            payment=payment,
+            operation=operation,
+            resource_public_id="auth_test",
+            amount=100,
+            currency="INR",
+            event_type="payment.authorized.v1",
+        )
+        assert rows(session) == [1, 1, 1]
+        raise RuntimeError("simulated crash before the finalizer commits")
+
+    with factory() as session, session.begin():
+        assert rows(session) == [0, 0, 0]
+    # The finalizer that comes after the crash stores all three.
+    _dispatch(factory, organisation_id, operation_id, DeterministicTransport())
+    with factory() as session, session.begin():
+        assert rows(session) == [1, 1, 1]
+
+
+def test_the_sweep_creates_a_delivery_that_older_code_left_out_exactly_once(
+    factory: sessionmaker[Session],
+) -> None:
+    organisation_id, recipient_id = _finalized_recipient(factory)
+    _as_older_code_left_it(factory, recipient_id)
+
+    with pytest.raises(RuntimeError), factory() as session, session.begin():
+        assert materialize_delivery_batch(session) == 1
+        raise RuntimeError("simulated crash before materializer commit")
+    assert _initial_deliveries(factory, recipient_id) == []
+
+    # A second poller skips the recipient while the first one's batch is open, and after it.
+    with factory() as first, first.begin():
+        assert materialize_delivery_batch(first) == 1
+        first.flush()
+        assert materialize_deliveries(factory) == 0
+    assert materialize_deliveries(factory) == 0
+    assert _initial_deliveries(factory, recipient_id) == ["PENDING"]
+
+    # Neither does a replay make the sweep add a second one.
+    with factory() as session, session.begin():
+        delivery = session.scalars(
+            select(WebhookDelivery).where(WebhookDelivery.event_recipient_id == recipient_id)
+        ).one()
+        delivery.status = "DELIVERED"
+        delivery.delivered_at = datetime.now(UTC)
+        session.add(
+            WebhookDelivery(
+                public_id=new_public_id("del"),
+                organisation_id=organisation_id,
+                environment_id=delivery.environment_id,
+                event_recipient_id=recipient_id,
+                replay_of_delivery_id=delivery.id,
+                status="PENDING",
+                next_attempt_at=datetime.now(UTC),
+            )
+        )
+    assert materialize_deliveries(factory) == 0
+    assert _initial_deliveries(factory, recipient_id) == ["DELIVERED"]
+
+
+def test_a_sweep_beside_an_open_finalizer_neither_waits_nor_duplicates(
+    factory: sessionmaker[Session],
+) -> None:
+    organisation_id, payment_id = _new_payment(factory)
+    _active_version(factory, organisation_id)
+    _authorize(factory, organisation_id, payment_id)
+    with factory() as slow, slow.begin():
+        payment = slow.scalars(
+            select(PaymentIntent).where(PaymentIntent.organisation_id == organisation_id)
+        ).one()
+        operation = slow.scalars(
+            select(ProviderOperation).where(ProviderOperation.organisation_id == organisation_id)
+        ).one()
+        append_merchant_event(
+            slow,
+            payment=payment,
+            operation=operation,
+            resource_public_id="auth_test",
+            amount=100,
+            currency="INR",
+            event_type="payment.authorized.v1",
+        )
+        slow.flush()
+        # A later finalizer commits first, and the sweep runs before the slow one commits.
+        _, later_recipient = _finalized_recipient(factory)
+        assert materialize_deliveries(factory) == 0
+        assert _initial_deliveries(factory, later_recipient) == ["PENDING"]
+        slow_recipient = slow.scalars(
+            select(EventRecipient.id).where(EventRecipient.organisation_id == organisation_id)
+        ).one()
+    assert materialize_deliveries(factory) == 0
+    assert _initial_deliveries(factory, slow_recipient) == ["PENDING"]

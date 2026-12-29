@@ -13,7 +13,6 @@ from relaypay.event_delivery.delivery import (
     claim_delivery,
     deliver_claim,
 )
-from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.event_delivery.models import (
     MerchantEvent,
     WebhookDelivery,
@@ -124,7 +123,6 @@ def test_signed_delivery_receiver_dedup_and_attempt_evidence(
 ) -> None:
     relaypay, receiver = factories
     organisation_id, event_id = _create_event(relaypay)
-    assert materialize_deliveries(relaypay) >= 1
     claim = claim_delivery(relaypay, organisation_id=organisation_id)
     assert claim is not None
     transport = InProcessReceiverTransport(receiver)
@@ -186,7 +184,6 @@ def test_expired_lease_is_reclaimed_and_receiver_rejects_tampering(
 ) -> None:
     relaypay, receiver = factories
     organisation_id, event_id = _create_event(relaypay)
-    materialize_deliveries(relaypay)
     first = claim_delivery(relaypay, organisation_id=organisation_id, lease_seconds=0)
     assert first is not None
     reclaimed = claim_delivery(relaypay, organisation_id=organisation_id)
@@ -229,7 +226,6 @@ def test_retry_budget_ends_in_dead_letter(
 ) -> None:
     relaypay, _ = factories
     organisation_id, _ = _create_event(relaypay)
-    materialize_deliveries(relaypay)
     delivery_id = None
     for sequence in range(1, MAX_ATTEMPTS + 1):
         claim = claim_delivery(relaypay, organisation_id=organisation_id)
@@ -260,7 +256,6 @@ def test_unreadable_secret_is_safely_dead_lettered(
 ) -> None:
     relaypay, _ = factories
     organisation_id, _ = _create_event(relaypay)
-    materialize_deliveries(relaypay)
     claim = claim_delivery(relaypay, organisation_id=organisation_id)
     assert claim is not None
 
@@ -291,7 +286,6 @@ def test_a_disabled_endpoint_receives_no_queued_delivery_or_replay(
 ) -> None:
     relaypay, _ = factories
     organisation_id, _ = _create_event(relaypay)
-    materialize_deliveries(relaypay)
     with relaypay() as session, session.begin():
         endpoint = session.scalar(
             select(WebhookEndpoint).where(WebhookEndpoint.organisation_id == organisation_id)

@@ -12,10 +12,10 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.event_delivery.models import (
     EventRecipient,
     MerchantEvent,
+    WebhookDelivery,
     WebhookEndpoint,
     WebhookEndpointVersion,
 )
@@ -38,6 +38,7 @@ from tests.support.world import (
     create_payment,
     fund_available,
     make_beneficiary,
+    refund,
     request_payout,
     void,
 )
@@ -55,22 +56,15 @@ ALL_TYPES = [
 ]
 
 
-_SUBSCRIBED: list[uuid.UUID] = []
-
-
 @pytest.fixture
 def factory() -> Iterator[sessionmaker[Session]]:
     require_postgres()
     with relaypay_factory("merchant-events-v2-tests", pool_size=8) as session_factory:
         yield session_factory
-        # The materializer is global: leave no unmaterialised recipients behind for other tests.
-        while _SUBSCRIBED:
-            materialize_deliveries(session_factory, organisation_id=_SUBSCRIBED.pop())
 
 
 def _subscribe(factory: sessionmaker[Session], world: World) -> uuid.UUID:
     """Subscribe one active endpoint to every event type; returns its version id."""
-    _SUBSCRIBED.append(world.organisation_id)
     with factory() as session, session.begin():
         endpoint = WebhookEndpoint(
             public_id=new_public_id("wh"),
@@ -110,15 +104,15 @@ def _events(factory: sessionmaker[Session], world: World, event_type: str) -> li
 
 
 def _recipients(factory: sessionmaker[Session], event: MerchantEvent) -> int:
+    """How many endpoints receive the event; each has its one delivery without any sweep."""
     with factory() as session, session.begin():
-        return int(
-            session.scalar(
-                select(func.count())
-                .select_from(EventRecipient)
-                .where(EventRecipient.merchant_event_id == event.id)
-            )
-            or 0
-        )
+        rows = session.execute(
+            select(EventRecipient.id, WebhookDelivery.status, WebhookDelivery.replay_of_delivery_id)
+            .outerjoin(WebhookDelivery, WebhookDelivery.event_recipient_id == EventRecipient.id)
+            .where(EventRecipient.merchant_event_id == event.id)
+        ).all()
+    assert [(status, replay_of) for _, status, replay_of in rows] == [("PENDING", None)] * len(rows)
+    return len({recipient_id for recipient_id, _, _ in rows})
 
 
 def _authorized(factory: sessionmaker[Session], label: str) -> tuple[World, str, FakeProvider]:
@@ -169,6 +163,21 @@ def test_declined_authorization_emits_payment_failed(factory: sessionmaker[Sessi
     body = json.loads(event.event_bytes)
     assert body["data"]["paymentIntentId"] == payment
     assert body["data"]["failureCode"]
+    assert _recipients(factory, event) == 1
+
+
+def test_authorization_capture_and_refund_events_come_with_their_deliveries(
+    factory: sessionmaker[Session],
+) -> None:
+    world = build_world(factory, label="events-delivery")
+    _subscribe(factory, world)
+    provider = FakeProvider()
+    flow = fund_available(factory, world, provider, 100_000)
+    refund(factory, world, flow.payment_id, 1_000, provider)
+
+    for event_type in ("payment.authorized.v1", "payment.captured.v1", "refund.succeeded.v1"):
+        (event,) = _events(factory, world, event_type)
+        assert _recipients(factory, event) == 1
 
 
 def test_expiry_emits_one_payment_expired_event_even_if_the_sweep_repeats(

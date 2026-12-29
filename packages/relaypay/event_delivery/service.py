@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import literal, or_, select
 from sqlalchemy.orm import Session
 
+from relaypay.event_delivery.materializer import initial_delivery
 from relaypay.event_delivery.models import (
     EventRecipient,
     MerchantEvent,
@@ -161,15 +162,18 @@ def _store_event(
         )
         .order_by(WebhookEndpointVersion.id)
     ).all()
-    session.add_all(
-        [
-            EventRecipient(
-                organisation_id=organisation_id,
-                environment_id=environment_id,
-                merchant_event_id=event.id,
-                endpoint_version_id=endpoint_version_id,
-            )
-            for endpoint_version_id in endpoint_version_ids
-        ]
-    )
+    recipients = [
+        EventRecipient(
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            merchant_event_id=event.id,
+            endpoint_version_id=endpoint_version_id,
+        )
+        for endpoint_version_id in endpoint_version_ids
+    ]
+    if recipients:
+        session.add_all(recipients)
+        # No ORM relationship tells SQLAlchemy that a delivery refers to its recipient.
+        session.flush(recipients)
+        session.add_all([initial_delivery(recipient) for recipient in recipients])
     return event

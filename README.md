@@ -127,9 +127,9 @@ lost-response sequence and background job schedule.
 
 A mutation records a `SENT` attempt before HTTP. When its outcome is ambiguous, the worker
 looks up the same provider key. Signed results are checked for account, key, kind, reference,
-amount, and currency. The shared finalizer writes the payment state, journal, merchant event,
-and terminal response bytes for every attached idempotency key. The poller materializes and
-delivers the webhook separately. Expiring leases let restarted workers reclaim database work.
+amount, and currency. The shared finalizer writes the payment state, journal, merchant event, its
+webhook deliveries, and terminal response bytes for every attached idempotency key. The poller
+sends the webhooks separately. Expiring leases let restarted workers reclaim database work.
 [Recovery decision](docs/adr/002-status-only-recovery.md) ·
 [Database constraints](docs/database.md) · [Operator runbook](docs/operations/runbook.md)
 
