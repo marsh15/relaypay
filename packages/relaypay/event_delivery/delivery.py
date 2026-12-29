@@ -30,6 +30,9 @@ RETRY_CAP_SECONDS = 3600
 # The poller runs every task in one loop, so a batch stops claiming once this much time has
 # passed. A hung receiver then costs one tick at most this plus a single request's timeout.
 DELIVERY_TIME_BUDGET_SECONDS = 3.0
+# High enough that the time budget ends a backlog's batch first. A lower number only adds sleeps:
+# the poller waits a second between rounds.
+DELIVERY_BATCH_SIZE = 500
 
 
 def next_backoff(sequence: int, delivery_id: uuid.UUID) -> timedelta:
@@ -305,7 +308,7 @@ def run_delivery_batch(
     *,
     encryption_key: str,
     transport: WebhookTransport,
-    batch_size: int = 50,
+    batch_size: int = DELIVERY_BATCH_SIZE,
     time_budget_seconds: float = DELIVERY_TIME_BUDGET_SECONDS,
 ) -> int:
     """Send due deliveries within one tick's time budget; at least one is always attempted."""
