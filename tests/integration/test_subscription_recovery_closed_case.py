@@ -415,12 +415,21 @@ def test_an_unknown_charge_is_looked_up_less_often_the_longer_it_waits(
     factory: sessionmaker[Session], waited: float, tried_ago: float, lookups: int
 ) -> None:
     recovery = Recovery(factory, "Lookup gap")
-    assert _lookups(
+    result = _lookups(
         recovery,
         waited=timedelta(seconds=waited),
         tried_ago=timedelta(seconds=tried_ago),
         at=recovery.now,
-    ) == (lookups, "AMBIGUOUS")
+    )
+    # Settle the charge before judging: the batch is shared, so an action left in flight here
+    # would be looked up by every later test.
+    network = DeterministicRecurringPaymentNetwork()
+    stable_key = recovery.action(recovery.payment).stable_key
+    network.retry(stable_key=stable_key, invoice_id="", amount=0)
+    settled = execute_payment_action(
+        factory, action_public_id=recovery.payment, network=network, now=recovery.now
+    )
+    assert (result, settled.status) == ((lookups, "AMBIGUOUS"), "EXECUTED")
 
 
 def test_the_lookup_gap_does_not_hold_back_the_end_of_the_grace_period(
@@ -431,13 +440,12 @@ def test_the_lookup_gap_does_not_hold_back_the_end_of_the_grace_period(
     grace_end = recovery.now + CLOSED_CASE_NOT_FOUND_GRACE
     before = _lookups(recovery, waited=day, tried_ago=2 * second, at=grace_end - second)
     recovery.opt_out(recovery.now)
-    assert before == (0, "AMBIGUOUS")
     # Tried since then without an answer: the gap applies again.
-    assert _lookups(recovery, waited=day, tried_ago=second, at=grace_end + second) == (
-        0,
-        "AMBIGUOUS",
-    )
-    assert _lookups(recovery, waited=day, tried_ago=second, at=grace_end) == (1, "CANCELLED")
+    after = _lookups(recovery, waited=day, tried_ago=second, at=grace_end + second)
+    # Last, because it also leaves nothing in flight for later tests.
+    at_the_end = _lookups(recovery, waited=day, tried_ago=second, at=grace_end)
+    assert (before, after) == ((0, "AMBIGUOUS"), (0, "AMBIGUOUS"))
+    assert at_the_end == (1, "CANCELLED")
 
 
 def _while_suspended(monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[], None]) -> None:
