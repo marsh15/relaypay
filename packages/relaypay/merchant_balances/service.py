@@ -2,7 +2,7 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from itertools import batched
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
@@ -15,7 +15,13 @@ from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit, require_organisation_admin
 from relaypay.ids import new_public_id, new_uuid
 from relaypay.ledger.models import Journal, LedgerAccount
-from relaypay.ledger.service import account, add_balance_transaction, credit_balance, post_journal
+from relaypay.ledger.service import (
+    Entry,
+    account,
+    add_balance_transaction,
+    credit_balance,
+    post_journals,
+)
 from relaypay.merchant_balances.models import (
     BalanceTransaction,
     MerchantAccount,
@@ -30,6 +36,10 @@ ACCOUNT_TEMPLATES = (
     ("PAYOUT_CLEARING_ASSET", "Payout clearing", "ASSET"),
     ("MERCHANT_RECEIVABLE_ASSET", "Merchant receivable", "ASSET"),
 )
+
+# Captures a settlement run posts at a time. SQLAlchemy sends at most 1,000 rows in one INSERT, so
+# a larger chunk would save no round trips and only hold more rows in memory.
+SETTLEMENT_CHUNK = 1_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -473,21 +483,25 @@ def _run_settlement_transaction(
     # per-item recompute derive_balances() would perform collapses to a running
     # subtraction of each item's receivable_offset (clamped at zero).
     receivable_balance = max(derive_balances(session, merchant).receivable, 0)
+    settled_amount = 0
     item_bodies: list[dict[str, object]] = []
-    for capture, unsettled_amount in captures:
-        amount = int(unsettled_amount)
-        if amount <= 0:
-            continue  # refunded in full
-        receivable_offset = min(receivable_balance, amount)
-        available_credit = amount - receivable_offset
-        entries: list[tuple[LedgerAccount, Literal["DEBIT", "CREDIT"], int]] = [
-            (pending_account, "DEBIT", amount)
-        ]
-        if receivable_offset:
-            entries.append((receivable_account, "CREDIT", receivable_offset))
-        if available_credit:
-            entries.append((available_account, "CREDIT", available_credit))
-        journal = post_journal(
+    # Nothing is left of a capture that was refunded in full.
+    unsettled_captures = [(capture, int(left)) for capture, left in captures if left > 0]
+    for chunk in batched(unsettled_captures, SETTLEMENT_CHUNK):
+        offsets: list[int] = []
+        entries_by_capture: list[tuple[uuid.UUID, list[Entry]]] = []
+        for capture, amount in chunk:
+            receivable_offset = min(receivable_balance, amount)
+            available_credit = amount - receivable_offset
+            entries: list[Entry] = [(pending_account, "DEBIT", amount)]
+            if receivable_offset:
+                entries.append((receivable_account, "CREDIT", receivable_offset))
+            if available_credit:
+                entries.append((available_account, "CREDIT", available_credit))
+            offsets.append(receivable_offset)
+            entries_by_capture.append((capture.id, entries))
+            receivable_balance -= receivable_offset
+        journals = post_journals(
             session,
             organisation_id=principal.organisation_id,
             environment_id=environment.id,
@@ -495,45 +509,50 @@ def _run_settlement_transaction(
             provider_operation_id=None,
             journal_type="SETTLEMENT",
             reference_type="CAPTURE",
-            reference_id=capture.id,
-            entries=entries,
+            journals=entries_by_capture,
         )
-        item = SettlementItem(
-            organisation_id=principal.organisation_id,
-            environment_id=environment.id,
-            settlement_run_id=run.id,
-            capture_id=capture.id,
-            journal_id=journal.journal_id,
-            amount=amount,
-            currency="INR",
-        )
-        session.add(item)
-        add_balance_transaction(
-            session,
-            organisation_id=principal.organisation_id,
-            environment_id=environment.id,
-            merchant_account_id=merchant.id,
-            journal_id=journal.journal_id,
-            transaction_type="SETTLEMENT",
-            pending_delta=-amount,
-            available_delta=available_credit,
-            receivable_delta=-receivable_offset,
-        )
-        run.settled_amount += amount
-        receivable_balance -= receivable_offset
-        item_bodies.append({"captureId": capture.public_id, "amount": amount})
+        for (capture, amount), receivable_offset, journal in zip(
+            chunk, offsets, journals, strict=True
+        ):
+            session.add(
+                SettlementItem(
+                    organisation_id=principal.organisation_id,
+                    environment_id=environment.id,
+                    settlement_run_id=run.id,
+                    capture_id=capture.id,
+                    journal_id=journal.journal_id,
+                    amount=amount,
+                    currency="INR",
+                )
+            )
+            add_balance_transaction(
+                session,
+                organisation_id=principal.organisation_id,
+                environment_id=environment.id,
+                merchant_account_id=merchant.id,
+                journal_id=journal.journal_id,
+                transaction_type="SETTLEMENT",
+                pending_delta=-amount,
+                available_delta=amount - receivable_offset,
+                receivable_delta=-receivable_offset,
+            )
+            settled_amount += amount
+            item_bodies.append({"captureId": capture.public_id, "amount": amount})
+        # Written rows can then leave memory before the next chunk is built.
+        session.flush()
 
     body = canonical_json_bytes(
         {
             "id": run.public_id,
             "merchantAccountId": merchant.public_id,
             "status": "COMPLETED",
-            "settledAmount": run.settled_amount,
+            "settledAmount": settled_amount,
             "currency": "INR",
             "items": item_bodies,
         }
     )
     run.status = "COMPLETED"
+    run.settled_amount = settled_amount
     run.response_bytes = body
     run.response_sha256 = hashlib.sha256(body).digest()
     run.completed_at = datetime.now(UTC)
@@ -544,7 +563,7 @@ def _run_settlement_transaction(
         action="SETTLEMENT_COMPLETED",
         target_type="SETTLEMENT_RUN",
         target_id=run.public_id,
-        details={"merchantAccountId": merchant.public_id, "settledAmount": run.settled_amount},
+        details={"merchantAccountId": merchant.public_id, "settledAmount": settled_amount},
     )
     return SettlementResult(201, body, False)
 
