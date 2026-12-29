@@ -423,7 +423,8 @@ def test_a_dispute_goes_from_the_network_s_claim_to_an_answer_with_the_signed_ev
     }
     assert view["payment"]["id"] == paid.payment_id
     [draft] = view["drafts"]
-    assert draft["selectedEvidence"] == ["paymentId", "deliveryStatus", "deliveryProof"]
+    [citation] = draft["selectedEvidence"]
+    assert citation["fieldPaths"] == ["paymentId", "deliveryStatus", "deliveryProof"]
     assert draft["missingEvidence"] == []
     [sent] = view["packages"]
     assert sent["draftId"] == view["drafts"][0]["id"]
