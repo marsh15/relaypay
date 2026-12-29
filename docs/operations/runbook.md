@@ -190,7 +190,7 @@ other error marks it `FAILED` with `RECONCILIATION_FAILED`, and nothing tries it
 ## Subscription recovery actions with an unknown result
 
 An action that was sent without a clear answer is looked up after about a second, then after gaps that
-double up to one minute. After an outage of the recovery network, a result can therefore take up to a
+grow to one minute. After an outage of the recovery network, a result can therefore take up to a
 minute to show. `POST {E}/recovery-actions/{id}/execute` looks it up at once.
 
 ## Subscription recovery after a stop
