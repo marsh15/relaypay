@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from relaypay.event_delivery.models import (
     EventRecipient,
@@ -53,16 +53,40 @@ def payment_evidence(
     )
     if payment is None:
         return None
-    operations = list(
-        session.scalars(
-            select(ProviderOperation)
-            .where(
-                ProviderOperation.organisation_id == organisation_id,
-                ProviderOperation.payment_intent_id == payment.id,
+    resources: list[Any] = []
+    for model in (Authorization, Capture, Void, Refund):
+        resources.extend(
+            session.scalars(
+                select(model)
+                .where(
+                    model.organisation_id == organisation_id,
+                    model.payment_intent_id == payment.id,
+                )
+                .order_by(model.created_at, model.id)
+                .limit(MAX_EVIDENCE_ROWS)
             )
-            .order_by(ProviderOperation.created_at, ProviderOperation.id)
-            .limit(MAX_EVIDENCE_ROWS)
         )
+    # No index finds operations by payment. A commit trigger gives each one a resource above, made
+    # in the same transaction, so the first rows of both are the same even past the limit.
+    operations = (
+        list(
+            session.scalars(
+                select(ProviderOperation)
+                .where(
+                    ProviderOperation.organisation_id == organisation_id,
+                    ProviderOperation.payment_intent_id == payment.id,
+                    ProviderOperation.id.in_([item.provider_operation_id for item in resources]),
+                )
+                .options(
+                    defer(ProviderOperation.provider_request_bytes, raiseload=True),
+                    defer(ProviderOperation.terminal_response_bytes, raiseload=True),
+                )
+                .order_by(ProviderOperation.created_at, ProviderOperation.id)
+                .limit(MAX_EVIDENCE_ROWS)
+            )
+        )
+        if resources
+        else []
     )
     operation_ids = [item.id for item in operations]
     attempts = (
@@ -73,6 +97,7 @@ def payment_evidence(
                     ProviderAttempt.organisation_id == organisation_id,
                     ProviderAttempt.provider_operation_id.in_(operation_ids),
                 )
+                .options(defer(ProviderAttempt.response_bytes, raiseload=True))
                 .order_by(ProviderAttempt.created_at, ProviderAttempt.id)
                 .limit(MAX_EVIDENCE_ROWS)
             )
@@ -102,6 +127,7 @@ def payment_evidence(
                 MerchantEvent.organisation_id == organisation_id,
                 MerchantEvent.payment_intent_id == payment.id,
             )
+            .options(defer(MerchantEvent.event_bytes, raiseload=True))
             .order_by(MerchantEvent.occurred_at, MerchantEvent.id)
             .limit(MAX_EVIDENCE_ROWS)
         )
@@ -154,19 +180,6 @@ def payment_evidence(
         if delivery_ids
         else []
     )
-    resources: list[Any] = []
-    for model in (Authorization, Capture, Void, Refund):
-        resources.extend(
-            session.scalars(
-                select(model)
-                .where(
-                    model.organisation_id == organisation_id,
-                    model.payment_intent_id == payment.id,
-                )
-                .order_by(model.created_at, model.id)
-                .limit(MAX_EVIDENCE_ROWS)
-            )
-        )
     journals = (
         list(
             session.scalars(
@@ -212,6 +225,7 @@ def payment_evidence(
                     IdempotencyRecord.organisation_id == organisation_id,
                     IdempotencyRecord.provider_operation_id.in_(operation_ids),
                 )
+                .options(defer(IdempotencyRecord.response_bytes, raiseload=True))
                 .limit(MAX_EVIDENCE_ROWS)
             )
         )
