@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
 
 import httpx
-from sqlalchemy import ColumnElement, and_, exists, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select, update
 from sqlalchemy import case as sql_case
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
@@ -42,6 +42,10 @@ IN_FLIGHT_ACTION_STATES = ("EXECUTING", "AMBIGUOUS")
 # Nothing is sent once a case closes. A "not found" this long after closing therefore means the
 # last send never took effect (the same window as ADR-011 for provider operations).
 CLOSED_CASE_NOT_FOUND_GRACE = timedelta(minutes=10)
+# An unknown action is looked up again after as long as it had waited at the last try, so the gap
+# doubles from one lookup to the next, up to the same minute as for provider operations and payouts.
+SHORTEST_LOOKUP_GAP = timedelta(seconds=1)
+LONGEST_LOOKUP_GAP = timedelta(seconds=60)
 # One worker tick's share for this batch, like webhook deliveries: the poller runs every task in
 # one loop, so a slow recovery network must not hold up the others.
 RECOVERY_TIME_BUDGET_SECONDS = 3.0
@@ -350,6 +354,19 @@ def _unresolved_status(
     return "AMBIGUOUS"
 
 
+def _lookup_due(now: datetime) -> ColumnElement[bool]:
+    """Whether the batch should look an action in flight up again; updated_at is its last try."""
+    last_try = ScheduledRecoveryAction.updated_at
+    waited = last_try - ScheduledRecoveryAction.scheduled_for
+    gap = func.least(func.greatest(waited, SHORTEST_LOOKUP_GAP), LONGEST_LOOKUP_GAP)
+    grace_end = RecoveryCase.terminated_at + CLOSED_CASE_NOT_FOUND_GRACE
+    return or_(
+        last_try + gap <= now,
+        # The first "not found" after the grace period settles the action, so it does not wait.
+        and_(last_try < grace_end, grace_end <= now),
+    )
+
+
 def expire_recovery_cases(session: Session, *, now: datetime, limit: int) -> int:
     """Expire open cases past their policy window, whatever actions they still hold.
 
@@ -577,7 +594,10 @@ def run_recovery_action_batch(
                 .where(
                     # A closed case sends nothing new, but what it already sent is still looked up.
                     or_(
-                        ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
+                        and_(
+                            ScheduledRecoveryAction.status.in_(IN_FLIGHT_ACTION_STATES),
+                            _lookup_due(timestamp),
+                        ),
                         and_(
                             ScheduledRecoveryAction.status == "SCHEDULED",
                             ~RecoveryCase.status.in_(TERMINAL_CASE_STATES),

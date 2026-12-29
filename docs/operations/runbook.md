@@ -187,6 +187,12 @@ other error marks it `FAILED` with `RECONCILIATION_FAILED`, and nothing tries it
 3. Do not import the statement again. The rows are stored, and the same reference only returns the
    existing run. This also holds for a daily import (`auto-scoped:<date>`).
 
+## Subscription recovery actions with an unknown result
+
+An action that was sent without a clear answer is looked up after about a second, then after gaps that
+double up to one minute. After an outage of the recovery network, a result can therefore take up to a
+minute to show. `POST {E}/recovery-actions/{id}/execute` looks it up at once.
+
 ## Subscription recovery after a stop
 
 When the poller comes back, each open recovery case sends at most one overdue charge and one overdue
