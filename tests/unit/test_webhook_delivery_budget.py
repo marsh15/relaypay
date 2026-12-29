@@ -51,7 +51,7 @@ def test_a_hung_receiver_ends_the_batch_at_the_time_budget(
 def test_a_fast_receiver_still_gets_a_full_batch(
     clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _run(clock, monkeypatch, seconds=0.01, budget=3.0) == 50
+    assert _run(clock, monkeypatch, seconds=0.005, budget=3.0) == 500
 
 
 def test_a_spent_budget_still_sends_one_delivery(
