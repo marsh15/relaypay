@@ -145,14 +145,16 @@ resolves through lookups, because polling remains the guarantee.
 
 ## Redpanda and the outbox
 
-Redpanda is a startup dependency of the poller, and the outbox publish step uses it on every tick:
+Redpanda is a startup dependency of the poller, and the outbox publish step uses it when an event is due:
 
 - Compose starts the `poller` service only after the Redpanda healthcheck passes (`depends_on`).
-- `apps/worker/poller.py` runs the scheduled batches first, then builds a Kafka producer for the
-  publish step. The producer's constructor auto-detects the broker version using its library defaults.
-  With the broker down, construction fails, the tick logs `postgres_poller_iteration_failed`, counts one
+- `apps/worker/poller.py` runs the scheduled batches first, then asks whether an outbox event is
+  due. Only then does it build a Kafka producer, which it closes at the end of the tick. The producer's
+  constructor auto-detects the broker version using its library defaults. With the broker down and an
+  event due, construction fails, the tick logs `postgres_poller_iteration_failed`, counts one
   `relaypay_worker_failures_total{task="publish_business_events"}`, and the publish step is skipped. The rows
-  stay unpublished and are sent once the broker is back.
+  stay unpublished and unclaimed, and are sent once the broker is back. With no event due, a stopped
+  broker is not noticed or reported.
 - The batches are not gated on the broker. An ordinary batch failure is logged as
   `postgres_poller_task_failed` and later tasks still run. Each attempted task advances only its
   own deadline, so skipped hourly forecasts and five-second expiry scans are not postponed by

@@ -27,6 +27,7 @@ def batches(monkeypatch: pytest.MonkeyPatch) -> tuple[list[float], list[tuple[st
     monkeypatch.setattr(poller, "_RUNNERS", {name: runner(name) for name in ("short", "long")})
     monkeypatch.setattr(poller.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(poller, "RedpandaPublisher", lambda _: MagicMock())
+    monkeypatch.setattr(poller, "event_due", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(poller, "publish_one", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(poller, "maybe_crash", lambda _: None)
     return clock, calls
@@ -117,6 +118,24 @@ def test_outbox_outage_preserves_task_deadlines(
             )
     assert [instant for name, instant in calls if name == "long"] == [0.0, 3.0]
     assert _failures("publish_business_events") - failed == 4
+
+
+@pytest.mark.parametrize("due", [False, True])
+def test_only_a_due_event_builds_a_publisher(
+    batches: tuple[list[float], list[tuple[str, float]]],
+    monkeypatch: pytest.MonkeyPatch,
+    due: bool,
+) -> None:
+    publisher = MagicMock()
+    build = MagicMock(return_value=publisher)
+    monkeypatch.setattr(poller, "RedpandaPublisher", build)
+    monkeypatch.setattr(poller, "event_due", lambda *_args, **_kwargs: due)
+    factory = sessionmaker()
+    result = poller.poll_once(
+        MagicMock(spec=list(Settings.model_fields)), factory=factory, commerce_factory=factory
+    )
+    assert result["published"] == 0
+    assert build.call_count == publisher.close.call_count == int(due)
 
 
 def test_injected_crash_is_never_swallowed(

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from kafka import KafkaProducer  # type: ignore[import-untyped]
-from sqlalchemy import select, true
+from sqlalchemy import ColumnElement, and_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -105,6 +105,32 @@ def _backoff(attempt: int, event_id: str) -> timedelta:
     return timedelta(seconds=base + jitter)
 
 
+def _claimable(now: datetime, organisation_id: uuid.UUID | None) -> ColumnElement[bool]:
+    return and_(
+        BusinessEventOutbox.published_at.is_(None),
+        BusinessEventOutbox.organisation_id == organisation_id
+        if organisation_id is not None
+        else true(),
+        BusinessEventOutbox.next_attempt_at <= now,
+        (BusinessEventOutbox.lease_expires_at.is_(None))
+        | (BusinessEventOutbox.lease_expires_at <= now),
+    )
+
+
+def event_due(
+    factory: sessionmaker[Session],
+    *,
+    now: datetime,
+    organisation_id: uuid.UUID | None = None,
+) -> bool:
+    """Whether claim_event would find an event, without claiming it."""
+    with factory() as session, session.begin():
+        row = session.scalar(
+            select(BusinessEventOutbox.id).where(_claimable(now, organisation_id)).limit(1)
+        )
+    return row is not None
+
+
 def claim_event(
     session: Session,
     *,
@@ -114,15 +140,7 @@ def claim_event(
 ) -> ClaimedEvent | None:
     row = session.scalar(
         select(BusinessEventOutbox)
-        .where(
-            BusinessEventOutbox.published_at.is_(None),
-            BusinessEventOutbox.organisation_id == organisation_id
-            if organisation_id is not None
-            else true(),
-            BusinessEventOutbox.next_attempt_at <= now,
-            (BusinessEventOutbox.lease_expires_at.is_(None))
-            | (BusinessEventOutbox.lease_expires_at <= now),
-        )
+        .where(_claimable(now, organisation_id))
         .order_by(BusinessEventOutbox.created_at, BusinessEventOutbox.id)
         .with_for_update(skip_locked=True)
         .limit(1)

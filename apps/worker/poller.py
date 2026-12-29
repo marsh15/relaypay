@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import httpx
-from relaypay.agent_runtime.events import RedpandaPublisher, publish_one
+from relaypay.agent_runtime.events import RedpandaPublisher, event_due, publish_one
 from relaypay.config import Settings, get_settings
 from relaypay.connectors.service import claim_inbound_webhook, process_inbound_claim
 from relaypay.database import build_engine, build_session_factory
@@ -196,12 +196,15 @@ def poll_once(
                     due[task] = time.monotonic() + SCHEDULE_SECONDS[task]
             maybe_crash("poller.between_tasks")
         with operations_metrics().worker_timer(PUBLISH_TASK):
-            event_publisher = RedpandaPublisher(settings.REDPANDA_BROKERS)
             published = 0
-            while published < OUTBOX_DRAIN_CAP and int(
-                publish_one(factory, event_publisher, now=datetime.now(UTC))
-            ):
-                published += 1
+            # Connecting takes 0.1 s, so only do it for an event that waits. Do it before the
+            # claim: a dead broker then fails here and uses up no attempt.
+            if event_due(factory, now=datetime.now(UTC)):
+                event_publisher = RedpandaPublisher(settings.REDPANDA_BROKERS)
+                while published < OUTBOX_DRAIN_CAP and int(
+                    publish_one(factory, event_publisher, now=datetime.now(UTC))
+                ):
+                    published += 1
         results["published"] = published
         return results
     finally:
