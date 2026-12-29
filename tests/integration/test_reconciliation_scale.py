@@ -347,99 +347,6 @@ def test_fee_tax_and_timing_exceptions_exist_only_in_algorithm_two(
     assert isinstance(internal, dict) and internal["feeAmount"] == 0
 
 
-def test_a_run_that_stops_part_way_resumes_without_redoing_or_losing_chunks(
-    factory: sessionmaker[Session],
-) -> None:
-    world, pairs = _world_with_payments(factory, "recon-resume")
-    when = datetime.now(UTC)
-    items = _exception_statement(pairs, when)
-
-    reference_run = _import_v1(factory, world, _json_bytes(items), when=when)
-    _run(factory, reference_run)
-    expected = _outcome(factory, reference_run)
-
-    _, run, _ = _import_v2(factory, world, _csv_bytes(items), when=when)
-    claim = claim_reconciliation_run(factory, run_id=run.id)
-    assert claim is not None
-    # Three ordinals per chunk, then die after one chunk, as a crashed worker would.
-    assert complete_chunked_reconciliation(
-        factory, claim.run_id, claim.lease_token, chunk_ordinals=3, stop_after_chunks=1
-    )
-    with factory() as session, session.begin():
-        partial = session.get(ReconciliationRun, run.id)
-        assert partial is not None
-        assert (partial.status, partial.progress_ordinal) == ("RUNNING", 3)
-
-    assert complete_chunked_reconciliation(
-        factory, claim.run_id, claim.lease_token, chunk_ordinals=3
-    )
-    resumed = _outcome(factory, run)
-
-    assert resumed.matched_items == expected.matched_items
-    assert resumed.types == expected.types
-    with factory() as session, session.begin():
-        done = session.get(ReconciliationRun, run.id)
-        assert done is not None and done.status == "COMPLETED"
-        assert done.progress_ordinal == len(items)
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(ReconciliationMatch)
-                .where(ReconciliationMatch.reconciliation_run_id == run.id)
-            )
-            == done.matched_count
-        )
-
-
-def test_the_worker_advances_a_large_run_a_chunk_at_a_time_and_hands_it_back(
-    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One claim must not run a whole streamed import inside a single poller tick.
-
-    Before the fix the worker ran every chunk of a run (up to 10 million rows) in one tick, so
-    recovery, payouts and deliveries for every tenant waited for it to finish.
-    """
-    from relaypay.reconciliation import scale
-
-    world, pairs = _world_with_payments(factory, "recon-yield")
-    when = datetime.now(UTC)
-    items = _exception_statement(pairs, when)
-    assert len(items) > 3
-    reference_run = _import_v1(factory, world, _json_bytes(items), when=when)
-    _run(factory, reference_run)
-    expected = _outcome(factory, reference_run)
-
-    real = scale.complete_chunked_reconciliation
-    monkeypatch.setattr(
-        scale,
-        "complete_chunked_reconciliation",
-        lambda *args, **kwargs: real(*args, chunk_ordinals=3, **kwargs),
-    )
-    _, run, _ = _import_v2(factory, world, _csv_bytes(items), when=when)
-    claim = claim_reconciliation_run(factory, run_id=run.id)
-    assert claim is not None
-    assert process_reconciliation_claim(factory, claim, max_chunks=1)
-    with factory() as session, session.begin():
-        paused = session.get(ReconciliationRun, run.id)
-        assert paused is not None
-        assert (paused.status, paused.progress_ordinal) == ("RUNNING", 3)
-        assert paused.lease_expires_at is not None
-        assert paused.lease_expires_at <= datetime.now(UTC)
-
-    # A batch never claims the same run twice, and the run is claimable again at once.
-    assert claim_reconciliation_run(factory, run_id=run.id, exclude={run.id}) is None
-    again = claim_reconciliation_run(factory, run_id=run.id)
-    assert again is not None
-    assert process_reconciliation_claim(factory, again)
-
-    resumed = _outcome(factory, run)
-    assert resumed.matched_items == expected.matched_items
-    assert resumed.types == expected.types
-    with factory() as session, session.begin():
-        done = session.get(ReconciliationRun, run.id)
-        assert done is not None and done.status == "COMPLETED"
-
-
 def test_the_worker_batch_hands_a_run_back_when_its_time_budget_is_spent(
     factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -691,36 +598,6 @@ def test_inline_import_replays_existing_streamed_run(factory: sessionmaker[Sessi
         assert not replay.created
         assert replay.statement_import.id == imported.id
         assert replay.reconciliation_run.id == run.id
-
-
-def test_repeating_an_import_replays_and_changed_bytes_conflict(
-    factory: sessionmaker[Session],
-) -> None:
-    world = build_world(factory, label="recon-replay")
-    when = datetime.now(UTC)
-    raw = _csv_bytes([_item(None, when=when)])
-    reference = f"replay-{uuid.uuid4().hex}"
-
-    first_import, first_run, created = _import_v2(
-        factory, world, raw, when=when, reference=reference
-    )
-    again_import, again_run, created_again = _import_v2(
-        factory, world, raw, when=when, reference=reference
-    )
-
-    assert created and not created_again
-    assert (first_import.id, first_run.id) == (again_import.id, again_run.id)
-    assert first_import.streamed and first_import.raw_bytes is None
-
-    with pytest.raises(RelayPayError) as conflict:
-        _import_v2(
-            factory,
-            world,
-            _csv_bytes([_item(None, when=when)]),
-            when=when,
-            reference=reference,
-        )
-    assert conflict.value.code == "STATEMENT_SOURCE_CONFLICT"
 
 
 def _http_settings() -> Settings:

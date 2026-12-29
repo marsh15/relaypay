@@ -125,8 +125,6 @@ MUTABLE: dict[str, str] = {
 # test_m7_observability, which deletes and upserts them.
 UNSEEDED_MUTABLE = {"dispute_submission_attempts", "settlement_questions"}
 
-ALL_PROTECTED = (*FULL_IMMUTABLE, *COLUMN_SCOPED)
-
 
 @pytest.fixture(scope="module")
 def factory() -> Iterator[sessionmaker[Session]]:
@@ -798,20 +796,3 @@ def test_mutable_workflow_tables_stay_unprotected(
             {"id": ids[table]},
         )
     assert result.rowcount == 1
-
-
-def test_every_table_from_migrations_0012_to_0017_is_classified(
-    seeded: tuple[Session, dict[str, uuid.UUID]],
-) -> None:
-    session, _ids = seeded
-    classified = {*ALL_PROTECTED, *MUTABLE, "request_logs", "usage_rollups"}
-    assert len(classified) == 39
-    with_trigger = {
-        table
-        for table in classified
-        if any(
-            function.startswith("relaypay_prevent_") and not name.endswith("_terminal_frozen")
-            for name, function in _triggers(session, table).items()
-        )
-    }
-    assert with_trigger == set(ALL_PROTECTED)

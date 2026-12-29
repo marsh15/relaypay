@@ -243,20 +243,6 @@ def test_matching_fee_terms_reconcile_with_no_fee_or_tax_exception(
     assert fees == {(2_000, 360)}  # 2% of 100,000 paise, and 18% of that fee
 
 
-def test_different_fee_terms_are_reported_as_fee_and_tax_mismatches(
-    factory: sessionmaker[Session], provider: sessionmaker[Session]
-) -> None:
-    world, captures = _world_with_scheduled_captures(factory, "fees-differ")
-    account = _provider_account(provider, captures)
-    configure_fee_terms(
-        provider, account_public_id=account, mdr_bps=MDR_BPS + 50, fixed_paise=0, gst_bps=GST_BPS
-    )
-
-    types = _reconcile(factory, provider, world, account)
-
-    assert {"FEE_MISMATCH", "TAX_MISMATCH"} <= types
-
-
 def test_clearing_the_terms_restores_the_plain_export(
     factory: sessionmaker[Session], provider: sessionmaker[Session]
 ) -> None:

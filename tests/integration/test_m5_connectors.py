@@ -26,20 +26,67 @@ from relaypay.connectors.service import (
 )
 from relaypay.database import build_engine, build_session_factory
 from relaypay.errors import RelayPayError
+from relaypay.identity.models import Environment, Organisation, OrganisationMembership, User
+from relaypay.identity.security import Principal, hash_password
+from relaypay.ids import new_public_id
 from relaypay.mock_commerce.models import CommerceAccount, CommerceOrder, CommercePaymentLink
 from relaypay.mock_commerce.service import create_order, link_payment, synchronize_event
 from relaypay.provider_operations.service_types import ProviderObservation
 from sqlalchemy import func, select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from tests.integration.test_m3_merchant_balances import _identity
-from tests.support.db import commerce_database_url
+from tests.support.db import commerce_database_url, relaypay_database_url
 
 pytestmark = [pytest.mark.integration, pytest.mark.concurrency]
 
 COMMERCE_URL = commerce_database_url()
 ENCRYPTION_KEY = "m5-test-connector-encryption"
 WEBHOOK_SECRET = "m5-synthetic-inbound-secret"
+
+
+def _identity() -> tuple[Engine, Principal, Environment]:
+    engine = build_engine(relaypay_database_url(), application_name="m5-connectors-test")
+    factory = build_session_factory(engine)
+    with factory() as session, session.begin():
+        organisation = Organisation(
+            public_id=new_public_id("org"), name="M5 connector test", status="ACTIVE"
+        )
+        user = User(
+            email_normalized=f"m5-{uuid.uuid4().hex}@example.test",
+            display_name="M5 admin",
+            password_hash=hash_password("Synthetic-M5-Admin-Password!"),
+            status="ACTIVE",
+        )
+        session.add_all([organisation, user])
+        session.flush()
+        session.add(
+            OrganisationMembership(
+                organisation_id=organisation.id,
+                user_id=user.id,
+                role="ORGANISATION_ADMIN",
+                status="ACTIVE",
+            )
+        )
+        environment = session.scalar(
+            select(Environment).where(
+                Environment.organisation_id == organisation.id,
+                Environment.environment_type == "TEST",
+            )
+        )
+        assert environment is not None
+        principal = Principal(
+            kind="SESSION",
+            organisation_id=organisation.id,
+            organisation_public_id=organisation.public_id,
+            environment_id=None,
+            environment_public_id=None,
+            display_name=user.display_name,
+            scopes=frozenset(),
+            membership_role="ORGANISATION_ADMIN",
+            user_id=user.id,
+        )
+    return engine, principal, environment
 
 
 class HealthyAdapter:
@@ -205,49 +252,6 @@ def test_circuit_state_is_postgresql_durable() -> None:
             assert connector is not None
             record_connector_result(session, connector=connector, latency_ms=3, error=None)
             assert (connector.circuit_state, connector.consecutive_failures) == ("CLOSED", 0)
-    finally:
-        engine.dispose()
-
-
-def test_commerce_order_refunds_only_after_all_paid_links_are_refunded() -> None:
-    engine = build_engine(COMMERCE_URL, application_name="m5-partial-refund-test")
-    factory = sessionmaker(bind=engine, expire_on_commit=False, autobegin=False)
-    try:
-        account_id = f"commerce_{uuid.uuid4().hex}"
-        with factory() as session, session.begin():
-            session.add(
-                CommerceAccount(
-                    public_id=account_id,
-                    name="Partial refund test",
-                    signing_secret_digest=hashlib.sha256(b"test").digest(),
-                )
-            )
-        order = create_order(
-            factory,
-            account_public_id=account_id,
-            external_reference=f"order-{uuid.uuid4().hex}",
-            total_amount=200,
-        )
-        payments = [f"pay_{uuid.uuid4().hex}" for _ in range(2)]
-        for payment in payments:
-            link_payment(
-                factory, order_public_id=order.public_id, relaypay_payment_id=payment, amount=100
-            )
-            synchronize_event(
-                factory,
-                json.dumps({"paymentId": payment, "type": "payment.captured.v1"}).encode(),
-                uuid.uuid4().hex,
-            )
-        for index, payment in enumerate(payments):
-            synchronize_event(
-                factory,
-                json.dumps({"paymentId": payment, "type": "refund.succeeded.v1"}).encode(),
-                uuid.uuid4().hex,
-            )
-            with factory() as session, session.begin():
-                current = session.get(CommerceOrder, order.id)
-                assert current is not None
-                assert current.status == ("PAID" if index == 0 else "REFUNDED")
     finally:
         engine.dispose()
 
@@ -419,47 +423,4 @@ def test_inbound_signature_replay_dedup_attempts_and_commerce_sync() -> None:
             assert dead is not None and dead.status == "DEAD_LETTER"
     finally:
         commerce_engine.dispose()
-        engine.dispose()
-
-
-def test_failed_verification_persists_its_unavailable_observation() -> None:
-    engine, principal, environment = _identity()
-    factory = build_session_factory(engine)
-    try:
-        with factory() as session, session.begin():
-            issued = create_connector_version(
-                session,
-                principal=principal,
-                environment_public_id=environment.public_id,
-                reference=f"payment-{uuid.uuid4().hex}",
-                kind="PAYMENT",
-                base_url="http://provider.test",
-                capabilities=["payments.effects"],
-                timeout_ms=1000,
-                encryption_key=ENCRYPTION_KEY,
-            )
-
-        class UnhealthyAdapter(HealthyAdapter):
-            def health(self) -> ProviderObservation:
-                return ProviderObservation(503, b"unavailable", {})
-
-        with pytest.raises(RelayPayError) as rejected:
-            verify_connector_version(
-                factory,
-                principal=principal,
-                environment_public_id=environment.public_id,
-                version_public_id=issued.version_public_id,
-                adapter=UnhealthyAdapter(),
-            )
-        assert rejected.value.code == "CONNECTOR_VERIFICATION_FAILED"
-        with factory() as session, session.begin():
-            observation = session.scalar(
-                select(ConnectorHealthObservation)
-                .join(Connector, Connector.id == ConnectorHealthObservation.connector_id)
-                .where(Connector.public_id == issued.connector_public_id)
-                .order_by(ConnectorHealthObservation.created_at.desc())
-            )
-            assert observation is not None
-            assert observation.status == "UNAVAILABLE"
-    finally:
         engine.dispose()

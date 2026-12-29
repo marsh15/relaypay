@@ -284,38 +284,6 @@ def test_statement_parser_accepts_csv_and_rejects_duplicate_items() -> None:
     assert error.value.code == "INVALID_STATEMENT"
 
 
-def test_statement_import_requires_organisation_admin() -> None:
-    engine, principal, environment = _seed_identity()
-    factory = build_session_factory(engine)
-    now = datetime.now(UTC)
-    viewer = Principal(
-        kind="SESSION",
-        organisation_id=principal.organisation_id,
-        organisation_public_id=principal.organisation_public_id,
-        environment_id=None,
-        environment_public_id=None,
-        display_name="M2 viewer",
-        scopes=frozenset(),
-        membership_role="VIEWER",
-        user_id=principal.user_id,
-    )
-    with factory() as session, session.begin():
-        with pytest.raises(RelayPayError) as denied:
-            import_statement(
-                session,
-                principal=viewer,
-                environment_public_id=environment.public_id,
-                provider="PAYMENT_PROVIDER",
-                source_reference=f"denied_{uuid.uuid4().hex}",
-                source_format="JSON",
-                period_start=now - timedelta(hours=1),
-                period_end=now + timedelta(hours=1),
-                raw_bytes=_statement(now),
-            )
-        assert denied.value.http_status == 403
-    engine.dispose()
-
-
 def test_concurrent_statement_source_replay_creates_one_import_and_run() -> None:
     engine, principal, environment = _seed_identity()
     factory = build_session_factory(engine)

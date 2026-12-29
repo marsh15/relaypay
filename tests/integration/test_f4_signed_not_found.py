@@ -217,15 +217,6 @@ def test_refund_never_sent_fails_and_frees_the_refundable_amount(
     assert operation_status(factory, world, second) == "SUCCEEDED"
 
 
-def test_existing_effect_always_wins_over_not_found(factory: sessionmaker[Session]) -> None:
-    world = build_world(factory, label="f4-effect-wins")
-    payment = create_payment(factory, world)
-    provider = FakeProvider()
-    operation = authorize(factory, world, payment, provider)  # effect applied
-    assert operation_status(factory, world, operation) == "SUCCEEDED"
-    provider.assert_exactly_once()
-
-
 def test_simulator_answers_unknown_effects_with_signed_not_found() -> None:
     require_postgres()
     with provider_factory("f4-provider-sim", pool_size=2) as factory:

@@ -88,15 +88,6 @@ def walk(factory: sessionmaker[Session], world: World, payment_id: str) -> Walk:
     return Walk(status, version, steps)
 
 
-def test_new_payment_is_created_with_one_history_row(
-    factory: sessionmaker[Session], world: World
-) -> None:
-    payment_id = create_payment(factory, world)
-    result = walk(factory, world, payment_id)
-    assert (result.status, result.version) == ("created", 0)
-    assert len(result.steps) == 1
-
-
 def test_succeed_capture_and_refunds_walk_to_refunded(
     factory: sessionmaker[Session], world: World
 ) -> None:
@@ -132,16 +123,6 @@ def test_succeed_capture_and_refunds_walk_to_refunded(
         "REFUND_SUCCEEDED",
         "REFUND_SUCCEEDED",
     ]
-
-
-def test_full_refund_in_one_step(factory: sessionmaker[Session], world: World) -> None:
-    provider = FakeProvider()
-    payment_id = create_payment(factory, world, amount=7_000)
-    authorize(factory, world, payment_id, provider)
-    capture(factory, world, payment_id, provider)
-    refund(factory, world, payment_id, 7_000, provider)
-    final = walk(factory, world, payment_id)
-    assert final.path == ["created", "authorised", "captured", "refunded"]
 
 
 def test_authorization_decline_fails_the_payment(

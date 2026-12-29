@@ -5,38 +5,18 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from relaypay.config import Settings
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
 from tests.support.db import (
-    provider_database_url,
-    relaypay_database_url,
     relaypay_factory,
     require_postgres,
 )
-from tests.support.fake_provider import ACCOUNT_ID, SIGNING_SECRET, FakeProvider
-from tests.support.world import World, _api_key_pepper, build_world, create_payment
+from tests.support.fake_provider import FakeProvider
+from tests.support.operator_http import api_settings
+from tests.support.world import World, build_world, create_payment
 
 pytestmark = [pytest.mark.integration]
-
-
-def _settings() -> Settings:
-    return Settings(
-        APP_ENV="test",
-        RELAYPAY_DATABASE_URL=relaypay_database_url(),
-        PROVIDER_DATABASE_URL=provider_database_url(),
-        RECEIVER_DATABASE_URL=relaypay_database_url(),
-        SESSION_SECRET="api-v2-session-secret-at-least-32-bytes-long",
-        CSRF_SECRET="api-v2-csrf-secret-at-least-32-bytes-long",
-        API_KEY_PEPPER=_api_key_pepper(),
-        IDEMPOTENCY_KEY_PEPPER="api-v2-idempotency-pepper",
-        WEBHOOK_SECRET_ENCRYPTION_KEY="unused-in-api-v2-tests",
-        PROVIDER_ACCOUNT_ID=ACCOUNT_ID,
-        PROVIDER_SIGNING_SECRET=SIGNING_SECRET,
-        PROVIDER_CONTROL_SECRET="api-v2-provider-control",
-        RECEIVER_WEBHOOK_SECRET="api-v2-receiver-webhook",
-    )
 
 
 @pytest.fixture
@@ -48,7 +28,7 @@ def factory() -> Iterator[sessionmaker[Session]]:
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    with TestClient(create_app(_settings(), provider_transport=FakeProvider())) as test_client:
+    with TestClient(create_app(api_settings(), provider_transport=FakeProvider())) as test_client:
         yield test_client
 
 

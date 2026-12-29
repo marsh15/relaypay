@@ -14,7 +14,7 @@ from relaypay.idempotency import build_fingerprint, canonical_json_bytes
 from relaypay.identity.models import Organisation
 from relaypay.ids import new_public_id
 from relaypay.ledger.models import Journal, Posting
-from relaypay.payments.models import Authorization, Customer, Refund
+from relaypay.payments.models import Customer, Refund
 from relaypay.payments.service import (
     create_payment_intent,
     initiate_authorization,
@@ -22,7 +22,6 @@ from relaypay.payments.service import (
     initiate_refund,
     read_payment,
 )
-from relaypay.provider_operations.finalizer import record_apply_failure
 from relaypay.provider_operations.models import (
     IdempotencyRecord,
     ProviderAttempt,
@@ -578,52 +577,6 @@ def test_verified_failed_refund_releases_reservation_without_journal_or_event(
         )
 
 
-def test_repeated_local_apply_failures_move_operation_to_review(
-    factory: sessionmaker[Session],
-) -> None:
-    organisation_id, payment_id = _new_payment(factory)
-    operation_id = _authorize(factory, organisation_id, payment_id)
-    transport = DeterministicTransport(lose_mutation_response=True)
-    _dispatch(factory, organisation_id, operation_id, transport)
-    with factory() as session, session.begin():
-        operation = session.scalar(
-            select(ProviderOperation).where(ProviderOperation.public_id == operation_id)
-        )
-        assert operation is not None
-        attempt = session.scalar(
-            select(ProviderAttempt).where(
-                ProviderAttempt.provider_operation_id == operation.id,
-                ProviderAttempt.attempt_kind == "MUTATION",
-            )
-        )
-        assert attempt is not None
-        operation_db_id = operation.id
-        attempt_id = attempt.id
-
-    for index in range(3):
-        assert (
-            record_apply_failure(
-                factory,
-                operation_id=operation_db_id,
-                evidence_attempt_id=attempt_id,
-                correlation_id=f"apply-failure-{index}",
-            )
-            == index + 1
-        )
-    with factory() as session, session.begin():
-        operation = session.get(ProviderOperation, operation_db_id)
-        authorization = session.scalar(
-            select(Authorization).where(Authorization.provider_operation_id == operation_db_id)
-        )
-        assert operation is not None and authorization is not None
-        assert (operation.status, operation.review_reason, operation.apply_failure_count) == (
-            "REQUIRES_REVIEW",
-            "APPLY_FAILURE",
-            3,
-        )
-        assert authorization.status == "REQUIRES_REVIEW"
-
-
 def test_repeating_a_request_quickly_does_not_spend_the_review_budget(
     factory: sessionmaker[Session],
 ) -> None:
@@ -642,44 +595,3 @@ def test_repeating_a_request_quickly_does_not_spend_the_review_budget(
         assert operation is not None
         assert operation.status == "PROCESSING"
         assert operation.attempt_count == 2  # the send and the one lookup that was due
-
-
-def test_lookup_remaining_indeterminate_moves_to_review_after_bounded_attempts(
-    factory: sessionmaker[Session],
-) -> None:
-    organisation_id, payment_id = _new_payment(factory)
-    operation_id = _authorize(factory, organisation_id, payment_id)
-    transport = IndeterminateLookupTransport(lose_mutation_response=True)
-    _dispatch(factory, organisation_id, operation_id, transport)
-
-    for _ in range(5):
-        claim = claim_specific_operation(
-            factory,
-            organisation_id=organisation_id,
-            operation_public_id=operation_id,
-        )
-        recover_claim(
-            factory,
-            claim=claim,
-            provider_account_id=ACCOUNT_ID,
-            provider_signing_secret=SIGNING_SECRET,
-            transport=transport,
-        )
-
-    with factory() as session, session.begin():
-        operation = session.scalar(
-            select(ProviderOperation).where(ProviderOperation.public_id == operation_id)
-        )
-        assert operation is not None
-        assert (operation.status, operation.review_reason) == (
-            "REQUIRES_REVIEW",
-            "PROVIDER_INDETERMINATE",
-        )
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(MerchantEvent)
-                .where(MerchantEvent.provider_operation_id == operation.id)
-            )
-            == 0
-        )

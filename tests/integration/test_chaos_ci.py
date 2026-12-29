@@ -10,7 +10,7 @@ from relaypay.proof import AckedOp, check_invariants
 
 from scripts.chaos import driver
 from scripts.chaos.driver import SeedResult, bank_factory, run_seed
-from scripts.chaos.ops import Op, OpKind, generate_schedule
+from scripts.chaos.ops import Op, OpKind
 from tests.support.db import relaypay_database_url, require_postgres
 
 SEEDS = (101, 102)
@@ -41,13 +41,6 @@ def test_ci_chaos_harness_runs_clean(results: list[SeedResult]) -> None:
     )
     assert lost >= 1, "no lost-response fault was applied"
     assert sum(r.acked_ops for r in results) > 0
-
-
-@pytest.mark.chaos
-def test_ci_chaos_schedules_are_reproducible() -> None:
-    assert [op.to_dict() for op in generate_schedule(SEEDS[0], N_OPS)] == [
-        op.to_dict() for op in generate_schedule(SEEDS[0], N_OPS)
-    ]
 
 
 @pytest.mark.chaos

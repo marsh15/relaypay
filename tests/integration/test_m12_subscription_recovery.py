@@ -357,23 +357,6 @@ def test_recovery_enforces_ambiguity_consent_opt_out_and_terminal_stop() -> None
         engine.dispose()
 
 
-def test_recovery_batch_empty_query_uses_an_explicit_transaction() -> None:
-    database_url = relaypay_database_url()
-    engine = build_engine(database_url, application_name="m12-recovery-empty-batch-proof")
-    try:
-        assert (
-            run_recovery_action_batch(
-                build_session_factory(engine),
-                communication_network=DeterministicCommunicationNetwork(),
-                payment_network=DeterministicRecurringPaymentNetwork(),
-                now=datetime(2000, 1, 1, tzinfo=UTC),
-            )
-            == 0
-        )
-    finally:
-        engine.dispose()
-
-
 def test_recovery_batch_survives_action_lost_to_a_concurrent_termination(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

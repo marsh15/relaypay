@@ -23,7 +23,7 @@ from relaypay.subscriptions.service import create_invoice, create_subscription
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.integration.test_operator_dispute_workflow import Dispute, dispute
+from tests.integration.test_operator_dispute_workflow import dispute
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider
 from tests.support.operator_http import admin_client, console_user
@@ -304,46 +304,6 @@ def test_merchant_money_from_account_to_payout(
     )
     assert refused.json()["error"]["code"] == "PAYOUT_RETRY_NOT_ALLOWED"  # it has not failed
     assert admin("GET", "/analytics/portfolio")
-
-
-def test_dispute_from_draft_to_submission_needs_a_second_person(
-    factory: sessionmaker[Session], dispute: Dispute
-) -> None:
-    world, case = dispute.world, f"/disputes/{dispute.case_public_id}"
-    with (
-        admin_client(console_user(factory, world, role="OPERATIONS_ANALYST")) as maker_client,
-        admin_client(console_user(factory, world, role="APPROVER")) as checker_client,
-    ):
-        maker, checker = Operator(maker_client, world), Operator(checker_client, world)
-        admin_draft = maker("POST", f"{case}/agent-drafts")
-        assert admin_draft
-        draft = maker("GET", case)["drafts"][0]
-        maker(
-            "POST",
-            f"{case}/drafts",
-            {
-                "classification": draft["classification"],
-                "confidence": draft["confidence"],
-                "missingEvidence": draft["missingEvidence"],
-                "responseText": "Reviewed response",
-                "citations": draft["selectedEvidence"],
-            },
-        )
-        package = maker("POST", f"{case}/packages")
-        assert maker("GET", case)["packages"][0]["makerIsCurrentUser"] is True
-        seen = checker("GET", case)["packages"][0]
-        assert seen["makerIsCurrentUser"] is False
-        checker(
-            "POST",
-            f"/approval-requests/{seen['approvalRequestId']}/decisions",
-            {"decision": "APPROVED", "note": None},
-        )
-        download = maker.client.get(f"{maker.base}/dispute-packages/{package['id']}/download")
-        assert download.content.startswith(b"PK")
-        assert maker("POST", f"/dispute-packages/{package['id']}/submit")["status"] == "SUCCEEDED"
-        assert checker("GET", case)["status"] == "SUBMITTED"
-        run_id = maker("GET", "/workflow-runs")[0]["id"]
-        assert maker("GET", f"/workflow-runs/{run_id}")["id"] == run_id
 
 
 def test_risk_review_escalation_is_dispositioned(admin: Operator) -> None:

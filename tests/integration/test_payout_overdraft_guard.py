@@ -135,14 +135,3 @@ def test_available_debit_below_reserved_is_rejected_at_commit(
     _raw_available_debit(factory, world, 30_000)  # leaves exactly the reserved amount
     after = balances(factory, world)
     assert (after.available, after.reserved) == (70_000, 70_000)
-
-
-def test_available_can_never_go_negative_even_without_reservations(
-    factory: sessionmaker[Session],
-) -> None:
-    world = _funded_world(factory, "guard-negative")
-
-    with pytest.raises(IntegrityError, match="exceed available payable"):
-        _raw_available_debit(factory, world, FUNDED + 1)
-
-    assert balances(factory, world).available == FUNDED

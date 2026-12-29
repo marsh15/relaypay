@@ -560,14 +560,16 @@ def request_payout(
     )
 
 
-def retry_payout(factory: sessionmaker[Session], world: World, payout_id: str) -> CommandResult:
+def retry_payout(
+    factory: sessionmaker[Session], world: World, payout_id: str, *, key: str | None = None
+) -> CommandResult:
     """Repeat a failed payout via the real ``create_retry``."""
     return create_retry(
         factory,
         principal=world.admin_principal,
         environment_public_id=world.environment_public_id,
         payout_public_id=payout_id,
-        idempotency_key=f"retry-{uuid.uuid4().hex}",
+        idempotency_key=key or f"retry-{uuid.uuid4().hex}",
         fingerprint=build_fingerprint(
             api_version="admin-v1",
             method="POST",

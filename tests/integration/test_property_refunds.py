@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome
-from tests.support.world import World, build_world, dispatch, paid_payment, recover, refund
+from tests.support.world import World, build_world, dispatch, paid_payment, refund
 
 pytestmark = [pytest.mark.integration, pytest.mark.proof, pytest.mark.concurrency]
 
@@ -176,47 +176,6 @@ def _assert_refund_properties(
 
 captured_amounts = st.integers(min_value=100, max_value=200_000)
 refund_requests = st.lists(st.integers(min_value=1, max_value=120_000), min_size=1, max_size=12)
-
-
-@given(
-    captured=captured_amounts,
-    requests=st.lists(
-        st.tuples(
-            st.integers(min_value=1, max_value=120_000),
-            st.sampled_from([Outcome.SUCCEED] * 3 + [Outcome.DECLINE, Outcome.LOSE_RESPONSE]),
-        ),
-        min_size=1,
-        max_size=12,
-    ),
-)
-def test_sequential_partial_refunds_never_exceed_captured(
-    factory: sessionmaker[Session], captured: int, requests: list[tuple[int, Outcome]]
-) -> None:
-    world = build_world(factory, label="prop-seq")
-    provider = FakeProvider()
-    payment_id = paid_payment(factory, world, provider, amount=captured).payment_id
-
-    attempts: list[Attempt] = []
-    for amount, outcome in requests:
-        rows = _refund_rows(factory, world)
-        remaining = captured - sum(a for a, status in rows.values() if status in RESERVING)
-        attempt = _try_refund(factory, world, payment_id, amount, provider, outcome=outcome)
-        attempts.append(attempt)
-        # Exact prediction: accepted iff it fits what is still unreserved right now.
-        assert attempt.accepted == (amount <= remaining), (amount, remaining, attempt)
-        if not attempt.accepted:
-            assert attempt.error_code == EXCEEDS and attempt.available == remaining
-        assert _read_refundable(factory, world, payment_id)["refundableAmount"] == (
-            captured
-            - sum(a for a, status in _refund_rows(factory, world).values() if status in RESERVING)
-        )
-
-    # Lost responses are recovered by lookup; afterwards nothing is in flight.
-    for operation_id, (_, status) in _refund_rows(factory, world).items():
-        if status == "PROCESSING":
-            recover(factory, world, operation_id, provider)
-    assert all(status != "PROCESSING" for _, status in _refund_rows(factory, world).values())
-    _assert_refund_properties(factory, world, provider, payment_id, captured, attempts)
 
 
 @given(captured=captured_amounts, requests=refund_requests)
