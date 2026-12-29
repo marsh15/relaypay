@@ -18,7 +18,7 @@ from relaypay.config import Settings, get_settings
 from relaypay.connectors.service import claim_inbound_webhook, process_inbound_claim
 from relaypay.database import build_engine, build_session_factory
 from relaypay.event_delivery.delivery import HTTPWebhookTransport, run_delivery_batch
-from relaypay.event_delivery.materializer import materialize_deliveries
+from relaypay.event_delivery.materializer import MATERIALIZE_BATCH_SIZE, materialize_deliveries
 from relaypay.identity.rate_limit import prune_rate_limit_state
 from relaypay.mock_commerce.service import synchronize_event
 from relaypay.mock_provider.service import STATEMENT_END_MARKER
@@ -49,7 +49,8 @@ logger = logging.getLogger(__name__)
 # beat schedule. Every task is a periodic authoritative scan of PostgreSQL.
 SCHEDULE_SECONDS: dict[str, float] = {
     "recover_provider_operations": 1.0,
-    "materialize_webhook_deliveries": 1.0,
+    # A safety net: events are stored with their deliveries. It reads the whole delivery history.
+    "materialize_webhook_deliveries": 60.0,
     "deliver_webhooks": 1.0,
     "reconcile_statements": 1.0,
     "dispatch_payouts": 1.0,
@@ -70,6 +71,8 @@ LOCK_TIMEOUT_SECONDS = 5
 # arrival stream hold one tick in the claim loop, starving the safety tasks scheduled after it;
 # the remainder is picked up at the next due tick.
 INBOUND_CLAIMS_PER_BATCH = 25
+# How long the sweep for missing deliveries may keep taking batches before the rest waits a minute.
+SWEEP_TIME_BUDGET_SECONDS = 3.0
 
 
 @observe_worker_task("recover_provider_operations")
@@ -87,7 +90,12 @@ def _recover_provider_operations(factory: sessionmaker[Session], settings: Setti
 @observe_worker_task("materialize_webhook_deliveries")
 def _materialize_webhook_deliveries(factory: sessionmaker[Session], settings: Settings) -> int:
     del settings
-    return materialize_deliveries(factory)
+    deadline = time.monotonic() + SWEEP_TIME_BUDGET_SECONDS
+    swept = found = materialize_deliveries(factory)
+    while found == MATERIALIZE_BATCH_SIZE and time.monotonic() < deadline:
+        found = materialize_deliveries(factory)
+        swept += found
+    return swept
 
 
 @observe_worker_task("deliver_webhooks")

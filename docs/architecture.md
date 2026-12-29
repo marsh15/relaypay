@@ -39,7 +39,7 @@ loop sleeps one second between ticks.
 | --- | ---: | --- |
 | Provider dispatch and recovery | 1 s | `provider_operations/recovery.py` |
 | Signed PSP evidence application | 1 s | `psp/applier.py` |
-| Webhook delivery materialization | 1 s | `event_delivery/materializer.py` |
+| Sweep for events without a delivery row | 60 s, and at start | `event_delivery/materializer.py` |
 | Webhook delivery | 1 s | `event_delivery/delivery.py` |
 | Reconciliation runs | 1 s | `reconciliation/service.py` |
 | Payout attempts | 1 s | `payouts/service.py` |
@@ -83,8 +83,7 @@ sequenceDiagram
     W->>P: GET /v1/effects/{stable key} (no mutation)
     P-->>W: Reply signed with provider secret
     W->>W: Verify signature, schema, identity tuple
-    W->>D: Finalizer: capture + journal + event + terminal bytes for every key
-    W->>D: Materialize recipient delivery
+    W->>D: Finalizer: capture + journal + event + its deliveries + terminal bytes for every key
     W->>R: POST event bytes, HMAC v1 signature
     R->>R: Deduplicate by event id + digest
     R-->>W: 200

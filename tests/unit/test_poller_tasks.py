@@ -114,6 +114,16 @@ def test_statements_are_imported_only_when_that_is_switched_on(
     batch.assert_called_once()
 
 
+def test_the_delivery_sweep_goes_on_while_its_batches_come_back_full(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    full = poller.MATERIALIZE_BATCH_SIZE
+    batch = MagicMock(side_effect=[full, full, 3])
+    monkeypatch.setattr(poller, "materialize_deliveries", batch)
+
+    assert poller._RUNNERS["materialize_webhook_deliveries"](MagicMock(), SETTINGS) == 2 * full + 3
+
+
 def test_every_scheduled_task_has_a_runner() -> None:
     scheduled = {*BATCHES, "import_daily_statements", "process_inbound_webhooks"}
     assert set(poller.SCHEDULE_SECONDS) == scheduled

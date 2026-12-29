@@ -15,7 +15,11 @@ from relaypay.demo_scenarios import service as scenarios
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse
 from relaypay.event_delivery.materializer import materialize_deliveries, materialize_delivery_batch
-from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
+from relaypay.event_delivery.models import (
+    WebhookDelivery,
+    WebhookEndpoint,
+    WebhookEndpointVersion,
+)
 from relaypay.identity.models import Organisation, OrganisationMembership, User
 from relaypay.identity.security import hash_password
 from relaypay.ids import new_public_id
@@ -32,7 +36,7 @@ from relaypay.provider_operations.recovery import claim_specific_operation
 from relaypay.provider_operations.service import ProviderTransport
 from relaypay.provider_operations.service_types import ProviderObservation
 from relaypay.receiver.service import receive_event
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.main import create_app
@@ -390,14 +394,21 @@ def test_lost_response_scenario_requires_both_terminal_replays_to_match(
 def test_the_scenario_waits_for_a_delivery_the_poller_is_creating(
     scenario_client: tuple[TestClient, str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The poller creates deliveries too. While its transaction is open the scenario's own attempt
-    skips the locked event and sees no delivery, which must not read as a failed proof."""
+    """The poller's sweep creates deliveries that older code left out. While its transaction is open
+    the scenario's own attempt skips the locked event and sees no delivery, which must not read as a
+    failed proof."""
     client, email, password = scenario_client
     login = client.post("/api/session/login", json={"email": email, "password": password})
     commits: list[threading.Timer] = []
 
     def poller_gets_there_first(factory: sessionmaker[Session], **kwargs: Any) -> int:
         if not commits:
+            with factory() as session, session.begin():
+                session.execute(
+                    delete(WebhookDelivery).where(
+                        WebhookDelivery.organisation_id == kwargs["organisation_id"]
+                    )
+                )
             poller = factory()
             transaction = poller.begin()
             assert materialize_delivery_batch(poller, **kwargs) == 1
