@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, Field, model_validator
 from relaypay.contracts import EmptyCommand, StrictRequest
 from relaypay.errors import RelayPayError
@@ -15,11 +15,14 @@ from relaypay.identity.service import (
     append_audit,
     require_organisation_admin,
 )
+from relaypay.merchant_balances.models import MerchantAccount
 from relaypay.merchant_balances.service import (
+    MerchantBalances,
     create_admin_merchant_account,
     list_admin_merchant_accounts,
     list_balance_transactions,
     read_admin_balances,
+    read_admin_balances_batch,
     run_settlement,
 )
 from relaypay.operations.service import journal_subjects
@@ -54,6 +57,28 @@ class PayoutCreate(StrictRequest):
 
 
 MAX_FEE_PAISE = 10_000_000  # INR 1 lakh, far above any per-payment platform fee
+
+
+class BalanceResponse(TypedDict):
+    merchantAccountId: str
+    currency: str
+    pending: int
+    available: int
+    reserved: int
+    receivable: int
+    payoutEligible: int
+
+
+def _balance_response(merchant: MerchantAccount, balances: MerchantBalances) -> BalanceResponse:
+    return {
+        "merchantAccountId": merchant.public_id,
+        "currency": merchant.currency,
+        "pending": balances.pending,
+        "available": balances.available,
+        "reserved": balances.reserved,
+        "receivable": balances.receivable,
+        "payoutEligible": balances.payout_eligible,
+    }
 
 
 class FeeScheduleCreate(StrictRequest):
@@ -128,6 +153,24 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 "status": item.status,
             }
 
+    @router.get("/admin/v1/environments/{environment_id}/merchant-account-balances")
+    def get_merchant_account_balances_batch(
+        environment_id: str,
+        principal: PrincipalDep,
+        account_ids: Annotated[list[str], Query(alias="accountId", max_length=10)],
+    ) -> list[BalanceResponse]:
+        with session_factory() as session, session.begin():
+            return [
+                _balance_response(merchant, balances)
+                for merchant, balances in read_admin_balances_batch(
+                    session,
+                    principal=principal,
+                    environment_public_id=environment_id,
+                    merchant_public_ids=account_ids,
+                )
+                if balances is not None
+            ]
+
     @router.get(
         "/admin/v1/environments/{environment_id}/merchant-accounts/{merchant_account_id}/balances"
     )
@@ -143,15 +186,7 @@ def add_routes(router: APIRouter, deps: AdminDeps) -> None:
                 environment_public_id=environment_id,
                 merchant_public_id=merchant_account_id,
             )
-            return {
-                "merchantAccountId": merchant.public_id,
-                "currency": merchant.currency,
-                "pending": balances.pending,
-                "available": balances.available,
-                "reserved": balances.reserved,
-                "receivable": balances.receivable,
-                "payoutEligible": balances.payout_eligible,
-            }
+            return dict(_balance_response(merchant, balances))
 
     @router.get(
         "/admin/v1/environments/{environment_id}/merchant-accounts/"

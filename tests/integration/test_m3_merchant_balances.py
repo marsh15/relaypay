@@ -594,6 +594,22 @@ def test_merchant_balance_admin_api_preserves_exact_settlement_replay() -> None:
                 "receivable": 0,
                 "payoutEligible": 50_000,
             }
+            batch_path = (
+                f"/api/admin/v1/environments/{environment.public_id}/merchant-account-balances"
+            )
+            batch = client.get(
+                batch_path,
+                params=[("accountId", default["id"]), ("accountId", created_account.json()["id"])],
+            )
+            assert batch.status_code == 200, batch.text
+            by_id = {item["merchantAccountId"]: item for item in batch.json()}
+            assert by_id[default["id"]] == balances.json()
+            assert (
+                by_id[created_account.json()["id"]]
+                == client.get(f"{base}/{created_account.json()['id']}/balances").json()
+            )
+            assert client.get(batch_path, params=[("accountId", "mac_missing")]).json() == []
+            assert client.get(batch_path, params=[("accountId", "x")] * 11).status_code == 422
             transactions = client.get(f"{base}/{default['id']}/balance-transactions")
             assert transactions.status_code == 200
             # Newest first, so the 500-row limit drops the oldest rows.

@@ -159,6 +159,49 @@
         "title": "AuthorizeCommandV2",
         "type": "object"
       },
+      "BalanceResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "merchantAccountId": {
+            "title": "Merchantaccountid",
+            "type": "string"
+          },
+          "payoutEligible": {
+            "title": "Payouteligible",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "receivable": {
+            "title": "Receivable",
+            "type": "integer"
+          },
+          "reserved": {
+            "title": "Reserved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "merchantAccountId",
+          "currency",
+          "pending",
+          "available",
+          "reserved",
+          "receivable",
+          "payoutEligible"
+        ],
+        "title": "BalanceResponse",
+        "type": "object"
+      },
       "BeneficiaryCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4293,6 +4336,97 @@
           }
         },
         "summary": "Get Journal",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/v1/environments/{environment_id}/merchant-account-balances": {
+      "get": {
+        "operationId": "get_merchant_account_balances_batch_api_admin_v1_environments__environment_id__merchant_account_balances_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "title": "Environment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10,
+              "title": "Accountid",
+              "type": "array"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "relaypay_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Relaypay Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BalanceResponse"
+                  },
+                  "title": "Response Get Merchant Account Balances Batch Api Admin V1 Environments  Environment Id  Merchant Account Balances Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Merchant Account Balances Batch",
         "tags": [
           "admin"
         ]

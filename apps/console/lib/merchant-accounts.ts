@@ -33,6 +33,17 @@ export type Balances = {
   payoutEligible: number;
 };
 
+export async function readBalancesBatch(
+  environmentId: string,
+  accountIds: string[],
+  loginPath: string,
+): Promise<(Balances & { merchantAccountId: string })[] | null> {
+  if (!accountIds.length) return [];
+  const query = new URLSearchParams();
+  for (const id of accountIds) query.append("accountId", id);
+  return readList(`/api/admin/v1/environments/${environmentId}/merchant-account-balances?${query}`, loginPath);
+}
+
 export function readBalances(
   environmentId: string,
   accountId: string,
