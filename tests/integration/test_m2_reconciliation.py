@@ -613,6 +613,7 @@ def test_leased_reconciliation_is_deterministic_and_covers_seeded_mismatches() -
             )
             .where(ReconciliationMismatch.reconciliation_run_id == run_id)
         ).all()
+        assert len(rows) == len({mismatch.id for mismatch, _, _ in rows}) == 9
         for mismatch, evidence, history in rows:
             assert evidence.version == 1
             assert (
@@ -745,15 +746,17 @@ def test_manual_batch_failure_rolls_back_all_rows(monkeypatch: pytest.MonkeyPatc
         )
         run_id = imported.reconciliation_run.id
     original = scale._record_mismatches
+    written: list[int] = []
 
     def fail_after_write(*args: object, **kwargs: object) -> int:
-        original(*args, **kwargs)  # type: ignore[arg-type]
+        written.append(original(*args, **kwargs))  # type: ignore[arg-type]
         raise RuntimeError("injected failure after bulk writes")
 
     monkeypatch.setattr(scale, "_record_mismatches", fail_after_write)
     claim = claim_reconciliation_run(factory, run_id=run_id)
     assert claim is not None
     assert not process_reconciliation_claim(factory, claim)
+    assert written == [1]
     with factory() as session:
         run = session.get(ReconciliationRun, run_id)
         assert run is not None
