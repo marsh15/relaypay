@@ -62,9 +62,12 @@ class ResourceQuery:
 
 
 # What a delivery carried, about which record, why it last failed, and how its newest replay went.
+# A replay goes to the recipient of its original, which is what the index finds it by.
 _DELIVERIES = (
     "(SELECT d.*, e.event_type, p.public_id AS payment_public_id, o.public_id AS payout_public_id, "
-    "n.status AS replay_status, (SELECT COALESCE(a.safe_error_code, "
+    "(SELECT n.status FROM webhook_deliveries n WHERE n.event_recipient_id = d.event_recipient_id "
+    "AND n.replay_of_delivery_id = d.id ORDER BY n.created_at DESC LIMIT 1) AS replay_status, "
+    "(SELECT COALESCE(a.safe_error_code, "
     "CASE WHEN a.response_http_status >= 300 THEN 'HTTP_' || a.response_http_status END) "
     "FROM webhook_delivery_attempts a "
     "WHERE a.webhook_delivery_id = d.id ORDER BY a.sequence DESC LIMIT 1) AS last_error_code "
@@ -72,11 +75,7 @@ _DELIVERIES = (
     "JOIN event_recipients r ON r.id = d.event_recipient_id "
     "JOIN merchant_events e ON e.id = r.merchant_event_id "
     "LEFT JOIN payment_intents p ON p.id = e.payment_intent_id "
-    "LEFT JOIN payouts o ON o.id = e.payout_id "
-    "LEFT JOIN (SELECT DISTINCT ON (replay_of_delivery_id) replay_of_delivery_id, status "
-    "FROM webhook_deliveries WHERE replay_of_delivery_id IS NOT NULL "
-    "ORDER BY replay_of_delivery_id, created_at DESC) n ON n.replay_of_delivery_id = d.id"
-    ") AS delivery_rows"
+    "LEFT JOIN payouts o ON o.id = e.payout_id) AS delivery_rows"
 )
 _DELIVERY_FIELDS = (
     'public_id AS "id", event_type AS "eventType", status, last_error_code AS "lastErrorCode", '
@@ -206,7 +205,8 @@ _RESOURCES: dict[str, ResourceQuery] = {
     # a payment whose capture is in review still says ``authorised``.
     "payments": ResourceQuery(
         "(SELECT p.*, (SELECT max(c.amount) FROM captures c "
-        "WHERE c.payment_intent_id = p.id AND c.status = 'SUCCEEDED') AS captured_amount, "
+        "WHERE c.organisation_id = p.organisation_id AND c.payment_intent_id = p.id "
+        "AND c.status = 'SUCCEEDED') AS captured_amount, "
         "(SELECT o.kind FROM provider_operations o WHERE o.payment_intent_id = p.id "
         "AND o.status IN ('PROCESSING', 'REQUIRES_REVIEW') "
         "ORDER BY o.created_at DESC LIMIT 1) AS unverified FROM payment_intents p) AS payment_rows",

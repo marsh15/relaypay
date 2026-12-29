@@ -98,6 +98,8 @@ class Journal(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         UniqueConstraint("organisation_id", "id"),
         UniqueConstraint("provider_operation_id"),
         UniqueConstraint("organisation_id", "environment_id", "journal_type", "reference_id"),
+        # created_at leads so this never competes with the foreign-key lookups; see migration 0033.
+        Index("ix_journals_created_scope", "created_at", "organisation_id", "environment_id"),
         CheckConstraint(
             "journal_type IN "
             "('CAPTURE', 'REFUND', 'COMPENSATION', 'OPENING', 'SETTLEMENT', 'PAYOUT')"

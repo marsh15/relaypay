@@ -13,7 +13,19 @@ from fastapi.testclient import TestClient
 from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse, claim_delivery, deliver_claim
+<<<<<<< dd48899c68cc8ac550f628961c59f53bfa5c8a51
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
+||||||| 10b63f1
+from relaypay.event_delivery.materializer import materialize_deliveries
+from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
+=======
+from relaypay.event_delivery.materializer import materialize_deliveries
+from relaypay.event_delivery.models import (
+    WebhookDelivery,
+    WebhookEndpoint,
+    WebhookEndpointVersion,
+)
+>>>>>>> origin/perf/n1-list-indexes
 from relaypay.identity.models import Environment
 from relaypay.identity.service import append_system_audit
 from relaypay.ids import new_public_id
@@ -627,3 +639,70 @@ def test_a_dispute_that_cannot_be_right_is_refused(
     refused = analyst.post(f"{_base(world)}/disputes", json=_dispute(paid.payment_id, **changes))
     assert (refused.status_code, refused.json()["error"]["code"]) == (status, code), refused.text
     assert analyst.get(f"{_base(world)}/disputes").json() == []
+
+
+def test_deliveries_made_at_the_same_moment_are_listed_once_with_their_newest_replay(
+    factory: sessionmaker[Session], world: World, analyst: TestClient
+) -> None:
+    scope = {"organisation_id": world.organisation_id, "environment_id": world.environment_id}
+    with factory() as session, session.begin():
+        endpoint = WebhookEndpoint(
+            public_id=new_public_id("wh"), name="Receiver", status="ACTIVE", **scope
+        )
+        session.add(endpoint)
+        session.flush()
+        session.add(
+            WebhookEndpointVersion(
+                public_id=new_public_id("whv"),
+                webhook_endpoint_id=endpoint.id,
+                version=1,
+                url="http://receiver:8002/webhooks/relaypay",
+                encrypted_secret=encrypt_webhook_secret("webhook-secret", "encryption-key"),
+                subscribed_event_types=["payment.authorized.v1"],
+                active_from=datetime.now(UTC),
+                **scope,
+            )
+        )
+    for _ in range(5):
+        authorize(factory, world, create_payment(factory, world), FakeProvider())
+    materialize_deliveries(factory, organisation_id=world.organisation_id)
+    now = datetime.now(UTC)
+    with factory() as session, session.begin():
+        originals = session.scalars(
+            select(WebhookDelivery)
+            .where(WebhookDelivery.organisation_id == world.organisation_id)
+            .order_by(WebhookDelivery.id.desc())
+        ).all()
+        for original in originals:
+            original.created_at = now - timedelta(hours=1)
+            original.status, original.dead_lettered_at = "DEAD_LETTER", now
+        replayed = originals[2]
+        expected = [item.public_id for item in originals]
+        for minutes, status in ((30, "DEAD_LETTER"), (10, "PENDING")):
+            replay = WebhookDelivery(
+                public_id=new_public_id("del"),
+                event_recipient_id=replayed.event_recipient_id,
+                replay_of_delivery_id=replayed.id,
+                status=status,
+                next_attempt_at=now,
+                dead_lettered_at=now if status == "DEAD_LETTER" else None,
+                created_at=now - timedelta(minutes=minutes),
+                **scope,
+            )
+            session.add(replay)
+            expected.insert(0, replay.public_id)
+
+    listed: list[dict[str, Any]] = []
+    after: dict[str, str] = {}
+    while True:
+        page = analyst.get(
+            f"{_base(world)}/operations/outbound-webhooks", params={"limit": 2, **after}
+        ).json()
+        listed += page["data"]
+        if page["nextCursor"] is None:
+            break
+        after = {"after": page["nextCursor"]}
+    assert [item["id"] for item in listed] == expected
+    assert {item["id"]: item["replayStatus"] for item in listed if item["replayStatus"]} == {
+        replayed.public_id: "PENDING"
+    }
