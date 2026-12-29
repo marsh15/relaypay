@@ -220,24 +220,18 @@ def _outbox_row(factory: sessionmaker[Session], world: World) -> BusinessEventOu
         return row
 
 
-@pytest.mark.parametrize("kept_from_before_the_outage", [False, True])
-def test_a_dead_broker_claims_nothing(kept_from_before_the_outage: bool) -> None:
+def test_a_dead_broker_claims_nothing() -> None:
     now = datetime.now(UTC)
     settings = get_settings().model_copy(update={"REDPANDA_BROKERS": "127.0.0.1:1"})
-    kept = poller.KeptPublisher()
-    if kept_from_before_the_outage:
-        publisher = RedpandaPublisher(get_settings().REDPANDA_BROKERS)
-        publisher.publish(topic=f"relaypay.test.{uuid.uuid4().hex}", key=b"key", value=b"value")
-        assert publisher.connected()
-        publisher.close()  # leaves it as the stop of its broker does: without a connection
-        kept.current = publisher
+    only_the_outbox = dict.fromkeys(poller.SCHEDULE_SECONDS, float("inf"))
     with relaypay_factory("m10-dead-broker") as factory:
         world = build_world(factory, label="dead-broker")
         with factory() as session, session.begin():
             _append_event(session, world, now=now)
-        for _ in range(2):
-            with pytest.raises(NoBrokersAvailable):
-                poller._publish_business_events(factory, settings, kept)
+        with pytest.raises(NoBrokersAvailable):
+            poller.poll_once(
+                settings, factory=factory, commerce_factory=factory, due=only_the_outbox
+            )
         row = _outbox_row(factory, world)
     assert (row.publish_attempts, row.next_attempt_at) == (0, now)
     assert (row.lease_token, row.published_at) == (None, None)
@@ -280,10 +274,8 @@ def test_the_real_publisher_reaches_the_broker_at_its_default_address() -> None:
     publisher = RedpandaPublisher(brokers)
     try:
         publisher.publish(topic=topic, key=b"key", value=value)
-        assert publisher.connected()
     finally:
         publisher.close()
-    assert not publisher.connected()
     consumer = KafkaConsumer(
         topic,
         bootstrap_servers=brokers.split(","),

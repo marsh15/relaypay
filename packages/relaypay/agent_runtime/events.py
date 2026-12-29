@@ -2,9 +2,9 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Protocol
 
-from kafka import KafkaClient, KafkaProducer  # type: ignore[import-untyped]
+from kafka import KafkaProducer  # type: ignore[import-untyped]
 from sqlalchemy import ColumnElement, and_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -29,19 +29,6 @@ class RedpandaPublisher:
             bootstrap_servers=[item.strip() for item in brokers.split(",")],
             acks="all",
             retries=5,
-            # The library waits 60 s by default, which would hold up every other worker task.
-            max_block_ms=5_000,
-            kafka_client=self._connect,
-        )
-
-    def _connect(self, **configs: Any) -> KafkaClient:
-        self._client = KafkaClient(**configs)
-        return self._client
-
-    def connected(self) -> bool:
-        """Whether a broker connection is open. The client's own thread notices a closed one."""
-        return any(
-            self._client.connected(broker.nodeId) for broker in self._client.cluster.brokers()
         )
 
     def publish(self, *, topic: str, key: bytes, value: bytes) -> None:

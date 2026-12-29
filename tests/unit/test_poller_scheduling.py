@@ -50,10 +50,6 @@ def test_long_interval_tasks_run_again_without_postponement(
     monkeypatch.setattr(poller, "start_worker_metrics_server", lambda _: None)
     monkeypatch.setattr(poller, "build_engine", lambda *_args, **_kwargs: MagicMock())
     monkeypatch.setattr(poller, "build_session_factory", lambda _: factory)
-    built: list[MagicMock] = []
-    monkeypatch.setattr(
-        poller, "RedpandaPublisher", lambda _: built.append(MagicMock()) or built[-1]
-    )
 
     def sleep(_: float) -> None:
         clock[0] += 1.0
@@ -72,8 +68,6 @@ def test_long_interval_tasks_run_again_without_postponement(
         ("long", 3.0),
         ("short", 4.0),
     ]
-    [publisher] = built  # one for all five rounds
-    publisher.close.assert_called_once()
 
 
 def test_failed_batch_does_not_starve_later_tasks_or_outbox(
@@ -126,98 +120,22 @@ def test_outbox_outage_preserves_task_deadlines(
     assert _failures("publish_business_events") - failed == 4
 
 
-def _publish_round(kept: poller.KeptPublisher) -> int:
-    factory = sessionmaker()
-    return poller.poll_once(
-        MagicMock(spec=list(Settings.model_fields)),
-        factory=factory,
-        commerce_factory=factory,
-        due={"short": 1.0, "long": 1.0},
-        publisher=kept,
-    )["published"]
-
-
-@pytest.fixture
-def outbox(
-    batches: tuple[list[float], list[tuple[str, float]]], monkeypatch: pytest.MonkeyPatch
-) -> tuple[list[str], list[MagicMock], list[tuple[MagicMock, str]]]:
-    """Events waiting to be sent, every publisher built, and what each publisher sent."""
-    waiting: list[str] = []
-    built: list[MagicMock] = []
-    sent: list[tuple[MagicMock, str]] = []
-
-    def build(_: str) -> MagicMock:
-        built.append(MagicMock())
-        return built[-1]
-
-    def publish_one(_factory: object, publisher: MagicMock, **_kwargs: object) -> bool:
-        if not waiting:
-            return False
-        publisher.publish()
-        sent.append((publisher, waiting.pop(0)))
-        return True
-
-    monkeypatch.setattr(poller, "RedpandaPublisher", build)
-    monkeypatch.setattr(poller, "event_due", lambda *_args, **_kwargs: bool(waiting))
-    monkeypatch.setattr(poller, "publish_one", publish_one)
-    return waiting, built, sent
-
-
-def test_only_a_due_event_builds_a_publisher_and_later_rounds_keep_it(
-    outbox: tuple[list[str], list[MagicMock], list[tuple[MagicMock, str]]],
-) -> None:
-    waiting, built, sent = outbox
-    kept = poller.KeptPublisher()
-    assert _publish_round(kept) == 0
-    assert built == []
-    waiting += ["first", "second"]
-    assert _publish_round(kept) == 2
-    assert _publish_round(kept) == 0
-    waiting.append("third")
-    assert _publish_round(kept) == 1
-    [publisher] = built
-    assert sent == [(publisher, "first"), (publisher, "second"), (publisher, "third")]
-    publisher.close.assert_not_called()
-
-
-def test_a_publisher_that_failed_is_closed_and_replaced(
-    outbox: tuple[list[str], list[MagicMock], list[tuple[MagicMock, str]]],
-) -> None:
-    waiting, built, sent = outbox
-    kept = poller.KeptPublisher()
-    waiting.append("first")
-    _publish_round(kept)
-    built[0].publish.side_effect = ConnectionError("synthetic broken producer")
-    waiting.append("second")
-    failed = _failures("publish_business_events")
-    with pytest.raises(ConnectionError):
-        _publish_round(kept)
-    assert _failures("publish_business_events") - failed == 1
-    built[0].close.assert_called_once()
-    assert _publish_round(kept) == 1
-    assert sent == [(built[0], "first"), (built[1], "second")]
-
-
-def test_a_publisher_that_lost_its_broker_is_replaced_before_anything_is_claimed(
-    outbox: tuple[list[str], list[MagicMock], list[tuple[MagicMock, str]]],
+@pytest.mark.parametrize("due", [False, True])
+def test_only_a_due_event_builds_a_publisher(
+    batches: tuple[list[float], list[tuple[str, float]]],
     monkeypatch: pytest.MonkeyPatch,
+    due: bool,
 ) -> None:
-    waiting, built, sent = outbox
-    kept = poller.KeptPublisher()
-    waiting.append("first")
-    _publish_round(kept)
-    built[0].connected.return_value = False
-    waiting.append("second")
-    with monkeypatch.context() as outage:
-        outage.setattr(
-            poller, "RedpandaPublisher", MagicMock(side_effect=ConnectionError("no broker"))
-        )
-        with pytest.raises(ConnectionError):
-            _publish_round(kept)
-    built[0].close.assert_called_once()
-    built[0].publish.assert_called_once()  # only the first event
-    assert _publish_round(kept) == 1
-    assert sent == [(built[0], "first"), (built[1], "second")]
+    publisher = MagicMock()
+    build = MagicMock(return_value=publisher)
+    monkeypatch.setattr(poller, "RedpandaPublisher", build)
+    monkeypatch.setattr(poller, "event_due", lambda *_args, **_kwargs: due)
+    factory = sessionmaker()
+    result = poller.poll_once(
+        MagicMock(spec=list(Settings.model_fields)), factory=factory, commerce_factory=factory
+    )
+    assert result["published"] == 0
+    assert build.call_count == publisher.close.call_count == int(due)
 
 
 def test_injected_crash_is_never_swallowed(

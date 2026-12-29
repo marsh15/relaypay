@@ -106,10 +106,9 @@
   the sandbox. Publication failures retry with backoff indefinitely.
 - Redpanda is a startup dependency of the poller, not an optional integration. Compose's
   `depends_on` starts the `poller` service only after Redpanda's healthcheck passes. At run time the
-  outbox publish step is the last step of each poller tick. It keeps one Kafka producer and builds a new
-  one only when an event is due. With the broker unreachable that construction fails before anything is
-  claimed, so the outbox rows wait. While no event is due, an unreachable broker is not noticed or
-  reported.
+  outbox publish step is the last step of each poller tick. It builds a Kafka producer only
+  when an event is due, and with the broker unreachable that construction fails, so the publish step is
+  skipped and the outbox rows wait. While no event is due, an unreachable broker is not reported.
   Financial tasks such as `recover_provider_operations` run earlier in the same tick and do not wait
   for the broker. Ordinary batch errors are isolated and logged per task; a failure in the final
   outbox publish step does not postpone other tasks' deadlines. A simulated publisher outage is
