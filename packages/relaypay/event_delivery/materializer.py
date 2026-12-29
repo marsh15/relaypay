@@ -1,3 +1,5 @@
+"""Initial webhook deliveries, and the sweep for recipients that have none (ADR-003)."""
+
 import uuid
 from datetime import UTC, datetime
 
@@ -7,9 +9,22 @@ from sqlalchemy.orm import Session, sessionmaker
 from relaypay.event_delivery.models import EventRecipient, WebhookDelivery
 from relaypay.ids import new_public_id
 
-# At least what one delivery batch can send in its time budget, so that a backlog does not wait
-# for the next round's materialization.
+# Every batch reads the whole delivery history to find the recipients without a delivery, so it
+# takes many at once.
 MATERIALIZE_BATCH_SIZE = 500
+
+
+def initial_delivery(recipient: EventRecipient) -> WebhookDelivery:
+    """The first delivery of a recipient that is already in the database, due at once."""
+    return WebhookDelivery(
+        public_id=new_public_id("del"),
+        organisation_id=recipient.organisation_id,
+        environment_id=recipient.environment_id,
+        event_recipient_id=recipient.id,
+        status="PENDING",
+        attempt_count=0,
+        next_attempt_at=datetime.now(UTC),
+    )
 
 
 def materialize_delivery_batch(
@@ -18,6 +33,7 @@ def materialize_delivery_batch(
     batch_size: int = MATERIALIZE_BATCH_SIZE,
     organisation_id: uuid.UUID | None = None,
 ) -> int:
+    """Create the initial delivery of each recipient that older code stored without one."""
     recipients = list(
         session.scalars(
             select(EventRecipient)
@@ -37,21 +53,7 @@ def materialize_delivery_batch(
             .with_for_update(skip_locked=True)
         )
     )
-    now = datetime.now(UTC)
-    session.add_all(
-        [
-            WebhookDelivery(
-                public_id=new_public_id("del"),
-                organisation_id=recipient.organisation_id,
-                environment_id=recipient.environment_id,
-                event_recipient_id=recipient.id,
-                status="PENDING",
-                attempt_count=0,
-                next_attempt_at=now,
-            )
-            for recipient in recipients
-        ]
-    )
+    session.add_all([initial_delivery(recipient) for recipient in recipients])
     return len(recipients)
 
 

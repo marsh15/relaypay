@@ -34,10 +34,9 @@ the receiver only need PostgreSQL, or nothing.
    and decides: finalize, keep polling, or hand over to an operator.
 6. `provider_operations/finalizer.py::finalize_verified_attempt` locks the payment, operation,
    resource and idempotency rows in that order. It writes the capture result, the payment status, the
-   ledger journal, the merchant event and the exact response bytes for every attached key, in one
-   transaction.
-7. `event_delivery/materializer.py` turns the event into deliveries, and
-   `event_delivery/delivery.py` signs and sends them.
+   ledger journal, the merchant event with its webhook deliveries and the exact response bytes for
+   every attached key, in one transaction.
+7. `event_delivery/delivery.py` signs the deliveries and sends them.
 
 `make demo` runs this path in one process. The Scenario Lab in the console runs it against the
 full stack.

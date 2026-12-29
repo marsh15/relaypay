@@ -30,7 +30,7 @@ from relaypay.event_delivery.models import (
     WebhookEndpointVersion,
 )
 from relaypay.ids import new_public_id
-from sqlalchemy import exists, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from scripts.lost_response_demo import run
@@ -87,6 +87,11 @@ def _undelivered_backlog(factory: sessionmaker[Session]) -> uuid.UUID:
             )
     operation_id = _authorize(factory, organisation_id, payment_id)
     _dispatch(factory, organisation_id, operation_id, DeterministicTransport())
+    with factory() as session, session.begin():
+        # Older code stored an event without its deliveries and left them to the materializer.
+        session.execute(
+            delete(WebhookDelivery).where(WebhookDelivery.organisation_id == organisation_id)
+        )
     return organisation_id
 
 

@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from relaypay.disputes.network import DeterministicDisputeNetwork
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
 from relaypay.event_delivery.delivery import DeliveryResponse, claim_delivery, deliver_claim
-from relaypay.event_delivery.materializer import materialize_deliveries
 from relaypay.event_delivery.models import WebhookEndpoint, WebhookEndpointVersion
 from relaypay.identity.models import Environment
 from relaypay.identity.service import append_system_audit
@@ -210,7 +209,6 @@ def test_a_dead_letter_names_its_payment_event_and_cause_and_shows_its_replay(
         )
     payment = create_payment(factory, world)
     authorize(factory, world, payment, FakeProvider())
-    materialize_deliveries(factory, organisation_id=world.organisation_id)
     claim = claim_delivery(factory, organisation_id=world.organisation_id)
     assert claim is not None
     deliver_claim(factory, claim, encryption_key="encryption-key", transport=_Unavailable())
