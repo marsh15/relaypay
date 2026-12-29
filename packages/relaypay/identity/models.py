@@ -197,6 +197,8 @@ class AuditRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         ),
         CheckConstraint("actor_type IN ('USER', 'API_KEY', 'SYSTEM', 'COMMAND')"),
         Index("ix_audit_records_scope_created", "organisation_id", "environment_id", "created_at"),
+        # Unlike the one above, this also orders entries that belong to no environment.
+        Index("ix_audit_records_created_scope", "created_at", "organisation_id", "environment_id"),
     )
 
     public_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)

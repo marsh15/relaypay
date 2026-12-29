@@ -276,7 +276,15 @@ class WebhookDelivery(UUIDPrimaryKeyMixin, UpdatedAtMixin, Base):
             unique=True,
             postgresql_where=text("replay_of_delivery_id IS NULL"),
         ),
+        Index("ix_webhook_deliveries_recipient", "event_recipient_id"),
         Index("ix_webhook_deliveries_claim", "status", "next_attempt_at"),
+        # created_at leads so this never competes with the foreign-key lookups; see migration 0033.
+        Index(
+            "ix_webhook_deliveries_created_scope",
+            "created_at",
+            "organisation_id",
+            "environment_id",
+        ),
         Index(
             "ix_webhook_deliveries_expired_lease",
             "lease_expires_at",
