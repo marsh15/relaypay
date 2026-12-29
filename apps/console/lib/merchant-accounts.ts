@@ -33,6 +33,23 @@ export type Balances = {
   payoutEligible: number;
 };
 
+export async function readBalancesBatch(
+  environmentId: string,
+  accountIds: string[],
+  loginPath: string,
+): Promise<(Balances & { merchantAccountId: string })[] | null> {
+  if (!accountIds.length) return [];
+  const query = new URLSearchParams();
+  for (const id of accountIds) query.append("accountId", id);
+  try {
+    return await readList(`/api/admin/v1/environments/${environmentId}/merchant-account-balances?${query}`, loginPath);
+  } catch (error) {
+    // Keep the account list visible if the balance connection drops.
+    if (error instanceof TypeError && error.cause) return null;
+    throw error;
+  }
+}
+
 export function readBalances(
   environmentId: string,
   accountId: string,

@@ -14,7 +14,7 @@ from relaypay.identity.models import Environment
 from relaypay.identity.security import Principal
 from relaypay.identity.service import append_audit, require_organisation_admin
 from relaypay.ids import new_public_id, new_uuid
-from relaypay.ledger.models import Journal, LedgerAccount
+from relaypay.ledger.models import Journal, LedgerAccount, LedgerAccountBalance
 from relaypay.ledger.service import account, add_balance_transaction, credit_balance, post_journal
 from relaypay.merchant_balances.models import (
     BalanceTransaction,
@@ -280,8 +280,88 @@ def derive_balances(session: Session, merchant: MerchantAccount) -> MerchantBala
     reserved = reserved_payout_amount(session, merchant.id)
     # A refund taken while a payout held the funds is booked to the receivable. If that payout
     # then fails, the released funds are owed to the platform first, not payable again.
-    eligible = max(available - reserved - max(receivable, 0), 0)
-    return MerchantBalances(pending, available, receivable, reserved, eligible)
+    return _balances(pending, available, receivable, reserved)
+
+
+def _balances(pending: int, available: int, receivable: int, reserved: int) -> MerchantBalances:
+    return MerchantBalances(
+        pending, available, receivable, reserved, max(available - reserved - max(receivable, 0), 0)
+    )
+
+
+def read_admin_balances_batch(
+    session: Session,
+    *,
+    principal: Principal,
+    environment_public_id: str,
+    merchant_public_ids: list[str],
+) -> list[tuple[MerchantAccount, MerchantBalances | None]]:
+    from relaypay.payouts.models import PayoutReservationHistory
+
+    environment = _environment(session, principal, environment_public_id)
+    if not merchant_public_ids:
+        return []
+    selected = (
+        select(MerchantAccount.id)
+        .where(
+            MerchantAccount.organisation_id == principal.organisation_id,
+            MerchantAccount.environment_id == environment.id,
+            MerchantAccount.status == "ACTIVE",
+            MerchantAccount.public_id.in_(merchant_public_ids),
+        )
+        .subquery()
+    )
+    reservations = (
+        select(
+            PayoutReservationHistory.merchant_account_id.label("merchant_id"),
+            func.sum(PayoutReservationHistory.amount_delta).label("reserved"),
+        )
+        .where(PayoutReservationHistory.merchant_account_id.in_(select(selected.c.id)))
+        .group_by(PayoutReservationHistory.merchant_account_id)
+        .subquery()
+    )
+    codes = (
+        "PENDING_PAYABLE_LIABILITY",
+        "AVAILABLE_PAYABLE_LIABILITY",
+        "MERCHANT_RECEIVABLE_ASSET",
+    )
+    statement = (
+        select(MerchantAccount, LedgerAccount, LedgerAccountBalance, reservations.c.reserved)
+        .outerjoin(
+            LedgerAccount,
+            and_(
+                LedgerAccount.organisation_id == MerchantAccount.organisation_id,
+                LedgerAccount.environment_id == MerchantAccount.environment_id,
+                LedgerAccount.merchant_account_id == MerchantAccount.id,
+                LedgerAccount.currency == "INR",
+                LedgerAccount.code.in_(codes),
+            ),
+        )
+        .outerjoin(LedgerAccountBalance, LedgerAccountBalance.account_id == LedgerAccount.id)
+        .outerjoin(reservations, reservations.c.merchant_id == MerchantAccount.id)
+        .where(MerchantAccount.id.in_(select(selected.c.id)))
+    )
+    grouped: dict[uuid.UUID, tuple[MerchantAccount, dict[str, int], int]] = {}
+    for merchant, ledger, stored, reserved in session.execute(statement):
+        _, amounts, _ = grouped.setdefault(merchant.id, (merchant, {}, int(reserved or 0)))
+        if ledger is not None:
+            credit = (
+                int(stored.credit_total) - int(stored.debit_total)
+                if stored is not None
+                else credit_balance(session, ledger.id)
+            )
+            amounts[ledger.code] = (
+                credit if ledger.account_type in {"LIABILITY", "INCOME"} else -credit
+            )
+    result = []
+    for merchant, amounts, reserved in grouped.values():
+        balances = (
+            _balances(amounts[codes[0]], amounts[codes[1]], amounts[codes[2]], reserved)
+            if reserved >= 0 and all(code in amounts for code in codes)
+            else None
+        )
+        result.append((merchant, balances))
+    return result
 
 
 def list_admin_merchant_accounts(

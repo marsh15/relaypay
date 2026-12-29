@@ -4,12 +4,11 @@ import { ConsoleShell } from "@/components/console-shell";
 import { EnvironmentPicker } from "@/components/environment-picker";
 import { Money, StateBadge } from "@/components/evidence/shared";
 import { consoleLoginPath, withEnvironment, type QueryValue } from "@/lib/console-redirect";
-import { readBalances, readMerchantAccounts } from "@/lib/merchant-accounts";
+import { readBalancesBatch, readMerchantAccounts } from "@/lib/merchant-accounts";
 import { requireSession, selectEnvironment } from "@/lib/server-reads";
 
 export const metadata: Metadata = { title: "Balances" };
 
-/** Each account costs one more read, so a page holds few of them. */
 const pageSize = 10;
 
 export default async function BalancesPage({
@@ -25,16 +24,12 @@ export default async function BalancesPage({
   const pages = Math.max(1, Math.ceil((accounts?.length ?? 0) / pageSize));
   const current = Math.min(pages, Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1));
   const shown = accounts?.slice((current - 1) * pageSize, current * pageSize) ?? [];
-  const rows = await Promise.all(
-    shown.map(async (account) => ({
-      account,
-      // The API has no balance for an account that is not active: it answers "not found".
-      balances:
-        environment && account.status === "ACTIVE"
-          ? await readBalances(environment.id, account.id, login)
-          : null,
-    })),
-  );
+  const activeIds = shown.filter((account) => account.status === "ACTIVE").map((account) => account.id);
+  const balances = environment ? await readBalancesBatch(environment.id, activeIds, login) : [];
+  const rows = shown.map((account) => ({
+    account,
+    balances: account.status === "ACTIVE" ? balances?.find((item) => item.merchantAccountId === account.id) : null,
+  }));
   const pageHref = (page: number) => `/balances?environment=${environment?.id}&page=${page}`;
 
   return (
