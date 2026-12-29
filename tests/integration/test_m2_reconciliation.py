@@ -601,6 +601,29 @@ def test_leased_reconciliation_is_deterministic_and_covers_seeded_mismatches() -
         )
         assert match_count == 1
         assert mismatch_count == evidence_count == history_count == 9
+        rows = session.execute(
+            select(ReconciliationMismatch, MismatchEvidenceVersion, MismatchWorkflowHistory)
+            .join(
+                MismatchEvidenceVersion,
+                MismatchEvidenceVersion.reconciliation_mismatch_id == ReconciliationMismatch.id,
+            )
+            .join(
+                MismatchWorkflowHistory,
+                MismatchWorkflowHistory.reconciliation_mismatch_id == ReconciliationMismatch.id,
+            )
+            .where(ReconciliationMismatch.reconciliation_run_id == run_id)
+        ).all()
+        for mismatch, evidence, history in rows:
+            assert evidence.version == 1
+            assert (
+                evidence.evidence_sha256
+                == hashlib.sha256(canonical_json_bytes(evidence.evidence)).digest()
+            )
+            assert evidence.evidence["reason"]
+            assert mismatch.workflow_status == history.to_status == "OPEN"
+            assert history.from_status is None
+            assert history.actor_id is None
+            assert history.note is None
         workflow_mismatch = session.scalar(
             select(ReconciliationMismatch).where(
                 ReconciliationMismatch.reconciliation_run_id == run_id,
@@ -698,6 +721,59 @@ def test_leased_reconciliation_is_deterministic_and_covers_seeded_mismatches() -
                 .where(ReconciliationMismatch.reconciliation_run_id == run_id)
             )
             == mismatch_count
+        )
+    engine.dispose()
+
+
+def test_manual_batch_failure_rolls_back_all_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from relaypay.reconciliation import scale
+
+    engine, principal, environment = _seed_identity()
+    factory = build_session_factory(engine)
+    now = datetime.now(UTC)
+    with factory() as session, session.begin():
+        imported = import_statement(
+            session,
+            principal=principal,
+            environment_public_id=environment.public_id,
+            provider="PAYMENT_PROVIDER",
+            source_reference=f"batch-rollback-{uuid.uuid4().hex}",
+            source_format="JSON",
+            period_start=now - timedelta(minutes=1),
+            period_end=now + timedelta(minutes=1),
+            raw_bytes=_statement(now),
+        )
+        run_id = imported.reconciliation_run.id
+    original = scale._record_mismatches
+
+    def fail_after_write(*args: object, **kwargs: object) -> int:
+        original(*args, **kwargs)  # type: ignore[arg-type]
+        raise RuntimeError("injected failure after bulk writes")
+
+    monkeypatch.setattr(scale, "_record_mismatches", fail_after_write)
+    claim = claim_reconciliation_run(factory, run_id=run_id)
+    assert claim is not None
+    assert not process_reconciliation_claim(factory, claim)
+    with factory() as session:
+        run = session.get(ReconciliationRun, run_id)
+        assert run is not None
+        assert run.status == "FAILED"
+        assert run.mismatch_count == run.matched_count == 0
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ReconciliationMismatch)
+                .where(ReconciliationMismatch.reconciliation_run_id == run_id)
+            )
+            == 0
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ReconciliationMatch)
+                .where(ReconciliationMatch.reconciliation_run_id == run_id)
+            )
+            == 0
         )
     engine.dispose()
 

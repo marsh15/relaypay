@@ -584,61 +584,9 @@ def _evidence(
     }
 
 
-def _add_mismatch(
-    session: Session,
-    *,
-    run: ReconciliationRun,
-    subject_key: str,
-    mismatch_type: str,
-    statement_item: StatementItem | None,
-    operation: ProviderOperation | None,
-    internal: InternalEffect | None,
-    reason: str,
-) -> None:
-    evidence = _evidence(
-        statement_item=statement_item,
-        operation=operation,
-        internal=internal,
-        reason=reason,
-    )
-    mismatch = ReconciliationMismatch(
-        public_id=new_public_id("mis"),
-        organisation_id=run.organisation_id,
-        environment_id=run.environment_id,
-        reconciliation_run_id=run.id,
-        subject_key=subject_key,
-        mismatch_type=mismatch_type,
-        statement_item_id=statement_item.id if statement_item else None,
-        provider_operation_id=operation.id if operation else None,
-        workflow_status="OPEN",
-    )
-    run.mismatch_count += 1
-    session.add(mismatch)
-    session.flush([mismatch])
-    session.add_all(
-        [
-            MismatchEvidenceVersion(
-                organisation_id=run.organisation_id,
-                environment_id=run.environment_id,
-                reconciliation_mismatch_id=mismatch.id,
-                version=1,
-                evidence=evidence,
-                evidence_sha256=hashlib.sha256(canonical_json_bytes(evidence)).digest(),
-            ),
-            MismatchWorkflowHistory(
-                organisation_id=run.organisation_id,
-                environment_id=run.environment_id,
-                reconciliation_mismatch_id=mismatch.id,
-                from_status=None,
-                to_status="OPEN",
-                actor_id=None,
-                note=None,
-            ),
-        ]
-    )
-
-
 def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bool:
+    from relaypay.reconciliation.scale import _record_mismatches
+
     run = session.scalar(
         select(ReconciliationRun)
         .where(
@@ -682,13 +630,37 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
     for item in items:
         key_counts[item.stable_key] = key_counts.get(item.stable_key, 0) + 1
 
+    entries: list[dict[str, object]] = []
+
+    def add_mismatch(
+        *,
+        subject_key: str,
+        mismatch_type: str,
+        statement_item: StatementItem | None,
+        operation: ProviderOperation | None,
+        internal: InternalEffect | None,
+        reason: str,
+    ) -> None:
+        entries.append(
+            {
+                "subject_key": subject_key,
+                "mismatch_type": mismatch_type,
+                "statement_item_id": statement_item.id if statement_item else None,
+                "provider_operation_id": operation.id if operation else None,
+                "evidence": _evidence(
+                    statement_item=statement_item,
+                    operation=operation,
+                    internal=internal,
+                    reason=reason,
+                ),
+            }
+        )
+
     for item in items:
         operation = operation_by_key.get(item.stable_key)
         internal = internal_by_operation.get(operation.id) if operation else None
         if key_counts[item.stable_key] > 1:
-            _add_mismatch(
-                session,
-                run=run,
+            add_mismatch(
                 subject_key=f"statement:{item.provider_item_id}:DUPLICATE_PROVIDER_EFFECT",
                 mismatch_type="DUPLICATE_PROVIDER_EFFECT",
                 statement_item=item,
@@ -698,9 +670,7 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
             )
             continue
         if operation is None or internal is None or operation.kind != item.operation_kind:
-            _add_mismatch(
-                session,
-                run=run,
+            add_mismatch(
                 subject_key=f"statement:{item.provider_item_id}:MISSING_INTERNAL_TRANSACTION",
                 mismatch_type="MISSING_INTERNAL_TRANSACTION",
                 statement_item=item,
@@ -731,9 +701,7 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
             if not differs:
                 continue
             mismatch_count += 1
-            _add_mismatch(
-                session,
-                run=run,
+            add_mismatch(
                 subject_key=f"statement:{item.provider_item_id}:{mismatch_type}",
                 mismatch_type=mismatch_type,
                 statement_item=item,
@@ -776,9 +744,7 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
         internal = internal_by_operation.get(operation.id)
         if internal is not None and internal.failure_code == NEVER_RECEIVED:
             continue
-        _add_mismatch(
-            session,
-            run=run,
+        add_mismatch(
             subject_key=f"operation:{operation.public_id}:MISSING_PROVIDER_TRANSACTION",
             mismatch_type="MISSING_PROVIDER_TRANSACTION",
             statement_item=None,
@@ -787,6 +753,7 @@ def _complete_reconciliation(session: Session, claim: ReconciliationClaim) -> bo
             reason="internal provider operation is absent from the statement period",
         )
 
+    run.mismatch_count += _record_mismatches(session, run, entries)
     run.progress_ordinal = len(items)
     run.status = "COMPLETED"
     run.lease_token = None
