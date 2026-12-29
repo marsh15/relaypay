@@ -1,8 +1,10 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Event
 
 import pytest
+from fastapi import Response
 from fastapi.testclient import TestClient
 from relaypay.config import get_settings
 from relaypay.database import build_engine, build_session_factory
@@ -10,6 +12,7 @@ from relaypay.observability import service as observability_service
 from relaypay.observability.models import RequestLog, UsageRollup
 from relaypay.observability.service import record_request
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from starlette.requests import ClientDisconnect
 
 from apps.api.main import create_app
@@ -232,4 +235,164 @@ def test_an_unhandled_error_is_still_counted_and_logged(monkeypatch: pytest.Monk
                 ("/test-only/boom", 500),
                 ("/test-only/gone", 499),
             }
+            session.execute(delete(RequestLog).where(RequestLog.request_id.startswith(prefix)))
+
+
+def test_requests_in_one_hour_share_an_exact_rollup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 0.0)
+    settings = get_settings()
+    engine = build_engine(
+        settings.RELAYPAY_DATABASE_URL.get_secret_value(),
+        application_name="relaypay-m7-rollup-test",
+    )
+    factory = build_session_factory(engine)
+    route = f"/m7-rollup/{uuid.uuid4().hex}"
+    organisation_id, environment_id = uuid.uuid4(), uuid.uuid4()
+    hour = datetime(2026, 3, 1, 9, tzinfo=UTC)
+
+    def record(duration_ms: int, recorded_at: datetime, status_code: int = 200) -> None:
+        record_request(
+            factory,
+            request_id=f"req_{duration_ms}",
+            organisation_id=organisation_id,
+            environment_id=environment_id,
+            method="GET",
+            route=route,
+            status_code=status_code,
+            duration_ms=duration_ms,
+            retention=settings.REQUEST_LOG_RETENTION,
+            recorded_at=recorded_at,
+        )
+
+    def rollup_at(bucket: datetime) -> UsageRollup:
+        with factory() as session, session.begin():
+            return session.scalars(
+                select(UsageRollup).where(
+                    UsageRollup.route == route,
+                    UsageRollup.bucket_start == bucket,
+                    UsageRollup.status_class == "2xx",
+                )
+            ).one()
+
+    try:
+        record(9, hour + timedelta(minutes=10))
+        first = rollup_at(hour)
+        assert (first.request_count, first.duration_ms_total, first.duration_ms_max) == (1, 9, 9)
+        assert first.scope_key == f"{organisation_id}:{environment_id}"
+
+        # A shorter request leaves the maximum alone.
+        second_at = hour + timedelta(minutes=50, microseconds=7)
+        record(4, second_at)
+        second = rollup_at(hour)
+        assert second.id == first.id
+        assert (second.request_count, second.duration_ms_total, second.duration_ms_max) == (
+            2,
+            13,
+            9,
+        )
+        assert second.updated_at == second_at != first.updated_at
+        assert second.created_at == first.created_at
+
+        # Another status class and another hour each have their own row.
+        record(5, second_at, status_code=404)
+        record(6, hour + timedelta(hours=1))
+        assert rollup_at(hour).request_count == 2
+        assert rollup_at(hour + timedelta(hours=1)).request_count == 1
+
+        # The first of these creates the row while the others wait for it.
+        busy = hour + timedelta(hours=2)
+        durations = list(range(1, 61))
+        with ThreadPoolExecutor(12) as pool:
+            list(pool.map(lambda duration: record(duration, busy), durations))
+        crowded = rollup_at(busy)
+        assert crowded.request_count == len(durations)
+        assert crowded.duration_ms_total == sum(durations)
+        assert crowded.duration_ms_max == max(durations)
+        with factory() as session, session.begin():
+            logged = session.scalar(
+                select(func.count()).select_from(RequestLog).where(RequestLog.route == route)
+            )
+            assert logged == 4 + len(durations)
+    finally:
+        with factory() as session, session.begin():
+            session.execute(delete(RequestLog).where(RequestLog.route == route))
+            session.execute(delete(UsageRollup).where(UsageRollup.route == route))
+        engine.dispose()
+
+
+def test_recorded_values_are_cut_to_fit_and_written_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 0.0)
+    settings = get_settings()
+    engine = build_engine(
+        settings.RELAYPAY_DATABASE_URL.get_secret_value(),
+        application_name="relaypay-m7-values-test",
+    )
+    factory = build_session_factory(engine)
+    route = f"/m7-values/{uuid.uuid4().hex}/{'r' * 300}"
+    stored_route = route[:256]
+
+    def record(status_code: int) -> None:
+        record_request(
+            factory,
+            request_id="q" * 200,
+            organisation_id=None,
+            environment_id=None,
+            method="PROBE",
+            route=route,
+            status_code=status_code,
+            duration_ms=-5,
+            retention=settings.REQUEST_LOG_RETENTION,
+        )
+
+    try:
+        # The table refuses this status, so its rollup must not be counted either.
+        with pytest.raises(IntegrityError):
+            record(99)
+        with factory() as session, session.begin():
+            assert not session.scalars(
+                select(UsageRollup).where(UsageRollup.route == stored_route)
+            ).all()
+
+        before = datetime.now(UTC)
+        record(503)
+        with factory() as session, session.begin():
+            log = session.scalars(select(RequestLog).where(RequestLog.route == stored_route)).one()
+            rollup = session.scalars(
+                select(UsageRollup).where(UsageRollup.route == stored_route)
+            ).one()
+        assert (log.request_id, log.method, log.status_code) == ("q" * 96, "OTHER", 503)
+        assert (log.organisation_id, log.environment_id, log.duration_ms) == (None, None, 0)
+        assert abs(log.created_at - before) < timedelta(minutes=1)
+        assert (rollup.scope_key, rollup.method) == ("anonymous:none", "OTHER")
+        assert (rollup.status_class, rollup.duration_ms_total) == ("5xx", 0)
+    finally:
+        with factory() as session, session.begin():
+            session.execute(delete(RequestLog).where(RequestLog.route == stored_route))
+            session.execute(delete(UsageRollup).where(UsageRollup.route == stored_route))
+        engine.dispose()
+
+
+def test_a_refused_log_write_does_not_fail_the_request(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(observability_service, "_PRUNE_PROBABILITY", 0.0)
+    app = create_app(get_settings())
+
+    @app.get("/test-only/odd-status")
+    def odd_status() -> Response:
+        return Response("answered", status_code=700)  # request_logs accepts 100 to 599
+
+    prefix = f"req_refused_{uuid.uuid4().hex}"
+    with TestClient(app) as client:
+        refused = client.get("/test-only/odd-status", headers={"X-Request-ID": f"{prefix}_odd"})
+        assert (refused.status_code, refused.text) == (700, "answered")
+        assert f"request_metadata_persistence_failed request_id={prefix}_odd" in caplog.text
+        client.get("/api/not-present", headers={"X-Request-ID": f"{prefix}_next"})
+        with app.state.session_factory() as session, session.begin():
+            written = session.scalars(
+                select(RequestLog.request_id).where(RequestLog.request_id.startswith(prefix))
+            ).all()
+            assert written == [f"{prefix}_next"]
             session.execute(delete(RequestLog).where(RequestLog.request_id.startswith(prefix)))
