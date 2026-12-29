@@ -757,7 +757,7 @@ def test_manual_batch_failure_rolls_back_all_rows(monkeypatch: pytest.MonkeyPatc
     assert claim is not None
     assert not process_reconciliation_claim(factory, claim)
     assert written == [1]
-    with factory() as session:
+    with factory() as session, session.begin():
         run = session.get(ReconciliationRun, run_id)
         assert run is not None
         assert run.status == "FAILED"
