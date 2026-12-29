@@ -28,6 +28,7 @@ from relaypay.observability.metrics import (
     start_worker_metrics_server,
 )
 from relaypay.observability.telemetry import configure_logging, configure_tracing
+from relaypay.outbound_tls import outbound_tls_context
 from relaypay.payments.expiry import expire_authorizations
 from relaypay.payouts.service import HTTPBankTransport, run_payout_batch
 from relaypay.proof.crashpoints import maybe_crash
@@ -250,6 +251,7 @@ def _import_daily_statements(factory: sessionmaker[Session], settings: Settings)
                 "periodEnd": end.isoformat(),
             },
             timeout=30.0,
+            verify=outbound_tls_context(),
         ) as response:
             response.raise_for_status()
             yield from statement_rows(response.iter_lines())

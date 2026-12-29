@@ -2,6 +2,7 @@ import httpx
 
 from relaypay.disputes.service import NetworkObservation
 from relaypay.idempotency import canonical_json_bytes
+from relaypay.outbound_tls import outbound_tls_context
 
 
 class DeterministicDisputeNetwork:
@@ -56,11 +57,14 @@ class HTTPDisputeNetwork:
             content=package_bytes,
             headers={"Content-Type": "application/zip", "Idempotency-Key": stable_key},
             timeout=self._timeout_seconds,
+            verify=outbound_tls_context(),
         )
         return self._observation(response)
 
     def lookup(self, *, stable_key: str) -> NetworkObservation:
         response = httpx.get(
-            f"{self._base_url}/v1/submissions/{stable_key}", timeout=self._timeout_seconds
+            f"{self._base_url}/v1/submissions/{stable_key}",
+            timeout=self._timeout_seconds,
+            verify=outbound_tls_context(),
         )
         return self._observation(response)
