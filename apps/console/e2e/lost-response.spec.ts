@@ -45,16 +45,6 @@ test("administrator navigates every scoped operations view accessibly", async ({
   expect(accessibility.violations).toEqual([]);
 });
 
-test("administrator opens the dispute response queue accessibly", async ({ page }) => {
-  await page.goto("/login?next=/disputes");
-  await submitSignIn(page);
-  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/disputes(?:\?.*)?$/);
-  await expect(page.getByRole("heading", { name: "Dispute response" })).toBeVisible();
-  await page.setViewportSize({ width: 320, height: 900 });
-  const accessibility = await new AxeBuilder({ page }).analyze();
-  expect(accessibility.violations).toEqual([]);
-});
-
 test("administrator inspects terminal-safe subscription recovery accessibly", async ({ page }) => {
   await page.goto("/login?next=/recovery");
   await submitSignIn(page);

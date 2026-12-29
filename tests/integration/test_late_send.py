@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from relaypay.errors import RelayPayError
 from relaypay.mock_bank.models import BankEffect
+from relaypay.payments.models import Authorization
 from relaypay.payouts import service as payouts
 from relaypay.payouts.models import Payout, PayoutAttempt, PayoutAttemptEvidence
 from relaypay.proof.invariants import check_invariants

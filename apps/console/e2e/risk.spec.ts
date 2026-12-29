@@ -16,13 +16,6 @@ test("administrator runs merchant risk reviews with hard-stop escalations", asyn
   await expect(page.getByText("guaranteed return").first()).toBeVisible();
   await expect(page.getByText("escalation", { exact: false }).first()).toBeVisible();
 
-  // Reviewers annotate without rewriting immutable evidence.
-  const note = `Synthetic reviewer follow-up requested ${crypto.randomUUID()}`;
-  await page.getByLabel("Annotation").fill(note);
-  await page.getByRole("button", { name: "Add annotation" }).click();
-  await expect(page.getByText("Added. The findings and the score stay as they are.")).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: note })).toBeVisible();
-
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 

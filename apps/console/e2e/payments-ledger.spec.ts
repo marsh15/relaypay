@@ -1,15 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { submitSignIn } from "./support";
+import { Merchant, signIn, submitSignIn } from "./support";
 
-test("administrator filters payments by status and opens the evidence trail", async ({ page }) => {
-  await page.goto("/login?next=/lab");
-  await submitSignIn(page);
-  await expect(page).toHaveURL((url) => url.pathname === "/lab");
-  // Creates one captured payment (with its journal) in the synthetic sandbox.
-  await page.getByRole("button", { name: "Run lost-response scenario" }).click();
-  await expect(page.getByText("Lost-response scenario verified successfully")).toBeVisible();
+test("administrator filters payments by status and opens the evidence trail", async ({ page, browser }) => {
+  // One captured payment; the ledger journey below opens its journal.
+  const operator = await signIn(browser);
+  await page.context().addCookies(operator.cookies);
+  const merchant = await Merchant.create(page.request, operator);
+  await merchant.capture(await merchant.authorised(50_000));
 
+  await page.goto("/lab");
   await page.getByRole("link", { name: "Payments", exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === "/payments");
   await expect(page.getByRole("heading", { name: "Payments", level: 1 })).toBeVisible();
