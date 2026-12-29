@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from relaypay.config import get_settings
 from relaypay.event_delivery.admin import replay_delivery
 from relaypay.event_delivery.crypto import encrypt_webhook_secret
@@ -41,9 +40,9 @@ from relaypay.provider_operations.models import (
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from apps.api.main import create_app
 from tests.support.db import relaypay_factory, require_postgres
 from tests.support.fake_provider import FakeProvider, Outcome
+from tests.support.operator_http import admin_client, console_user
 from tests.support.world import (
     World,
     authorize,
@@ -414,17 +413,19 @@ def test_the_whole_answer_matches_the_stored_rows(
     world = build_world(factory, label="evidence")
     _endpoint(factory, world)
     captured, voided = _payments(factory, world)
-    owner = {"Authorization": f"Bearer {world.api_key}"}
-    stranger = {"Authorization": f"Bearer {build_world(factory, label='stranger').api_key}"}
+    owner = console_user(factory, world, role="ORGANISATION_ADMIN")
+    stranger = console_user(
+        factory, build_world(factory, label="stranger"), role="ORGANISATION_ADMIN"
+    )
 
-    with TestClient(create_app(get_settings())) as client:
+    with admin_client(owner) as client, admin_client(stranger) as other:
         for payment_id in (captured, voided):
             url = f"/api/v1/payment_intents/{payment_id}/evidence"
-            refused = client.get(url, headers=stranger)
+            refused = other.get(url)
             assert (refused.status_code, refused.json()["error"]["code"]) == (404, "NOT_FOUND")
             for limit in (100, 3):  # 3 cuts the refunds and every list below them short
                 monkeypatch.setattr(evidence_service, "MAX_EVIDENCE_ROWS", limit)
-                answer = client.get(url, headers=owner).json()
+                answer = client.get(url).json()
                 expected = _expected(factory, world, payment_id, limit)
                 # These alone are read without an order, so only which ones are shown is promised.
                 for side in (answer, expected):
@@ -442,7 +443,7 @@ def test_the_whole_answer_matches_the_stored_rows(
     )
     assert [item["status"] for item in full["providerOperations"]] == [
         *["SUCCEEDED"] * 3,
-        "DECLINED",
+        "FAILED",  # the declined refund
         "SUCCEEDED",
         "REQUIRES_REVIEW",
     ]
